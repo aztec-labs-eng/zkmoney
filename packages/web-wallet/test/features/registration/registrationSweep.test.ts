@@ -15,9 +15,11 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  registrationSweepChannel,
   runRegistrationSweep,
   type RegistrationSweepDeps,
 } from "@obsidion/wallet-features/flows/registration/registrationSweep"
+import { exitsHiding } from "../../support/hiddenAccount"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -475,4 +477,14 @@ describe("a submitted sweep", () => {
     signedNothing()
     expect((await storedRegistration(SIPA))?.submittedSweep).toBeUndefined()
   })
+})
+
+it.each([
+  ["the helper page", true],
+  ["the connected wallet", false],
+])("registers the user's account over %s", async (_, viaHelperPage) => {
+  const l1 = exitsHiding(OWNER, HASH, viaHelperPage)
+  const opts = { destination: TABLE }
+  const channel = await registrationSweepChannel(l1, 1, record, {} as never, opts)
+  await expect(channel.sendTransaction(SIPA, OWNER)).resolves.toBe(HASH)
 })

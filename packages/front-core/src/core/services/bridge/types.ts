@@ -11,6 +11,7 @@
 import type { WithdrawalGroupLeg, WithdrawalPhase } from "@obsidion/core/types"
 import type {
   BridgeOutProviderId,
+  BridgeRefundEscrow,
   QueueStatus,
   SwapEscrowLayout,
   SwapEscrowOutput,
@@ -260,11 +261,11 @@ export interface WithdrawalRecord {
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
-  /** L1 tx of the recovery that moved the DAI to `recoveryTarget`: the escrow's `recoverERC20`, or the stablecoin
-   *  executor's `recover`. */
+  /** L1 tx of the recovery that moved the funds to `recoveryTarget`: the escrow's `recoverERC20`, or the `recover`
+   *  of an executor or of the recovery escrows' factory. */
   recoveryTxHash?: Hex
 
-  /** Where a recovery sent the DAI. */
+  /** Where a recovery sent the funds. Like its tx, unset when the wallet never found the recovery's log. */
   recoveryTarget?: Address
 
   /** The prover tip the burn offered (DAI base units as string); the portal deducts it first.
@@ -465,14 +466,23 @@ interface BridgeOutOnEscrow {
   recoveryCommitment: Hex
   executor?: never
   refundTo?: never
+  refundEscrow?: never
+  refunded?: never
 }
 
 /** A bridge-out on the deployment's `MultiStepExecutor`, whose payload commits to its recovery. */
 interface BridgeOutOnExecutor {
   /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
   executor: Address
-  /** Who Across refunds an unfilled deposit to: the burn's recovery account. */
+  /** Who Across refunds an unfilled deposit to. */
   refundTo: Address
+  /**
+   * The recovery escrow at `refundTo`. Absent when `refundTo` is the recipient, and for an escrow
+   * the deployment's factory does not derive, which this record cannot open.
+   */
+  refundEscrow?: BridgeRefundEscrow
+  /** Across refunded the deposit to the escrow. */
+  refunded?: true
   recoveryCommitment?: never
 }
 

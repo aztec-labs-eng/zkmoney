@@ -229,7 +229,7 @@ export async function finalizeChannel(params: {
   config: Pick<PageChainConfig, "l1ChainId">
   record: Pick<
     WithdrawalRecord,
-    "recipient" | "amount" | "tokenSymbol" | "swapOutput" | "swapEscrow"
+    "recipient" | "amount" | "tokenSymbol" | "swapOutput" | "swapEscrow" | "bridgeOut"
   >
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
@@ -237,10 +237,14 @@ export async function finalizeChannel(params: {
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   const { l1 } = opts.session.page.platform
-  if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
   const { final, viaEscrow } = withdrawalRecipients(record)
+  // The burn fixed who its bridge refunds. One from before refund escrows named the account.
+  const publishes = [final, ...(record.bridgeOut?.refundTo ? [record.bridgeOut.refundTo] : [])]
+  if (!l1.viaHelperPage())
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   return l1.helperPageChannel({
     destination: final,
+    publishes,
     chainId: config.l1ChainId,
     publicClient: params.publicClient,
     display: {

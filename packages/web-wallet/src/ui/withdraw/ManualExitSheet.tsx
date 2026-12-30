@@ -1,4 +1,3 @@
-import type { Pace } from "@obsidion/core/cadence"
 import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
 import { Modal } from "../parts/Modal"
 /**
@@ -7,7 +6,6 @@ import { Modal } from "../parts/Modal"
  */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
-import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
@@ -25,15 +23,12 @@ import { fmtNodes } from "../../lib/fmt"
 import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 export interface ManualExitRunOptions {
-  wagmi: Config
   /** The connected injected wallet, which submits and takes the tip. */
   from?: Hex
   onHelperOpened: (submitUrl: string) => void
   onStage: (stage: L1ExitStage) => void
   /** A run of several transactions: the next one is a new wallet request. */
   nextRequest: () => void
-  /** The page's: the L1 receipt wait polls at its interval. */
-  pace: Pick<Pace, "foreignMs">
 }
 
 export function ManualExitSheet({
@@ -76,7 +71,7 @@ export function ManualExitSheet({
   onClose: () => void
 }) {
   const { page } = useSession()
-  const { config, pace, demo } = page
+  const { config, demo } = page
   const { l1TxUrl } = l1Links({ config, demo })
   const { copied, copy } = useCopy(page)
   const bridgeMode = isDesktopL1SubmitActive()
@@ -116,11 +111,9 @@ export function ManualExitSheet({
     try {
       request = prompt.begin()
       const sent = await run({
-        wagmi: l1.wagmi,
         from: (l1.account as Hex | null) ?? undefined,
         onHelperOpened: setSubmitUrl,
         onStage,
-        pace,
         nextRequest: () => {
           request = prompt.begin()
           setStage(undefined)

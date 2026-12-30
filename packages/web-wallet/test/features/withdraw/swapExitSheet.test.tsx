@@ -21,6 +21,7 @@ import {
   type MoveSendWatch,
 } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
+import { bridgeRefundEscrowAddress } from "@obsidion/sdk"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { escrowMoveRecord, moveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
@@ -175,8 +176,9 @@ describe("SwapExitModal", () => {
     reason: "stuck" | "unswappable",
     rec: WithdrawalRecord | undefined = record,
     move?: { record: MoveRecord; run: boolean },
+    linkFragment?: string,
   ) => {
-    const props = move ? { record: rec, move } : { record: rec ?? record }
+    const props = move ? { record: rec, move } : { record: rec ?? record, linkFragment }
     await act(async () => {
       root.render(
         <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
@@ -426,6 +428,41 @@ describe("SwapExitModal", () => {
     await render("unswappable", { ...record, phase: "recoverable", bridgeOut } as WithdrawalRecord)
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
     expect(input.value).toBe(CONNECTED)
+  })
+
+  it("starts a link cash-out's recovery destination at the connected wallet, not the recipient", async () => {
+    await render("unswappable", { ...record, phase: "recoverable" }, undefined, "fragment")
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    expect(input.value).toBe(CONNECTED)
+  })
+
+  it("recovers an executor bridge-out's refund from its escrow", async () => {
+    const refundEscrow = {
+      factory: `0x${"fa".repeat(20)}`,
+      recoveryCommitment: `0x${"5a".repeat(32)}`,
+    } as const
+    h.recoverSwapWithdrawal.mockResolvedValueOnce({ ...RECOVERED, amount: 209_500_000n })
+    await render("unswappable", {
+      ...record,
+      phase: "recoverable",
+      swapEscrow: undefined,
+      swapEscrowFactory: undefined,
+      bridgeOut: {
+        provider: "across",
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "209000000",
+        acrossFee: "500000",
+        nonce: `0x${"77".repeat(32)}`,
+        relayerTip: "1",
+        executor: `0x${"e0".repeat(20)}`,
+        refundTo: bridgeRefundEscrowAddress(refundEscrow),
+        refundEscrow,
+        refunded: true,
+      },
+    })
+    await act(async () => button(/^Recover USDC to/)!.click())
+    expect(container.textContent).toContain(exitCopy.title.withdrawalRecovered)
   })
 
   describe("an unswappable swap", () => {

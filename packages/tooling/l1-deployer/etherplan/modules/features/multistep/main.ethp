@@ -1,5 +1,5 @@
-# Multi-step feature: the MultiStepExecutor and the adapters its routes call. The executor and the adapters hold no
-# state and serve every Portal of the L2, so the feature binds no bridge.
+# Multi-step feature: the MultiStepExecutor, the adapters its routes call, and the factory of the escrows its routes
+# refund to. They hold no state and serve every Portal of the L2, so the feature binds no bridge.
 
 mixer = var.mixer
 
@@ -48,6 +48,19 @@ resource "contract" "multiStepExecutor" {
   source = "src/periphery/MultiStepExecutor.sol"
   name = "MultiStepExecutor"
   salt = derive
+  args = []
+}
+
+# Refunds: the factory's constructor creates the RecoveryEscrow implementation with its first CREATE.
+
+resource "contract" "recoveryEscrowFactory" {
+  artifact = "../../../../../../l1-contracts/solidity/out/RecoveryEscrowFactory.sol/RecoveryEscrowFactory.json"
+  source = "src/periphery/RecoveryEscrowFactory.sol"
+  name = "RecoveryEscrowFactory"
+  salt = derive
+  code_hash = var.recoveryEscrowFactoryCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.recoveryEscrowFactoryImplementationCodeHash }]
   args = []
 }
 

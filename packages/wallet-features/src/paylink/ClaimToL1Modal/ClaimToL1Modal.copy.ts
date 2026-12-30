@@ -38,6 +38,8 @@ export default {
   claim: "Claim",
   claimPrivately: "Claim privately to zk.money instead.",
   checkAddress: "Check the address. External claims can't be undone.",
+  linkRecovery:
+    "Until the funds arrive, anyone with this link can recover them. Reopen the link if your claim stalls.",
   belowDirectFloor: "This link holds too little to cover the withdrawal fee.",
   cancel: "Cancel",
 } as const

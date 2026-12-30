@@ -7,7 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
+import { sendOver } from "../../support/hiddenAccount"
 import { openTestSession } from "../../support/session"
+import { finalizationRequestOf } from "../../support/finalizationRequest"
 import { ExecutionRevertedError, pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
@@ -119,11 +121,15 @@ const {
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
+  hideOwnAccount,
   runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
-const { predictSwapEscrow, swapRouteForOutput } = await import("@obsidion/sdk")
+const { predictSwapEscrow, stablecoinUserPayload, swapRouteForOutput } = await import(
+  "@obsidion/sdk"
+)
 const { encodeMultiStepPayload } = await import("@obsidion/l1-contracts/multi_step/index.js")
 const { deriveRecoveryCommitment } = await import(
   "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -142,9 +148,12 @@ const RAILS = {
 
 /** Sends `page`'s L1 exits over the suite's channels, and signs a visitor's over its wallet. */
 function fakeL1(page: Session["page"]) {
-  vi.spyOn(page.platform.l1, "viaHelperPage").mockImplementation(() => h.bridgeActive.current)
-  vi.spyOn(page.platform.l1, "walletChannel").mockImplementation(h.injectedWalletChannel)
-  vi.spyOn(page.platform.l1, "helperPageChannel").mockImplementation(h.desktopBridgeChannel)
+  const { l1 } = page.platform
+  const viaHelperPage = () => h.bridgeActive.current
+  const [walletChannel, helperPageChannel] = [h.injectedWalletChannel, h.desktopBridgeChannel]
+  const exits = { ...l1, viaHelperPage, walletChannel, helperPageChannel }
+  const hiding = hideOwnAccount(exits, async () => ACCOUNT)
+  sendOver(l1, hiding)
   vi.spyOn(page.platform.l1Wallet, "clients").mockImplementation(
     async () =>
       ({
@@ -308,7 +317,7 @@ describe("recoverSwapWithdrawal", () => {
 
   describe("a paylink visitor's cash-out", () => {
     const LINK = "frag"
-    // The visitor's escrow commits to the recipient, salted by the link secret.
+    // A cash-out whose escrow commits to the recipient, salted by the link secret.
     const visitor = () =>
       record({
         swapEscrow: escrowFor(RECIPIENT).escrow,
@@ -436,7 +445,13 @@ describe("recoverStablecoinPayout", () => {
   })
 
   describe("a link's payout", () => {
-    const REQUEST = `0x${"ab".repeat(80)}` as Hex
+    // The request of a payout whose burn committed its recovery to the recipient.
+    const recovery = { account: RECIPIENT, salt: deriveStablecoinPayoutRecoverySalt(SECRET, NONCE) }
+    const committed = { route: "USDC" as const, minOut: 1n, recovery, nonce: NONCE }
+    const REQUEST = finalizationRequestOf(
+      RECIPIENT,
+      stablecoinUserPayload(EthAddress.fromString(RECIPIENT), committed),
+    )
     const link = (fields: Partial<WithdrawalRecord> = {}) =>
       ({ ...payout(), source: "paylink", ...fields } as WithdrawalRecord)
     const visitorSession = () => {

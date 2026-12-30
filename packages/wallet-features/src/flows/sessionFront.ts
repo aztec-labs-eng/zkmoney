@@ -167,6 +167,7 @@ import { openMessaging, type MessagingPort } from "./contacts/inbox"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
 import { sessionInvite, type Invite } from "./invite/loadInvite"
+import { linkCashOutRescan, rebuildLinkCashOut } from "./paylink/linkCashOutRescan"
 import { readLinkStatus, type LinkStatus, type LinkStatuses } from "./paylink/linkStatus"
 import {
   voucherAvailable,
@@ -606,6 +607,23 @@ export function sessionFront(
         : [],
     ),
   ]
+  /** What a rescan of withdrawals reads and writes, whoever's burns it reads. */
+  const rescanDeps: RescanDeps = {
+    store: withdrawals,
+    deployment: () => page.chain.oxideTuple.read(),
+    l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
+    wake: () => void wake(session.withdrawalTracker),
+    readExecutor: page.chain.withdrawalExecutorAt,
+    multiStepExecutor: page.chain.multiStepExecutor,
+    chain: page.chain,
+    chainName: (chainId) =>
+      page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
+    now: page.now,
+  }
+  /** A visitor's link page asks it for a cash-out another browser made. */
+  const linkCashOuts = linkCashOutRescan({ wallet, contractService }, (chain, fragment) =>
+    rebuildLinkCashOut(rescanDeps, chain, fragment),
+  )
   /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
@@ -683,18 +701,6 @@ export function sessionFront(
       recoverable: derived([bound], recoverableRails),
       runnable: derived([bound], runnableRails),
       vaultSwaps: derived([bound], vaultSwapTargets),
-    }
-    const rescanDeps: RescanDeps = {
-      store: withdrawals,
-      deployment: () => page.chain.oxideTuple.read(),
-      l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
-      wake: () => void wake(session.withdrawalTracker),
-      readExecutor: page.chain.withdrawalExecutorAt,
-      multiStepExecutor: page.chain.multiStepExecutor,
-      chain: page.chain,
-      chainName: (chainId) =>
-        page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
-      now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
@@ -1075,6 +1081,7 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
+    ...tagged("withdrawals", [linkCashOuts.task]),
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
@@ -1227,6 +1234,8 @@ export function sessionFront(
         { wallet, contractService },
         (fragment, token, chain) => linkVoucherUses(session, chain, fragment, token),
       ),
+      /** Rebuilds the cash-out of a link the visitor page shows as claimed. */
+      linkCashOutRescan: { want: linkCashOuts.want },
       /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
       /** The account's invite code, and whether a referral is credited. */

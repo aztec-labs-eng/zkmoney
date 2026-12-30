@@ -1,11 +1,12 @@
 // A burn whose executor's terms do not read, or whose tx the node has not indexed, is reported
 // unread, so a replay retries it.
 import { describe, expect, it } from "vitest"
-import { getAddress, type Address } from "viem"
+import { getAddress, hexToBytes, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -17,7 +18,10 @@ import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWit
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
-import { buildExecutorBridgeOut } from "../../../src/oxide/withdrawal/executorBridgeOut.js"
+import {
+  bridgeRefundEscrowAddress,
+  buildExecutorBridgeOut,
+} from "../../../src/oxide/withdrawal/executorBridgeOut.js"
 import { buildExecutorSwap } from "../../../src/oxide/withdrawal/executorSwap.js"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 
@@ -33,7 +37,13 @@ const recovered = {
     {
       txHash: TX,
       messageHash: new Fr(1n),
-      finalizationData: { executor: EthAddress.fromString(EXECUTOR), amount: 5n, proverTip: 0n },
+      finalizationData: {
+        executor: EthAddress.fromString(EXECUTOR),
+        amount: 5n,
+        proverTip: 0n,
+        randomness: new Fr(7n),
+        withdrawalSignature: { sLo: new Fr(1n), sHi: new Fr(2n), rLo: new Fr(3n), rHi: new Fr(4n) },
+      },
       memo: [],
     },
   ],
@@ -90,6 +100,9 @@ describe("readRecoveredWithdrawals", () => {
     mined = true
     const { withdrawals, unread } = await scan()
     expect(unread).toEqual([])
+    // The request a release builds from, with no wallet to read the burn's recovery events.
+    const request = Buffer.from(hexToBytes(withdrawals[0]!.finalizationRequest))
+    expect(decodeFinalizationData(request)).toEqual(sent.withdrawals[0]!.finalizationData)
     expect(withdrawals).toMatchObject([
       {
         txHash: TX.toString(),
@@ -178,6 +191,7 @@ describe("readRecoveredWithdrawals", () => {
         uniswapV3: at(0xa4),
         weth: at(0xa5),
       },
+      recoveryEscrowFactory: at(0xef),
     },
     portal: PORTAL,
     token: MAINNET_DAI.toString() as Address,
@@ -194,18 +208,18 @@ describe("readRecoveredWithdrawals", () => {
     nonce: NONCE,
     recipient: at(0x5e),
   }
+  const BRIDGE_OUT = buildExecutorBridgeOut(ON_EXECUTOR, {
+    ...BURN,
+    token: "USDC",
+    chainId: 8453,
+    acrossFee: 120_000n,
+    conversionMinOut: 98_000_000n,
+  })
 
   it.each([
     {
       kind: "a bridge-out",
-      operation: () =>
-        buildExecutorBridgeOut(ON_EXECUTOR, {
-          ...BURN,
-          token: "USDC",
-          chainId: 8453,
-          acrossFee: 120_000n,
-          conversionMinOut: 98_000_000n,
-        }).operation,
+      operation: () => BRIDGE_OUT.operation,
       route: {
         executorBridge: {
           token: "USDC",
@@ -213,7 +227,8 @@ describe("readRecoveredWithdrawals", () => {
           recipient: at(0x5e),
           acrossFee: 120_000n,
           minReceived: 98_000_000n - 120_000n,
-          refundTo: at(0x7e),
+          refundTo: bridgeRefundEscrowAddress(BRIDGE_OUT.refundEscrow),
+          refundEscrow: BRIDGE_OUT.refundEscrow,
           nonce: NONCE,
         },
       },
@@ -278,6 +293,7 @@ describe("readRecoveredWithdrawals", () => {
           readExecutor,
           multiStepExecutor,
           feeJar: ON_EXECUTOR.feeJar,
+          recoveryEscrowFactory: ON_EXECUTOR.executor.recoveryEscrowFactory,
         })
 
       const { withdrawals } = await scan(EXECUTOR)
@@ -334,13 +350,7 @@ describe("readRecoveredWithdrawals", () => {
 
   it("reads no bridge-out whose fee pays another address than the deployment's fee jar", async () => {
     const [burn] = recovered.withdrawals
-    const { operation } = buildExecutorBridgeOut(ON_EXECUTOR, {
-      ...BURN,
-      token: "USDC",
-      chainId: 8453,
-      acrossFee: 120_000n,
-      conversionMinOut: 98_000_000n,
-    })
+    const { operation } = BRIDGE_OUT
     const onExecutor = {
       withdrawals: [
         {
@@ -394,6 +404,7 @@ describe("readRecoveredWithdrawals", () => {
         {
           ...burn!,
           finalizationData: {
+            ...burn!.finalizationData,
             executor: operation.executor,
             amount: operation.amount,
             proverTip: operation.proverTip,

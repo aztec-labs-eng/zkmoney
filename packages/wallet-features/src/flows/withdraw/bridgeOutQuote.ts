@@ -83,9 +83,9 @@ const BRIDGE_OUT_BRIDGE = "dai"
 
 /**
  * The executor a burn from `tuple` bridges out through: its deployment's `MultiStepExecutor`, which
- * converts and deposits in its release and pays the fee jar, where it has the route's adapters;
- * undefined otherwise. An executor's deployment without a fee jar, or without a fee for its token,
- * refuses.
+ * converts and deposits in its release and pays the fee jar, where it has the route's adapters and
+ * the factory of the escrow that keeps the refund's owner private; undefined otherwise. An
+ * executor's deployment without a fee jar, or without a fee for its token, refuses.
  */
 export async function bridgeOutRail(
   chain: BridgeOutReads,
@@ -93,7 +93,8 @@ export async function bridgeOutRail(
 ): Promise<ExecutorRail | undefined> {
   // The route converts DAI alone: another token sent through it would fail at the conversion.
   if (tuple.bridgeKey !== BRIDGE_OUT_BRIDGE) return undefined
-  return executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+  const rail = await executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+  return rail?.deployment.executor.recoveryEscrowFactory ? rail : undefined
 }
 
 /** {@link bridgeOutRail}, refusing a deployment without it. */

@@ -3,17 +3,18 @@
  * refuses a fill below its slippage floor and an ETH recipient that rejects ETH; which one it is
  * cannot be read off the record, so the copy names both and ends on the exit that is left. A
  * bridge-out whose bridge refunded holds the refund instead. A swapped payout holds no escrow: the
- * release itself waits. A route on the multi-step executor holds none either, and its release reverts.
+ * release itself waits. A route on the multi-step executor holds none either, and its release reverts,
+ * until its bridge refunds a recovery escrow.
  */
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
 import { coinFigure } from "../format"
 import copy from "./unswappableCopy.copy"
 
-/** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
+/** What front-core's `isBridgeRefund` and `escrowRecoveryNonce` read off a stuck escrow's record. */
 export interface StuckEscrow {
   bridgeRefund: boolean
-  /** The record holds the leg a recovery needs. */
+  /** The record holds what a recovery needs. */
   recoverable: boolean
 }
 
@@ -49,7 +50,7 @@ export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): 
   if (record.executorSwap) {
     return "The swap into ETH can't complete right now: the price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return."
   }
-  if (record.bridgeOut?.executor) {
+  if (record.bridgeOut?.executor && !escrow.bridgeRefund) {
     return `The bridge to ${
       record.bridgeOut.chainName
     } can't complete right now: the conversion to ${

@@ -25,6 +25,8 @@ import {
   type PublicKey,
 } from "@aztec-labs/stdlib/keys"
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
+import { concat, keccak256, toHex, type Hex, type PrivateKeyAccount } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import {
   type LinkKey,
@@ -241,6 +243,14 @@ export async function reconstructPaylinkPublicKeys(
 
 export function derivePaylinkFallbackSecretKey(fallbackSecret: Fr): GrumpkinScalar {
   return sha512ToGrumpkinScalar([fallbackSecret, DomainSeparator.FBSK_M])
+}
+
+const PAYLINK_L1_RECOVERY_KEY_LABEL = "zk.money:paylink:l1-recovery"
+
+/** The link's recovery key: the L1 key a cash-out commits its recovery to. Anyone with the link derives it. */
+export function derivePaylinkRecoveryKey(secret: Fr): PrivateKeyAccount {
+  const label = toHex(PAYLINK_L1_RECOVERY_KEY_LABEL)
+  return privateKeyToAccount(keccak256(concat([secret.toString() as Hex, label])))
 }
 
 export async function buildPaylinkCompleteAddress(

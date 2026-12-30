@@ -52,6 +52,8 @@ export interface MultiStepExecutor {
   address: string
   /** Each usable `<kind>Adapter` contract of the feature, by kind, e.g. `erc4626`. */
   adapters: Readonly<Record<string, string>>
+  /** The factory of the escrows that hold a refund for its owner. Without it a bridge-out has no private refund. */
+  recoveryEscrowFactory?: string
 }
 
 /** Moves run through the deployment's `MultiStepExecutor`. */
@@ -183,7 +185,7 @@ function skyHolding(
 }
 
 function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
-  const { multiStepExecutor: address } = feature.contracts
+  const { multiStepExecutor: address, recoveryEscrowFactory } = feature.contracts
   if (!isWellFormedNonZeroL1Address(address)) {
     return { code: "holding.unusableAddress", detail: "multiStepExecutor" }
   }
@@ -192,7 +194,12 @@ function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
     const kind = ADAPTER_CONTRACT.exec(name)?.[1]
     if (kind !== undefined && isWellFormedNonZeroL1Address(adapter)) adapters[kind] = adapter
   }
-  return { id: feature.id, address, adapters }
+  return {
+    id: feature.id,
+    address,
+    adapters,
+    ...(isWellFormedNonZeroL1Address(recoveryEscrowFactory) ? { recoveryEscrowFactory } : {}),
+  }
 }
 
 /**

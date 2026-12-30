@@ -9,7 +9,10 @@ import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { derivePaylinkRecoveryKey } from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { TX_AMOUNT_CAP } from "../../../../../sdk/test/utils/constants"
 import {
@@ -20,6 +23,7 @@ import {
 import { operationRecord, testOperations } from "../../../support/operations"
 import {
   createOwedClaims,
+  deriveSwapEscrowRecoverySalt,
   fixed,
   memoryBackend,
   openDatabase,
@@ -76,8 +80,14 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
           estimatedOut: 24_500_000n,
         },
   ),
-  linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
+  linkSecret: {
+    toString: () => `0x${"03".repeat(32)}`,
+    toBuffer: () => new Uint8Array(32).fill(3),
+  },
 }))
+/** The address of the link's recovery key; the sdk's own test pins the derivation. */
+const LINK_KEY = derivePaylinkRecoveryKey(linkSecret as never).address
+
 vi.mock(
   "../../../../../wallet-features/src/flows/withdraw/withdrawGateway",
   async (importOriginal) => ({
@@ -191,12 +201,12 @@ describe("cashOutLink", () => {
   it("pays a swapped cash-out through the stablecoin executor, recovered with the link's secret", async () => {
     const quote = { relayerTip: 0n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
-    // A bearer has no account: recovery commits to the destination, salted from the link secret.
+    // A visitor has no account: recovery commits to the link's recovery key, salted from the link secret.
     const [, recoverer] = vi.mocked(planPayoutLeg).mock.calls[0] as unknown as [
       unknown,
       () => Promise<unknown>,
     ]
-    await expect(recoverer()).resolves.toEqual({ account: RECIPIENT, secret: linkSecret })
+    await expect(recoverer()).resolves.toMatchObject({ account: LINK_KEY, secret: linkSecret })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       withdrawal: { stablecoin?: unknown }
@@ -234,6 +244,53 @@ describe("cashOutLink", () => {
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
       deployment: { executor: getAddress(executor.address) },
+    })
+  })
+
+  it("bridges a cash-out that Across refunds to an escrow the link's recovery key opens", async () => {
+    const at = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
+    multiStep.mockResolvedValueOnce({
+      id: "fea-multistep-v6",
+      address: at("e0"),
+      adapters: { makerPsm: at("a1"), curve: at("a2"), across: at("a3") },
+      recoveryEscrowFactory: at("ef"),
+    })
+    oxideTuple.mockResolvedValue({
+      ...SOURCE,
+      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      bridgeKey: "dai",
+      feeJar: at("6a"),
+    })
+    const bridge = {
+      chain: { chainId: 8453, name: "Base" },
+      token: "USDC",
+      quote: {
+        acrossFee: 500_000n,
+        minReceived: 22_000_000n,
+        tip: { relayerTip: 2n * 10n ** 18n },
+        withdrawalFee: WITHDRAWAL_FEES.dai,
+        withdrawalRelayerTip: 0n,
+        proverTip: 0n,
+      },
+    } as unknown as Parameters<typeof cashOutLink>[6]
+    const record = await cashOutLink(
+      deps(),
+      "fragment",
+      RECIPIENT,
+      undefined,
+      "USDC",
+      undefined,
+      bridge,
+    )
+    const { executor, refundTo, refundEscrow, nonce } = record.bridgeOut!
+    expect(executor).toBe(at("e0"))
+    expect(refundTo).not.toBe(RECIPIENT)
+    expect(refundEscrow).toEqual({
+      factory: at("ef"),
+      recoveryCommitment: deriveRecoveryCommitment(
+        deriveSwapEscrowRecoverySalt(linkSecret as never, nonce),
+        EthAddress.fromString(LINK_KEY),
+      ).toString(),
     })
   })
 

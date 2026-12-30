@@ -67,6 +67,7 @@ export const errorCatalog = {
   "tx.interrupted": failure,
   "tx.failed": failure,
   "tx.overGasLimit": { ...failure, words: copy["tx.overGasLimit"] },
+  "tx.publishesAccount": { ...failure, words: copy["tx.publishesAccount"] },
   "tx.receiptUnread": failure,
   "balance.unread": failure,
   "scan.incomplete": failure,

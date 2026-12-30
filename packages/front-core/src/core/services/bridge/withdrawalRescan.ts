@@ -4,7 +4,8 @@
  * address the burn pays, the amount and the relayer tip. A swap's, a Sky move's or an escrow
  * bridge-out's memo also carries the escrow args, and an executor route's memo carries the nonce
  * its recovery derives from, so a fresh device gets its history back — and with it a stuck
- * escrow's exits — from chain alone.
+ * escrow's exits — from chain alone. A link's escrow is such an account: whoever holds the link
+ * rebuilds its cash-out the same way.
  * Records the store already holds (by burn tx hash) keep their state, and one written before
  * executor stamps gets its burn's executor; the rest are created at `l2_mined` for the tracker to
  * walk forward like any mined burn. Pure over injected collaborators.
@@ -39,6 +40,11 @@ export interface WithdrawalRescanDeps {
   fromBlock?: number
   /** The burns to rebuild; every one when absent. */
   keep?: (event: ScannedWithdrawEvent) => boolean
+  /**
+   * The link whose escrow made the burns, with its note's amount. Its cash-out burns the whole note
+   * and keeps its release's request. A signup the link paid burns part of the note, and is no cash-out.
+   */
+  paylink?: { id: string; noteAmount: bigint }
   /** The page's wall time, ms epoch: it stands in for a burn whose block time cannot be read. */
   now: () => number
   /** The name a bridge-out's destination chain shows under; its chain id where the profile has none. */
@@ -71,8 +77,10 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
       : undefined
   })
   const held = await Promise.all(events.map((event) => deps.store.byHash(event.txHash)))
+  const cashOut = (event: ScannedWithdrawEvent) =>
+    !deps.paylink || event.amount === deps.paylink.noteAmount
   const missing = events
-    .filter((event, i) => !held[i] && (deps.keep?.(event) ?? true))
+    .filter((event, i) => !held[i] && cashOut(event) && (deps.keep?.(event) ?? true))
     .sort((a, b) => a.blockNumber - b.blockNumber)
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
@@ -134,6 +142,13 @@ function rebuiltRecord(
       : {}),
     rebuilt: true,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
+    ...(deps.paylink
+      ? {
+          source: "paylink",
+          paylinkId: deps.paylink.id,
+          finalizationRequest: event.finalizationRequest,
+        }
+      : {}),
     ...(swap
       ? {
           swapOutput: swap.output,
@@ -181,6 +196,7 @@ function rebuiltRecord(
             relayerTip: event.relayerTip.toString(),
             executor: event.executor,
             refundTo: executorBridge.refundTo,
+            ...(executorBridge.refundEscrow && { refundEscrow: executorBridge.refundEscrow }),
           },
           relayerTip: "0",
         }

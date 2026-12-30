@@ -1,6 +1,5 @@
 import { useCallback } from "react"
 import type { Hex } from "viem"
-import type { Config } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "./session"
@@ -42,8 +41,6 @@ interface L1WalletState {
    * granted, else from the first permitted account. Resolves false when the wallet refused.
    */
   switchAccount: (prefer?: Hex) => Promise<boolean | void>
-  /** The page's wagmi config, which the exits sign with. */
-  wagmi: Config
 }
 
 /** The page's L1 wallet for a view, with RainbowKit's modals. */
@@ -84,6 +81,5 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     switchNetwork,
     selectAccount: l1.selectAccount,
     switchAccount: l1.switchAccount,
-    wagmi: page.wagmi,
   }
 }

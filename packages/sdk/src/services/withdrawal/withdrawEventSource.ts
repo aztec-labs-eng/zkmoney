@@ -33,6 +33,7 @@ import {
 } from "../../oxide/withdrawal/executorBridgeOut.js"
 import { decodeExecutorSwap, type ExecutorSwapRoute } from "../../oxide/withdrawal/executorSwap.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
+import { encodeFinalizationRequest } from "../tee/teeOperation.js"
 import {
   decodeWithdrawalMemo,
   memoDerivesEscrow,
@@ -50,6 +51,8 @@ export interface ScannedWithdrawEvent {
   blockNumber: number
   /** What the portal keys the withdrawal's release on. */
   withdrawalId: Hex
+  /** The burn's finalization request, which builds its release without the owner's wallet. */
+  finalizationRequest: Hex
   /** The executor the burn pays. */
   executor: Address
   /** What that executor takes from the withdrawal. */
@@ -142,6 +145,8 @@ export async function readRecoveredWithdrawals(
     multiStepExecutor?: Address
     /** The deployment's fee jar: the only address an executor route's protocol fee pays. */
     feeJar?: Address
+    /** The factory of the escrows a bridge-out's deposit refunds. */
+    recoveryEscrowFactory?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
      * leaves out, and one the scan could not read. It changes nothing the scan returns.
@@ -173,7 +178,10 @@ export async function readRecoveredWithdrawals(
       const payload = decodeMultiStepPayload(finalizationData.userPayload)
       const executorBridge =
         decoded.executorBridge &&
-        withNonce(decodeExecutorBridgeOut(payload, deps.feeJar), decoded.executorBridge)
+        withNonce(
+          decodeExecutorBridgeOut(payload, deps.feeJar, deps.recoveryEscrowFactory),
+          decoded.executorBridge,
+        )
       const executorSwap =
         decoded.executorSwap && withNonce(decodeExecutorSwap(payload), decoded.executorSwap)
       const executorUnwrap =
@@ -207,6 +215,7 @@ export async function readRecoveredWithdrawals(
         txHash: txHash.toString(),
         blockNumber: Number(blockNumber),
         withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+        finalizationRequest: encodeFinalizationRequest(finalizationData),
         executor: address,
         withdrawalFee: route.fee,
         l1Recipient: payout?.recipient ?? address,
@@ -249,6 +258,7 @@ export async function readRecoveredWithdrawals(
       txHash: txHash.toString(),
       blockNumber: Number(blockNumber),
       withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+      finalizationRequest: encodeFinalizationRequest(finalizationData),
       executor: executor.address,
       withdrawalFee: executor.fee,
       l1Recipient,
@@ -282,6 +292,8 @@ export function createWithdrawEventSource(deps: {
   multiStepExecutor?: Address
   /** The deployment's fee jar, which an executor route's protocol fee pays. */
   feeJar?: Address
+  /** The factory of the escrows a bridge-out's deposit refunds. */
+  recoveryEscrowFactory?: Address
   onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -306,6 +318,7 @@ export function createWithdrawEventSource(deps: {
         readExecutor: deps.readExecutor,
         multiStepExecutor: deps.multiStepExecutor,
         feeJar: deps.feeJar,
+        recoveryEscrowFactory: deps.recoveryEscrowFactory,
         onSighted: deps.onSighted,
       },
     )

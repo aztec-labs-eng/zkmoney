@@ -5,8 +5,10 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
 import {
   acrossBridgeEscrowArgs,
+  bridgeRefundEscrowAddress,
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
+  type BridgeRefundEscrow,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
@@ -250,21 +252,27 @@ describe("withdrawal tracker bridge-out", () => {
 
 describe("withdrawal tracker executor bridge-out", () => {
   const EXECUTOR = `0x${"e0".repeat(20)}` as Hex
-  const REFUND_TO = `0x${"5a".repeat(20)}` as Address
   const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
 
   /**
    * A bridge-out the executor released in `release`, null when the reader finds no release, whose
-   * Across deposit reports `status`.
+   * Across deposit reports `status` and refunds `refund`; `rebuilt` as another device's rescan
+   * made it.
    */
-  async function released(status: BridgeInStatus, release: Hex | null = RELEASE_TX) {
+  async function released(
+    status: BridgeInStatus,
+    release: Hex | null = RELEASE_TX,
+    refund: { refundTo: Address; refundEscrow?: BridgeRefundEscrow } = { refundTo: RECIPIENT },
+    rebuilt = false,
+  ) {
     const store = await seedStore()
     const { recoveryCommitment: _, ...bridgeOut } = BRIDGE_OUT
     await store.create({
       ...submittingRecord("w1"),
       swapOutput: "USDC",
       deployment: { ...DEPLOYMENT, executor: EXECUTOR },
-      bridgeOut: { ...bridgeOut, executor: EXECUTOR, refundTo: REFUND_TO },
+      bridgeOut: { ...bridgeOut, executor: EXECUTOR, ...refund },
+      ...(rebuilt ? { rebuilt } : {}),
     })
     await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
     const provider = {
@@ -272,6 +280,7 @@ describe("withdrawal tracker executor bridge-out", () => {
       status: vi.fn(async () => status),
       fill: vi.fn(async () => 499_500_000n),
     }
+    const reader = makeEscrowReader()
     const tracker = stepper({
       store,
       node: makeNode(TxStatus.PROVEN),
@@ -280,11 +289,12 @@ describe("withdrawal tracker executor bridge-out", () => {
         resolveL1TxHash: vi.fn(async () => release ?? undefined),
         recoveryIn: vi.fn(async () => undefined),
       }),
+      swapEscrowReader: reader,
       bridgeOut: (id) => (id === "across" ? provider : null),
     })
     await tracker.syncOnce()
     await tracker.syncOnce()
-    return { record: await store.get("w1"), provider }
+    return { record: await store.get("w1"), provider, store, tracker, reader }
   }
 
   it("reads the deposit off the release: bridging while pending, done once it fills", async () => {
@@ -305,12 +315,82 @@ describe("withdrawal tracker executor bridge-out", () => {
     expect(provider.status).not.toHaveBeenCalled()
   })
 
-  it("settles a refund recovered to the refund account, with nothing left to recover", async () => {
+  const OPENED = { factory: FACTORY, recoveryCommitment: BRIDGE_OUT.recoveryCommitment }
+  it.each([
+    ["its escrow recoverable", OPENED, true],
+    ["an escrow the record cannot open recoverable, with no exit", undefined, false],
+  ])("parks a refund to %s, until a recovery empties it", async (_, refundEscrow, exits) => {
+    const refundTo = bridgeRefundEscrowAddress(OPENED)
+    const { store, tracker, reader } = await released({ status: "refunded" }, RELEASE_TX, {
+      refundTo,
+      ...(refundEscrow && { refundEscrow }),
+    })
+    const parked = (await store.get("w1"))!
+    expect(parked).toMatchObject({ phase: "recoverable", bridgeOut: { refunded: true } })
+    expect(canRecoverSwap(parked)).toBe(exits)
+
+    // Only the refunded token leaving the refunded escrow is the recovery.
+    const RECOVERY_TX = `0x${"4e".repeat(32)}` as Hex
+    vi.mocked(reader.recoveredLog).mockImplementation(async (escrow, { token } = {}) =>
+      escrow === refundTo && token === ACROSS_ARGS.acrossInputToken
+        ? { ...logged(RECOVERY_TX), target: RECIPIENT, token, amount: 499_000_000n }
+        : undefined,
+    )
+    await tracker.syncOnce()
+    expect(await store.get("w1")).toMatchObject({
+      phase: "recovered",
+      recoveryTxHash: RECOVERY_TX,
+      recoveryTarget: RECIPIENT,
+    })
+  })
+
+  it("dates a rebuilt record's recovery by its burn, not by when this device found it", async () => {
+    const refund = { refundTo: bridgeRefundEscrowAddress(OPENED), refundEscrow: OPENED }
+    const { store, tracker, reader } = await released(
+      { status: "refunded" },
+      RELEASE_TX,
+      refund,
+      true,
+    )
+    vi.mocked(reader.recoveredLog).mockResolvedValue({
+      ...logged(`0x${"4e".repeat(32)}`),
+      target: RECIPIENT,
+      token: ACROSS_ARGS.acrossInputToken,
+      amount: 499_000_000n,
+    })
+    await tracker.syncOnce()
+    const settled = (await store.get("w1"))!
+    expect(settled.phase).toBe("recovered")
+    expect(settled.endTime).toBe(settled.startTime)
+  })
+
+  // The reader's window skips a recovery made long after the release and long before now.
+  it.each([
+    ["settles an escrow with code and no refund left", true, 0n, "recovered"],
+    ["waits on an escrow that still holds the refund", true, 499_000_000n, "recoverable"],
+    ["waits on an escrow with no code, whose refund has yet to show", false, 0n, "recoverable"],
+  ])("%s when it finds no recovery log", async (_, deployed, balance, phase) => {
+    const refundTo = bridgeRefundEscrowAddress(OPENED)
+    const { store, tracker, reader } = await released({ status: "refunded" }, RELEASE_TX, {
+      refundTo,
+      refundEscrow: OPENED,
+    })
+    vi.mocked(reader.isDeployed).mockResolvedValue(deployed)
+    vi.mocked(reader.tokenBalance).mockImplementation(async (token, escrow) =>
+      token === ACROSS_ARGS.acrossInputToken && escrow === refundTo ? balance : 1n,
+    )
+    await tracker.syncOnce()
+    const record = (await store.get("w1"))!
+    expect(record.phase).toBe(phase)
+    expect(record.recoveryTarget).toBeUndefined()
+  })
+
+  it("settles a refund to the recipient recovered, with nothing left to recover", async () => {
     const REFUND_TX = `0x${"af".repeat(32)}` as Hex
     const { record } = await released({ status: "refunded", refundTxHash: REFUND_TX })
     expect(record).toMatchObject({
       phase: "recovered",
-      recoveryTarget: REFUND_TO,
+      recoveryTarget: RECIPIENT,
       recoveryTxHash: REFUND_TX,
     })
   })

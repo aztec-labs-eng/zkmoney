@@ -1,18 +1,26 @@
 // A USDC or USDT payout's recovery, and a multi-step executor withdrawal's: refused before any prompt when this wallet's
-// account does not open the payout's commitment, and recorded as recovered once its transaction lands.
+// account does not open the payout's commitment, and recorded as recovered once its transaction lands. Also which
+// account opens the commitment a record holds.
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
+import { ZERO_K1_NOTE_SIGNATURE } from "@oxide/oxide-lib/types.js"
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { encodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { stablecoinUserPayload } from "@obsidion/sdk"
+import {
+  encodeFinalizationRequest,
+  predictSwapEscrow,
+  stablecoinUserPayload,
+  swapRouteForOutput,
+} from "@obsidion/sdk"
 import { bytesToHex, decodeFunctionData, getAddress, type Address, type Hex } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import {
+  opensRecordRecovery,
   runExecutorWithdrawalRecovery,
   runStablecoinPayoutRecovery,
 } from "../../src/oxide/stablecoinPayoutRecovery"
@@ -147,22 +155,18 @@ describe("runStablecoinPayoutRecovery", () => {
   })
 })
 
+/** The commitment `ACCOUNT` opens with `salt`, and a multi-step payload that holds it. */
+const commitment = deriveRecoveryCommitment(salt, EthAddress.fromString(ACCOUNT)).toString() as Hex
+const multiStepPayload = encodeMultiStepPayload({
+  relayerTip: 0n,
+  recoveryCommitment: commitment,
+  remainderRecipient: RECIPIENT,
+  transfers: [],
+  steps: [],
+})
+
 describe("runExecutorWithdrawalRecovery", () => {
-  const multiStep: WithdrawArgs = {
-    ...release,
-    userPayload: bytesToHex(
-      encodeMultiStepPayload({
-        relayerTip: 0n,
-        recoveryCommitment: deriveRecoveryCommitment(
-          salt,
-          EthAddress.fromString(ACCOUNT),
-        ).toString() as Hex,
-        remainderRecipient: RECIPIENT,
-        transfers: [],
-        steps: [],
-      }),
-    ),
-  }
+  const multiStep: WithdrawArgs = { ...release, userPayload: bytesToHex(multiStepPayload) }
 
   async function seededSwap() {
     const store = await seeded()
@@ -218,5 +222,66 @@ describe("runExecutorWithdrawalRecovery", () => {
     expect(args).toContain(PORTAL)
     expect(args).toContain(TARGET)
     expect(await store.get(L2TX)).toMatchObject({ phase: "recovered", recoveryTarget: TARGET })
+  })
+})
+
+describe("opensRecordRecovery", () => {
+  /** A burn's finalization request, as its record keeps it. */
+  const request = (userPayload: Buffer) =>
+    encodeFinalizationRequest({
+      executor: EthAddress.fromString(EXECUTOR),
+      amount: 100n,
+      proverTip: 3n,
+      randomness: new Fr(7n),
+      withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
+      userPayload,
+    })
+  const executorSwap = {
+    executor: EXECUTOR,
+    nonce: payout.nonce,
+    minOut: "1",
+    wethAdapter: EXECUTOR,
+  }
+  const stablecoinPayout = { output: "USDC" as const, minOut: "9", nonce: payout.nonce }
+  const swap = {
+    route: swapRouteForOutput("USDC"),
+    recipient: RECIPIENT,
+    daiForGas: 0n,
+    minEthForGas: 0n,
+    recoveryCommitment: commitment,
+    relayerTip: 0n,
+    nonce: payout.nonce,
+  }
+  const escrow = {
+    swapOutput: "USDC" as const,
+    swapEscrow: predictSwapEscrow(PORTAL, { layout: "v2", args: swap }),
+    swapEscrowFactory: PORTAL,
+    swapEscrowLayout: "v2" as const,
+    swapNonce: payout.nonce,
+    swapRecoveryCommitment: commitment,
+    swapRelayerTip: "0",
+  }
+  const stablecoinRequest = request(
+    Buffer.from(stablecoinUserPayload(EthAddress.fromString(RECIPIENT), payout)),
+  )
+
+  it.each<[string, Partial<WithdrawalRecord>, boolean]>([
+    [
+      "a multi-step release",
+      { executorSwap, finalizationRequest: request(multiStepPayload) },
+      true,
+    ],
+    [
+      "a stablecoin payout's release",
+      { stablecoinPayout, finalizationRequest: stablecoinRequest },
+      true,
+    ],
+    ["an escrow", escrow, true],
+    ["no release and no escrow", { executorSwap }, false],
+  ])("reads the commitment of a record that kept %s", (_, fields, held) => {
+    const record = { localId: "w1", recipient: RECIPIENT, ...fields } as WithdrawalRecord
+    expect(opensRecordRecovery(record, { account: ACCOUNT, salt })).toBe(held)
+    expect(opensRecordRecovery(record, { account: RECIPIENT, salt })).toBe(false)
+    expect(opensRecordRecovery(record, { account: ACCOUNT, salt: new Fr(12n) })).toBe(false)
   })
 })

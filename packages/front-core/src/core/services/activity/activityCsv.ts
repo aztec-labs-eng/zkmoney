@@ -460,9 +460,10 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
   // An unwrap counts in ETH, recovered or not: the wallet never names wrapped ether.
   const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
-  // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
-  const recovered = record.phase === "recovered" && record.recoveryTarget
-  const paidTo = recovered || record.recipient
+  // A recovery pays out of the escrow on Ethereum, to an address the record may not know; a
+  // bridge-out lands on its own chain.
+  const recovered = record.phase === "recovered"
+  const paidTo = recovered ? record.recoveryTarget : record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee. A
   // released unwrap paid what its tips and fee leave, one for one.
@@ -477,7 +478,7 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
     type: WITHDRAWAL_TYPE[withdrawalKind(record, move)],
     sent: money(received ?? gross, decimals, currency),
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
-    counterparty: { name: record.recipientAlias, address: paidTo, network },
+    counterparty: { name: paidTo && record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }

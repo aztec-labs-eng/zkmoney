@@ -19,7 +19,7 @@ import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTr
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
-import { DAI_PORTAL, RECOVERY_ACCOUNT, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import { DAI_PORTAL, SKY_HOLDING, TIP_RECIPIENT, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import {
   moveWorld,
   olderSkyMove,
@@ -462,7 +462,7 @@ describe("openMoves", () => {
     })
 
     it.each(["in", "out"] as const)(
-      "sends a move %s's release itself, which pays its tip to the account that sends it",
+      "sends a move %s's release itself, which pays its tip to the address the front names",
       async (direction) => {
         const world = await vaultWorld()
         const move = await moveOn(world, direction)
@@ -478,7 +478,7 @@ describe("openMoves", () => {
         expect(functionName).toBe("withdraw")
         const [release] = args as [{ withdrawalId: string; relayerPayload: Address }]
         expect(release.withdrawalId).toBe(await world.withdrawalId(move))
-        expect(isAddressEqual(release.relayerPayload, RECOVERY_ACCOUNT)).toBe(true)
+        expect(isAddressEqual(release.relayerPayload, TIP_RECIPIENT)).toBe(true)
       },
     )
 

@@ -69,6 +69,7 @@ const EXECUTOR = {
     uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
     weth: getAddress(`0x${"a5".repeat(20)}`),
   },
+  recoveryEscrowFactory: getAddress(`0x${"ef".repeat(20)}`),
 }
 const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => undefined)
 
@@ -238,12 +239,12 @@ describe("submitBridgeOut", () => {
       relayerTip: "0",
       withdrawalFee: (10n ** 17n).toString(),
       deployment: { executor: EXECUTOR.address },
-      bridgeOut: { executor: EXECUTOR.address, refundTo: ACCOUNT, minReceived: "97000000" },
+      bridgeOut: { executor: EXECUTOR.address, minReceived: "97000000" },
     })
     expect(record.swapEscrow).toBeUndefined()
 
-    // Across refunds this wallet's Oxide account, which alone recovers a release that reverts,
-    // under a salt only its secret re-derives from the record's nonce.
+    // This wallet's Oxide account alone recovers a release that reverts, and the escrow Across
+    // refunds, under a salt only its secret re-derives from the record's nonce.
     const { multiStep: route } = (
       exitCall[3] as {
         withdrawal: { multiStep: { executor: unknown; operation: { userPayload: Buffer } } }
@@ -251,11 +252,26 @@ describe("submitBridgeOut", () => {
     ).withdrawal
     expect(route.executor).toBe(EXECUTOR)
     const payload = decodeMultiStepPayload(route.operation.userPayload)
-    expect(decodeExecutorBridgeOut(payload, getAddress(SWAP_TUPLE.feeJar))).toMatchObject({
+    expect(route.operation.userPayload.toString("hex")).not.toContain(
+      ACCOUNT.slice(2).toLowerCase(),
+    )
+    const { refundTo, refundEscrow } = record.bridgeOut!
+    expect(refundEscrow).toEqual({
+      factory: EXECUTOR.recoveryEscrowFactory,
+      recoveryCommitment: payload.recoveryCommitment,
+    })
+    expect(
+      decodeExecutorBridgeOut(
+        payload,
+        getAddress(SWAP_TUPLE.feeJar),
+        EXECUTOR.recoveryEscrowFactory,
+      ),
+    ).toMatchObject({
       token: "USDC",
       chainId: 8453,
       recipient: getAddress(RECIPIENT),
-      refundTo: ACCOUNT,
+      refundTo,
+      refundEscrow,
       fee: 10n ** 17n,
     })
     expect(payload.recoveryCommitment).toBe(
@@ -693,6 +709,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("120", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
       {
         txHash: `0x${"0b".repeat(32)}`,
@@ -705,6 +722,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("60", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
     ])
 
@@ -751,6 +769,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("10", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
     ])
 
