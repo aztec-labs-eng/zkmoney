@@ -65,6 +65,8 @@ function palette(theme: Theme) {
       comingRim: design["brand-disabled-text"],
       /** The disc behind Aztec's symbol, dark in both themes. */
       aztecMark: design["surface-aztec-mark"],
+      /** The hairline rim of a done row, such as a share already paid. */
+      doneRim: design["border-hairline"],
       /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
       toast: design["text-strong"],
       /** A toast's words and check, in the page's color. */
@@ -169,6 +171,8 @@ export const opacity = {
   pressed: 0.7,
   off: 0.4,
   idle: 0.8,
+  /** A done row's disc and words, such as a paid share's on a PickRow: the web's. */
+  done: 0.5,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
   /** The top of the fade under a price chart's line, as the web's chart draws it. */
@@ -222,6 +226,8 @@ export const size = {
   rowBadge: 22,
   /** The mark leading an option, such as Send's Paylink. */
   optionMark: 40,
+  /** The initial's disc, or the mark, leading a `PickRow`. */
+  pickMark: 32,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
   /** The disc over a failed payment's outcome sheet, and the badge on its corner. */
