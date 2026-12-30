@@ -71,8 +71,6 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
   fee: bigint
   /** Who may take back the burn with `MultiStepExecutor.recover`, and open the refund's escrow. */
   recovery: { salt: Fr; account: Address }
-  /** Who Across refunds instead of the recovery escrow. Public. */
-  refundTo?: Address
   /** What the salt derives from; the burn's memo carries it. */
   nonce: Hex
 }
@@ -80,10 +78,8 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
 export interface ExecutorBridgeOut {
   operation: WithdrawOperation
   payload: MultiStepPayload
-  /** Who Across refunds. */
-  refundTo: Address
-  /** The escrow at `refundTo`; absent when the caller named `refundTo`. */
-  refundEscrow?: BridgeRefundEscrow
+  /** The escrow Across refunds, at `bridgeRefundEscrowAddress`. */
+  refundEscrow: BridgeRefundEscrow
 }
 
 /**
@@ -97,8 +93,11 @@ export function buildExecutorBridgeOut(
   if (BigInt(args.recovery.account) === 0n) {
     throw new Error("buildExecutorBridgeOut: the recovery account must be nonzero")
   }
-  const refund = bridgeOutRefund(deployment, args)
-  const route = compileExecutorBridgeOut(deployment, { ...args, refundTo: refund.refundTo })
+  const refundEscrow = bridgeOutRefund(deployment, args)
+  const route = compileExecutorBridgeOut(deployment, {
+    ...args,
+    refundTo: bridgeRefundEscrowAddress(refundEscrow),
+  })
   const { operation } = buildMultiStepWithdrawal({
     from: args.from,
     executor: EthAddress.fromString(deployment.executor.address),
@@ -118,29 +117,24 @@ export function buildExecutorBridgeOut(
       `the bridge-out's recovery data takes ${chunks} chunks, over ${MOVE_RECOVERY_CHUNKS}`,
     )
   }
-  return { operation, payload: decodeMultiStepPayload(operation.userPayload), ...refund }
+  return { operation, payload: decodeMultiStepPayload(operation.userPayload), refundEscrow }
 }
 
-/**
- * Where Across refunds a bridge-out: the address the caller named, else the escrow its recovery
- * account opens, so the deposit never names that account.
- */
+/** Where Across refunds a bridge-out: the escrow its recovery account opens, so the deposit never names that account. */
 function bridgeOutRefund(
   { executor }: ExecutorRouteDeployment,
-  { recovery, refundTo }: Pick<ExecutorBridgeOutArgs, "recovery" | "refundTo">,
-): Pick<ExecutorBridgeOut, "refundTo" | "refundEscrow"> {
-  if (refundTo) return { refundTo }
+  { recovery }: Pick<ExecutorBridgeOutArgs, "recovery">,
+): BridgeRefundEscrow {
   if (!executor.recoveryEscrowFactory) {
     throw new WalletError("invariant", `${executor.id} has no recovery escrow factory`)
   }
-  const refundEscrow: BridgeRefundEscrow = {
+  return {
     factory: getAddress(executor.recoveryEscrowFactory),
     recoveryCommitment: deriveRecoveryCommitment(
       recovery.salt,
       EthAddress.fromString(recovery.account),
     ).toString() as Hex,
   }
-  return { refundTo: bridgeRefundEscrowAddress(refundEscrow), refundEscrow }
 }
 
 /** The address of `escrow`, computed without RPC. */

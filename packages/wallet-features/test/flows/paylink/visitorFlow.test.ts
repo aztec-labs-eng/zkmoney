@@ -55,16 +55,24 @@ const registrations = (records: unknown[] = []) => ({
   view: memoryStore({ records, loaded: true, failed: false }).readonly,
 })
 
-function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink> = {}) {
+function world(
+  offer: GoldenTicketOffer | null = null,
+  over: Partial<PaymentLink> = {},
+  /** The withdrawals this browser holds. */
+  records: unknown[] = [],
+) {
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
   /** Each voucher read the page started, with the token it read with. */
   const reads: { token: string | undefined; answer: (uses: number) => void }[] = []
   const chainClock = memoryStore<ChainTime | undefined>(undefined)
   const services = { wallet: service({}), contractService: service({}) }
+  /** The links whose cash-out the page asked the session to rebuild. */
+  const wanted = new Set<string>()
   const session = {
     ...services,
     registrations: registrations(),
-    withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
+    withdrawals: { list: memoryStore({ records, hydrated: true }).readonly },
+    linkCashOutRescan: { want: (fragment: string) => void wanted.add(fragment) },
     device: memoryStore({ loaded: true, ticketSignups: new Map() }).readonly,
     pastUser: {
       state: memoryStore<{ verified: PastUserVerified | undefined }>({ verified: undefined }),
@@ -134,7 +142,7 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     chainClock.set({ seconds } as ChainTime)
     await vi.advanceTimersByTimeAsync(0)
   }
-  return { session, inputs, analytics, reads, open, settle, up, answer, tick }
+  return { session, inputs, analytics, reads, wanted, open, settle, up, answer, tick }
 }
 
 beforeEach(() => {
@@ -175,6 +183,30 @@ it("reads no voucher for a link the chain's time has closed", async () => {
   await w.settle()
   expect(w.reads).toHaveLength(0)
   expect(flow.state.get().voucher).toBeNull()
+})
+
+it("asks for a claimed link's cash-out once its status reads are over, and only when this browser burned none of it", async () => {
+  const fresh = world(null, { status: "claimed" })
+  fresh.open()
+  expect([...fresh.wanted]).toEqual([])
+  await fresh.settle({ status: "claimed" })
+  expect([...fresh.wanted]).toEqual([PAYLINK_FRAGMENT])
+
+  const unclaimed = world()
+  unclaimed.open()
+  await unclaimed.settle()
+  expect([...unclaimed.wanted]).toEqual([])
+
+  const paylinkId = linkIdentity(PAYLINK_FRAGMENT)
+  for (const own of [
+    { paylinkId, phase: "finalizing_l1" },
+    { paylinkId, phase: "done", intent: "registration" },
+  ]) {
+    const held = world(null, {}, [own])
+    held.open()
+    await held.settle({ status: "claimed" })
+    expect([...held.wanted]).toEqual([])
+  }
 })
 
 it("opens the ticket signup a link elsewhere sent here for, once the ticket is eligible", async () => {

@@ -48,6 +48,7 @@ export {
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkFallbackSecretKey,
+  derivePaylinkRecoveryKey,
   MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,

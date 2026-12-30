@@ -33,6 +33,7 @@ import {
 } from "../../oxide/withdrawal/executorBridgeOut.js"
 import { decodeExecutorSwap, type ExecutorSwapRoute } from "../../oxide/withdrawal/executorSwap.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
+import { encodeFinalizationRequest } from "../tee/teeOperation.js"
 import {
   decodeWithdrawalMemo,
   memoDerivesEscrow,
@@ -50,6 +51,8 @@ export interface ScannedWithdrawEvent {
   blockNumber: number
   /** What the portal keys the withdrawal's release on. */
   withdrawalId: Hex
+  /** The burn's finalization request, which builds its release without the owner's wallet. */
+  finalizationRequest: Hex
   /** The executor the burn pays. */
   executor: Address
   /** What that executor takes from the withdrawal. */
@@ -212,6 +215,7 @@ export async function readRecoveredWithdrawals(
         txHash: txHash.toString(),
         blockNumber: Number(blockNumber),
         withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+        finalizationRequest: encodeFinalizationRequest(finalizationData),
         executor: address,
         withdrawalFee: route.fee,
         l1Recipient: payout?.recipient ?? address,
@@ -254,6 +258,7 @@ export async function readRecoveredWithdrawals(
       txHash: txHash.toString(),
       blockNumber: Number(blockNumber),
       withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+      finalizationRequest: encodeFinalizationRequest(finalizationData),
       executor: executor.address,
       withdrawalFee: executor.fee,
       l1Recipient,

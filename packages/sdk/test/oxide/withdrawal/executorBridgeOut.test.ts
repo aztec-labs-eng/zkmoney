@@ -24,6 +24,7 @@ import {
 import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
+  bridgeRefundEscrowAddress,
   stableConversionMinOut,
   buildExecutorBridgeOut,
   decodeExecutorBridgeOut,
@@ -73,10 +74,7 @@ describe("buildExecutorBridgeOut", () => {
   ] as const)(
     "pays the fee jar, converts DAI to %s and deposits it on Across, refunding the recovery escrow",
     (token, conversion) => {
-      const { operation, payload, refundTo, refundEscrow } = buildExecutorBridgeOut(
-        DEPLOYMENT,
-        args(token),
-      )
+      const { operation, payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
       expect(payload.transfers).toEqual([{ amount: FEE, recipient: DEPLOYMENT.feeJar }])
       expect(payload.steps.map((step) => step.target)).toEqual([conversion, ADAPTERS.across])
       const { args: deposit } = decodeFunctionData({
@@ -87,9 +85,8 @@ describe("buildExecutorBridgeOut", () => {
         destinationChainId: 42_161n,
         recipient: RECIPIENT,
         fee: 120_000n,
-        depositor: refundTo,
+        depositor: predictRecoveryEscrow(at(0xef), payload.recoveryCommitment),
       })
-      expect(refundTo).toBe(predictRecoveryEscrow(at(0xef), payload.recoveryCommitment))
       expect(refundEscrow).toEqual({
         factory: at(0xef),
         recoveryCommitment: payload.recoveryCommitment,
@@ -114,15 +111,6 @@ describe("buildExecutorBridgeOut", () => {
     expect(published).not.toContain(RECOVERY.slice(2).toLowerCase())
   })
 
-  it("refunds an address the caller names directly, and a recipient that recovers its own burn through the escrow", () => {
-    const own = { ...args("USDC"), recovery: { salt: Fr.random(), account: RECIPIENT } }
-    const named = buildExecutorBridgeOut(DEPLOYMENT, { ...own, refundTo: RECIPIENT })
-    expect(named.refundTo).toBe(RECIPIENT)
-    expect(named.refundEscrow).toBeUndefined()
-    const { refundTo, payload } = buildExecutorBridgeOut(DEPLOYMENT, own)
-    expect(refundTo).toBe(predictRecoveryEscrow(at(0xef), payload.recoveryCommitment))
-  })
-
   it("refuses an executor with no factory to hide the recovery account", () => {
     const { recoveryEscrowFactory: _, ...executor } = DEPLOYMENT.executor
     expect(() => buildExecutorBridgeOut({ ...DEPLOYMENT, executor }, args("USDC"))).toThrow(
@@ -139,14 +127,14 @@ describe("buildExecutorBridgeOut", () => {
 
 describe("decodeExecutorBridgeOut", () => {
   it.each(["USDC", "USDT"] as const)("reads back the %s bridge-out a burn built", (token) => {
-    const { payload, refundTo, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
+    const { payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args(token))
     expect(decodeExecutorBridgeOut(payload, DEPLOYMENT.feeJar, at(0xef))).toEqual({
       token,
       chainId: 42_161,
       recipient: RECIPIENT,
       acrossFee: 120_000n,
       minReceived: 98_000_000n - 120_000n,
-      refundTo,
+      refundTo: bridgeRefundEscrowAddress(refundEscrow),
       refundEscrow,
       fee: FEE,
     })
@@ -156,9 +144,9 @@ describe("decodeExecutorBridgeOut", () => {
     ["another factory", at(0xee)],
     ["no factory", undefined],
   ])("names the depositor alone, with no escrow to open, given %s", (_, factory) => {
-    const { payload, refundTo } = buildExecutorBridgeOut(DEPLOYMENT, args("USDC"))
+    const { payload, refundEscrow } = buildExecutorBridgeOut(DEPLOYMENT, args("USDC"))
     const route = decodeExecutorBridgeOut(payload, DEPLOYMENT.feeJar, factory)
-    expect(route).toMatchObject({ refundTo })
+    expect(route).toMatchObject({ refundTo: bridgeRefundEscrowAddress(refundEscrow) })
     expect(route).not.toHaveProperty("refundEscrow")
   })
 

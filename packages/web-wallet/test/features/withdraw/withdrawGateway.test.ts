@@ -708,6 +708,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("120", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
       {
         txHash: `0x${"0b".repeat(32)}`,
@@ -720,6 +721,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("60", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
     ])
 
@@ -766,6 +768,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         amount: parseUnits("10", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
+        finalizationRequest: "0x",
       },
     ])
 

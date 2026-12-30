@@ -113,7 +113,7 @@ export function SwapExitModal({
   onClose,
 }: {
   reason: SwapExitReason
-  /** A paylink visitor's cash-out: the recipient's wallet signs the recovery. */
+  /** A paylink visitor's cash-out: the link's recovery key signs the recovery. */
   linkFragment?: string
   /** The page's: the L1 receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
@@ -188,10 +188,12 @@ export function SwapExitModal({
   }
   const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
-  // A bridge-out's recipient was chosen for another chain, so it starts at the connected wallet, an
-  // Ethereum address the user holds. Until the user types, it follows that wallet as it connects.
+  // A bridge-out's recipient was chosen for another chain, and a link cash-out's may be an exchange
+  // address that credits no DAI, so both start at the connected wallet, an Ethereum address the user
+  // holds. Until the user types, it follows that wallet as it connects.
   const [typed, setDestination] = useState<string>()
-  const destination = typed ?? (swap?.bridgeOut ? l1.account : swap?.recipient) ?? ""
+  const ownWallet = !!swap?.bridgeOut || !!linkFragment
+  const destination = typed ?? (ownWallet ? l1.account : swap?.recipient) ?? ""
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [action, setAction] = useState<ExitAction>(canExecute ? "execute" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()

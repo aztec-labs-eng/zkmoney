@@ -14,7 +14,10 @@ import {
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
-import { executorRecoveryNonce } from "../../../src/core/services/bridge/withdrawalPhases"
+import {
+  canBuildRelease,
+  executorRecoveryNonce,
+} from "../../../src/core/services/bridge/withdrawalPhases"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
@@ -465,6 +468,37 @@ describe("rebuildWithdrawals", () => {
       if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
     },
   )
+
+  it("rebuilds a link escrow's burn as the link's cash-out, which builds its release from its request", async () => {
+    const txHash = `0x${"68".repeat(32)}` as Hash
+    const finalizationRequest = `0x${"f1".repeat(40)}` as Hex
+    const burn = { ...EVENTS[0]!, txHash, finalizationRequest, ...executorRoutes[1]!.event }
+    const rebuilt = async (paylink?: { id: string; noteAmount: bigint }) => {
+      const store = await newStore()
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source: makeSource([burn]),
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        deployment: DEPLOYMENT,
+        paylink,
+      })
+      return store.byHash(txHash)
+    }
+
+    const link = (await rebuilt({ id: "link-1", noteAmount: burn.amount }))!
+    expect(link).toMatchObject({ source: "paylink", paylinkId: "link-1", finalizationRequest })
+    expect(canBuildRelease(link)).toBe(true)
+    expect(executorRecoveryNonce(link)).toBe(NONCE)
+    // A signup the link paid burns part of its note, and is no cash-out.
+    expect(await rebuilt({ id: "link-1", noteAmount: burn.amount + 1n })).toBeUndefined()
+    // An account's own burn names no link and keeps no request.
+    const own = (await rebuilt())!
+    expect(own.source).toBeUndefined()
+    expect(own.finalizationRequest).toBeUndefined()
+  })
 
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
