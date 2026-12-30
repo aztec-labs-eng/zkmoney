@@ -121,8 +121,13 @@ const config: ExpoConfig = {
       // On iOS 26 and later a payment runs on past the background time as a continued processing
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
       // (internal-docs/mobile/README.md, "Leaving the app").
-      UIBackgroundModes: ["processing"],
-      BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
+      // TEST ONLY: `fetch` and the second identifier are transfer-check's background app refresh
+      // task (TransferCheck.swift).
+      UIBackgroundModes: ["processing", "fetch"],
+      BGTaskSchedulerPermittedIdentifiers: [
+        `${bundleIdentifier}.work.*`,
+        `${bundleIdentifier}.transfer-check`,
+      ],
     },
     privacyManifests: {
       NSPrivacyTracking: false,

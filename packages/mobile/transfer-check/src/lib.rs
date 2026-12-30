@@ -4,6 +4,7 @@
 pub mod bundle;
 mod check;
 pub mod decrypt;
+mod digest;
 pub mod event;
 pub mod field;
 mod format;
@@ -55,4 +56,28 @@ impl std::fmt::Display for CheckError {
 pub fn check_transfers(bundle_json: String) -> Result<String, CheckError> {
     catch_unwind(AssertUnwindSafe(|| check::run(&bundle_json)))
         .map_err(|e| CheckError::Failed { reason: check::panic_text(e) })
+}
+
+/// The daily digest of the app's check bundle at `now_ms`, ms since 1970: `{ title, description }`
+/// with how many payments in and out the bundle's `digest.activity` holds since `since_ms`, the
+/// last digest, or at most a day back, and what the shares in `digest.savings` earned over the
+/// last day's L1 blocks; or `{}` when there is nothing to tell. Without `l1Url` it counts payments
+/// only. Errors return `Err(CheckError::Failed { reason })`.
+#[uniffi::export]
+pub fn daily_digest(bundle_json: String, since_ms: u64, now_ms: u64) -> Result<String, CheckError> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let b: serde_json::Value = serde_json::from_str(&bundle_json).expect("bundle json");
+        let url = b["l1Url"].as_str().filter(|s| !s.is_empty());
+        // The check's budget, so a slow L1 can't hold the job past its window.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(22);
+        let l1 = url.map(|u| l1::L1::with_agent(u, node::make_agent(), Some(deadline)));
+        digest::digest_with(
+            &b,
+            since_ms,
+            now_ms,
+            l1.as_ref().map(|c| c as &dyn digest::SharePrices),
+        )
+        .to_string()
+    }))
+    .map_err(|e| CheckError::Failed { reason: check::panic_text(e) })
 }

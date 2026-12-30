@@ -3,6 +3,8 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
 import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
+import { NO_SAVINGS } from "@obsidion/front-core/headless"
+import type { ActivityItem } from "../src/protocol"
 
 describe("exportTransferChecks", () => {
   const originalWindow = globalThis.window
@@ -116,6 +118,9 @@ describe("exportTransferChecks", () => {
       ],
       withdrawals: async () => [],
       moves: async () => [],
+      activity: () => [],
+      savings: () => NO_SAVINGS.get(),
+      now: () => 0,
       computeTag: async (preTag) => new SiloedTag(new Fr(BigInt(preTag.index + 1))),
       ...overrides,
     }
@@ -313,6 +318,92 @@ describe("exportTransferChecks", () => {
       expect(posted).toHaveLength(1)
       const bundle = JSON.parse(posted[0]!.body!) as Record<string, unknown>
       expect(bundle.l1FromBlock).toBe(10_001)
+    } finally {
+      stop()
+    }
+  })
+
+  it("exports the last day's payments and the Savings shares held for the daily digest", async () => {
+    const day = 86_400_000
+    const now = 10 * day
+    const row = (fields: Partial<ActivityItem> & Record<string, unknown>) =>
+      ({ id: "x", pending: false, title: "", amount: "", ...fields } as unknown as ActivityItem)
+    const line = (vault: string, shares: bigint | undefined) => ({
+      line: { held: { underlying: vault } },
+      position: shares === undefined ? null : { shares, shareDecimals: 18, assetDecimals: 6 },
+    })
+    const deposit = (fields: Record<string, unknown>) =>
+      ({ startTime: 0, ...fields } as unknown as Awaited<
+        ReturnType<TransferCheckDeps["deposits"]>
+      >[number])
+    const { deps, token } = makeDeps({
+      now: () => now,
+      activity: () => [
+        row({ kind: "transfer", state: "success", ts: now - 1, direction: "in" }),
+        row({ kind: "withdrawal", state: "pending", pending: true, ts: now - 2, direction: "out" }),
+        row({ kind: "withdrawal", state: "success", ts: now - day, direction: "out" }),
+        row({ kind: "transfer", state: "failed", ts: now - 1, direction: "out" }),
+        row({ kind: "transfer", state: "pending", pending: true, ts: now - 1, direction: "in" }),
+        row({ kind: "savingsMove", ts: now - 1, direction: "out" }),
+        row({ kind: "request", ts: now - 1, direction: "in" }),
+        row({ kind: "deposit", ts: now - 1, direction: "in" }),
+      ],
+      deposits: async () => [
+        deposit({ phase: "claimed", endTime: now - 3 }),
+        // A re-used address: each sweep at its own block.
+        deposit({
+          phase: "claimed",
+          endTime: now - 1,
+          sweeps: [{ settledAt: now - 4 }, { settledAt: now - 5 }],
+        }),
+        deposit({ phase: "claimed", endTime: now - 3, direct: {} }),
+        deposit({ phase: "claimed", endTime: now - 3, intent: "registration" }),
+        deposit({ phase: "failed", endTime: now - 3 }),
+      ],
+      savings: () =>
+        ({
+          ...NO_SAVINGS.get(),
+          lines: [line("0xa", 5n), line("0xb", 0n), line("0xc", undefined)],
+        } as unknown as ReturnType<TransferCheckDeps["savings"]>),
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(13n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      const { digest } = JSON.parse(posted[0]!.body!) as { digest: Record<string, unknown> }
+      expect(digest.activity).toEqual([
+        { ts: now - 1, direction: "in" },
+        { ts: now - 2, direction: "out" },
+        { ts: now - 3, direction: "in" },
+        { ts: now - 4, direction: "in" },
+        { ts: now - 5, direction: "in" },
+      ])
+      expect(digest.savings).toEqual([
+        { vault: "0xa", shares: "5", shareDecimals: 18, assetDecimals: 6 },
+        { vault: "0xb", shares: "0", shareDecimals: 18, assetDecimals: 6 },
+      ])
+    } finally {
+      stop()
+    }
+  })
+  it("still exports the bundle, without a digest, when the digest's reads fail", async () => {
+    const { deps, token } = makeDeps({
+      activity: () => {
+        throw new Error("feed not open")
+      },
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(14n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const bundle = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(bundle.digest).toBeUndefined()
+      expect(bundle.l1FromBlock).toBeDefined()
     } finally {
       stop()
     }
