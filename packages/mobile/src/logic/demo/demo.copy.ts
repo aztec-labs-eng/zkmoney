@@ -38,6 +38,16 @@ export const copy = {
     youPaid: "You paid",
     declined: "Declined",
   },
+  /** A sample row's words, as the web wallet's Activity says them. */
+  row: {
+    paylink: "Paylink",
+    ethereum: "Ethereum",
+    youAsked: "You asked",
+    sending: "Sending…",
+    receiving: "Receiving…",
+    inProgress: "In progress",
+    failed: "Failed",
+  },
   /** The notes the sample payments carry. */
   notes: {
     dinner: "Dinner at Lupa 🍝",

@@ -41,6 +41,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
+import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -244,6 +245,26 @@ export function selectSavingsView(
     }),
   }
 }
+
+/**
+ * Savings' vaults as Activity names and draws them: by the symbol of the asset they hold, as the
+ * web's Savings page does, else by their rate's name.
+ */
+export const vaultFaces = (
+  line: ReadonlyStore<SavingsLine>,
+  words: Readonly<Record<string, HoldingWords>>,
+): ReadonlyStore<VaultFaces> =>
+  derived(
+    [line],
+    (savings) =>
+      new Map(
+        selectHoldingRows(savings, words).flatMap(({ id, symbol, words: own }) => {
+          const name = symbol ?? own?.rateName
+          return name === undefined ? [] : [[id, { name, ...(symbol && { coin: symbol }) }]]
+        }),
+      ),
+    (a, b) => JSON.stringify([...a]) === JSON.stringify([...b]),
+  )
 
 /**
  * How long a move confirmed at `now` takes, door to door, as the web's Vault details words it after

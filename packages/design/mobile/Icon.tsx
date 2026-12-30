@@ -7,8 +7,10 @@ import { icons, phoneIcons, redesignIcons, type IconGlyph, type IconShape } from
  * wallet's phone set and the design system's `Icon` glyphs. All are `@obsidion/design-core`'s.
  */
 const glyphs = {
+  "arrow-down": redesignIcons["arrow-down"],
   "arrow-down-left": redesignIcons["arrow-down-left"],
   "arrow-up-right": redesignIcons["arrow-up-right"],
+  "arrow-line-right": redesignIcons["arrow-line-right"],
   "arrow-down-left-bold": redesignIcons["arrow-down-left-bold"],
   "arrow-up-right-bold": redesignIcons["arrow-up-right-bold"],
   "arrow-up": icons["arrow-up"],
@@ -63,6 +65,7 @@ const glyphs = {
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
   "alert": icons["alert-triangle"],
+  "alert-line": redesignIcons.warning,
   "alert-circle": redesignIcons["warning-circle"],
   "info": icons["info-circle"],
   "info-outline": redesignIcons.info,

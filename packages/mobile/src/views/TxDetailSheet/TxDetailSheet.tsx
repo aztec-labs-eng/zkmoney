@@ -27,9 +27,9 @@ import {
 import {
   expiryLabel,
   figure,
+  itemMark,
   moveFigure,
   openRequestLink,
-  rowView,
   sheetHead,
   sheetStatus,
   signedFigure,
@@ -200,7 +200,7 @@ export function TxDetailSheet({
         mark={<Mark item={item} />}
         markAction={
           // A pending transfer's mark is a clock, not the person.
-          contact && (item.kind !== "transfer" || "name" in rowView(item).avatar)
+          contact && (item.kind !== "transfer" || "name" in itemMark(item))
             ? { label: fill(copy.openContact, { name: contact.name }), onPress: contact.open }
             : undefined
         }
@@ -386,11 +386,11 @@ function MoveNotice({ item }: { item: SavingsMove }) {
 function Mark({ item }: { item: ActivityItem }) {
   const { color } = usePalette()
   if (item.kind === "paylink" && item.created) return <Disc icon="link" size={size.optionMark} />
-  const { avatar } = rowView(item)
-  if ("icon" in avatar) {
-    return <Icon name={avatar.icon} size={size.sheetGlyph} color={color.textPrimary} />
+  const mark = itemMark(item)
+  if ("icon" in mark) {
+    return <Icon name={mark.icon} size={size.sheetGlyph} color={color.textPrimary} />
   }
-  return <Avatar name={avatar.name} size={size.sheetAvatar} />
+  return <Avatar name={mark.name} size={size.sheetAvatar} />
 }
 
 const styles = StyleSheet.create({

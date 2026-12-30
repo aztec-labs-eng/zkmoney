@@ -1,13 +1,13 @@
 import type {
   ActivityItem,
+  ActivityRowWords,
   EngineActivity,
   EngineSavingsLine,
-  SavingsMoveState,
 } from "@obsidion/mobile-engine/protocol"
-import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
+import type { ActivityRowProps, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
-import { dayLabel, rowTime } from "../time/time.ts"
+import { clock, dayLabel, rowDate } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
@@ -17,11 +17,11 @@ export type ActivityFilter = keyof typeof copy.filters
 export const FILTERS = Object.keys(copy.filters) as ActivityFilter[]
 
 /** Newest-first items under their day's label, as the Activity page groups them. */
-export function groupByDay(
-  items: readonly ActivityItem[],
+export function groupByDay<T extends ActivityItem>(
+  items: readonly T[],
   now: number,
-): [string, ActivityItem[]][] {
-  const groups = new Map<string, ActivityItem[]>()
+): [string, T[]][] {
+  const groups = new Map<string, T[]>()
   for (const item of items) {
     const label = dayLabel(item.ts, now)
     groups.set(label, [...(groups.get(label) ?? []), item])
@@ -31,8 +31,8 @@ export function groupByDay(
 
 /**
  * The Activity page's filters. An unpaid request moves no funds, so it is neither way, nor is a
- * split, which folds its unpaid share requests. Pending also holds the open paylinks. Failed is a
- * row drawn as failed, such as an expired paylink or a deposit that needs recovery, or a
+ * split, which folds its unpaid share requests. Pending also holds the open paylinks. Failed is an
+ * item badged as failed, such as an expired paylink or a deposit that needs recovery, or a
  * transaction that failed, such as a withdrawal whose money came back.
  */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
@@ -41,7 +41,7 @@ export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
   if (filter === "Received") return item.direction === "in" && !unpaid
   if (filter === "Pending") return item.pending || openPaylink(item)
   if (filter === "Failed")
-    return rowView(item).status?.tone === "failed" || ("state" in item && item.state === "failed")
+    return sheetStatus(item).tone === "failed" || ("state" in item && item.state === "failed")
   if (filter === "Savings") return item.kind === "savingsMove"
   return true
 }
@@ -71,17 +71,17 @@ export function openPaylink(item: ActivityItem): boolean {
  * The Activity page's first `limit` rows for `filter`, under their labels: by day, except that
  * Pending lists the open paylinks first, in a group of their own.
  */
-export function activityGroups(
-  items: readonly ActivityItem[],
+export function activityGroups<T extends ActivityItem>(
+  items: readonly T[],
   filter: ActivityFilter,
   limit: number,
   now: number,
-): [string, ActivityItem[]][] {
+): [string, T[]][] {
   const shown = items.filter((item) => matches(item, filter))
   if (filter !== "Pending") return groupByDay(shown.slice(0, limit), now)
   const open = shown.filter(openPaylink).slice(0, limit)
   const rest = shown.filter((item) => !openPaylink(item)).slice(0, limit - open.length)
-  const first: [string, ActivityItem[]][] = open.length > 0 ? [[copy.openPaylinks, open]] : []
+  const first: [string, T[]][] = open.length > 0 ? [[copy.openPaylinks, open]] : []
   return [...first, ...groupByDay(rest, now)]
 }
 
@@ -132,16 +132,6 @@ const requestStatus = ({ label, paid, detected }: Of<"request">): Badge | undefi
     ? undefined
     : { label, tone: paid ? "paid" : detected ? "pending" : "request" }
 
-/** A transfer's word on its row: where its funds stand, from the account's side. */
-function transferStatus({ state, direction }: Of<"transfer">): Badge {
-  const out = direction === "out"
-  if (state === "failed") return { label: copy.status.failed, tone: "failed" }
-  if (state === "pending") {
-    return { label: out ? copy.status.sending : copy.status.receiving, tone: "pending" }
-  }
-  return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
-}
-
 /** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
 
@@ -155,8 +145,8 @@ export function moveFigure(item: Of<"savingsMove">): string {
 }
 
 /**
- * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
- * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04). A switch
+ * The figure with the sign of the way the item's money moves the balance, as its sheet shows it: a
+ * pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04). A switch
  * between two vaults moves nothing in or out of the balance, so it keeps the page's unsigned figure.
  */
 export const signedFigure = (item: ActivityItem): string =>
@@ -164,134 +154,45 @@ export const signedFigure = (item: ActivityItem): string =>
     ? item.amount
     : signed(item.amount, item.direction)
 
-export interface RowView {
-  counterparty: string
-  amount: string
-  status?: Badge
-  /** The row's disc, and the glyph on its corner where the item's state draws its own. */
-  mark: { icon: IconName; tone: ActivityTone; badge?: IconName }
-  /** The figure is struck out: its money never moved. Absent, a failed item's is. */
-  struck?: boolean
-  /** Whoever the funds moved with, or the item's glyph: what its detail sheet shows over its title. */
-  avatar: { name: string } | { icon: IconName }
-}
-
-/** The tones whose item still waits on something: its row's disc reads as on its way. */
-const WAITING: readonly BadgeTone[] = ["pending", "awaitingClaim", "request"]
-
-/** The row's disc: which way the funds moved or would move, or a link, colored by where they stand. */
-function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] {
-  const icon =
-    item.kind === "paylink" || (item.kind === "request" && item.link)
-      ? "link"
-      : item.direction === "in"
-      ? "arrow-down-left"
-      : "arrow-up-right"
-  if (status?.tone === "failed") return { icon, tone: "failed" }
-  if (item.pending || (status && WAITING.includes(status.tone))) return { icon, tone: "pending" }
-  return { icon, tone: item.direction === "in" ? "credit" : "debit" }
-}
-
-/** A Savings move's state that draws its own glyph on the disc's corner, as Paper's frames do. */
-const MOVE_BADGES: Partial<Record<SavingsMoveState, IconName>> = {
-  delayed: "clock",
-  stranded: "alert",
-}
-
-/**
- * A Savings move's row, past the web's badges: a landed move reads Moved, and one that needs recovery
- * keeps its figure whole, since its money left.
- */
-function moveView(item: Of<"savingsMove">, mark: RowView["mark"]): Omit<RowView, "counterparty"> {
-  const status = badge(item.label) ?? (item.state === "done" ? moved : undefined)
-  const glyph = MOVE_BADGES[item.state]
-  return {
-    amount: signedFigure(item),
-    status,
-    mark: glyph ? { ...mark, badge: glyph } : mark,
-    ...(item.state === "stranded" && { struck: false }),
-    avatar: { icon: mark.icon },
+/** Whoever the funds moved with, or the item's glyph: what its detail sheet shows over its title. */
+export function itemMark(item: ActivityItem): { name: string } | { icon: IconName } {
+  switch (item.kind) {
+    case "transfer":
+      return item.state === "pending" ? { icon: "clock-outline" } : { name: item.title }
+    case "request":
+      return item.link ? { icon: "link" } : { name: item.title }
+    case "paylink":
+    case "split":
+      return { icon: "link" }
+    case "deposit":
+      return { icon: "arrow-down-circle" }
+    case "withdrawal":
+      return { icon: "wallet" }
+    case "savingsMove":
+      return { icon: item.direction === "in" ? "arrow-down-left" : "arrow-up-right" }
   }
 }
 
-/** A landed move's word, Paper's: the web's row shows none. */
-const moved: Badge = { label: copy.moved, tone: "paid" }
-
 /**
- * A move's row on the Savings page: its title and figure from Savings' side, and its disc pointing
- * the way its money moves Savings.
+ * An item's row, as the page words it and the web wallet's Activity draws it. Its time is the hour
+ * alone under its day's label, and carries the day where rows are `dated`, as in a list of no days.
  */
-export function savingsRowView(item: Of<"savingsMove">): RowView {
-  const { mark } = rowView(item)
-  const into = item.move === "in"
-  const view = moveView(item, {
-    ...mark,
-    ...(item.move !== "switch" && { icon: into ? "arrow-down-left" : "arrow-up-right" }),
-    ...((mark.tone === "credit" || mark.tone === "debit") && {
-      tone: into ? "credit" : "debit",
-    }),
-  })
-  return { ...view, counterparty: item.savings.title, amount: item.savings.amount }
-}
-
-/** The line under a row's name, after its status: a moving move's time left, else when it happened. */
-export const rowWhen = (item: ActivityItem, now: number): string =>
-  (item.kind === "savingsMove" && item.state === "moving" && item.eta) || rowTime(item.ts, now)
-
-/** The badge of a deposit that registered the account's @tag, while no state of its own shows. */
-const registered: Badge = { label: copy.registration, tone: "paid" }
-
-/** What an item's row shows: the redesign's activity row, in the web wallet's words. */
-export function rowView(item: ActivityItem): RowView {
-  const counterparty = item.title
-  const amount = signedFigure(item)
-  const view = ((): Omit<RowView, "mark"> & Partial<Pick<RowView, "mark">> => {
-    switch (item.kind) {
-      case "transfer":
-        return {
-          counterparty,
-          amount,
-          status: transferStatus(item),
-          avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
-        }
-      case "paylink":
-        return { counterparty, amount, status: badge(item.label), avatar: { icon: "link" } }
-      case "request":
-        return {
-          counterparty,
-          amount,
-          status: requestStatus(item),
-          avatar: item.link ? { icon: "link" } : { name: counterparty },
-        }
-      case "deposit":
-        return {
-          counterparty,
-          amount,
-          status: badge(item.label) ?? (item.tag ? registered : undefined),
-          avatar: { icon: "arrow-down-circle" },
-        }
-      case "withdrawal":
-        return {
-          counterparty,
-          amount,
-          status: badge(item.label),
-          // A withdrawal waiting for recovery burned its funds already, so its figure stays whole.
-          ...(item.label === "Needs recovery" && { struck: false }),
-          avatar: { icon: "wallet" },
-        }
-      case "savingsMove":
-        return { counterparty, ...moveView(item, markOf(item, badge(item.label))) }
-      case "split":
-        // The web's `SplitRow`: a request link's row, its figure unsigned and in no credit tone.
-        return {
-          counterparty,
-          amount: item.amount,
-          mark: { icon: "link", tone: "debit" },
-          avatar: { icon: "link" },
-        }
-    }
-  })()
-  return { mark: markOf(item, view.status), ...view }
+export function rowView(
+  { ts }: ActivityItem,
+  { title, lead, timed, amount, tone, icon, coin, badge: mark }: ActivityRowWords,
+  now: number,
+  dated: boolean,
+): Omit<ActivityRowProps, "actions" | "onPress" | "accessibilityLabel"> {
+  return {
+    counterparty: title,
+    detail: lead,
+    timestamp: !timed ? "" : dated ? rowDate(ts, now) : clock(ts),
+    amount,
+    tone,
+    icon,
+    ...(coin && { coin }),
+    ...(mark && { badge: mark }),
+  }
 }
 
 export interface SheetHead {

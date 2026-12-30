@@ -64,6 +64,7 @@ export {
 export { Qr } from "./Qr"
 export { QrCard, type QrCardProps } from "./QrCard"
 export { RoundButton, type RoundButtonProps } from "./RoundButton"
+export { RowGroup } from "./RowGroup"
 export { ScreenHeader } from "./ScreenHeader"
 export { SearchBar, type SearchBarProps } from "./SearchBar"
 export {

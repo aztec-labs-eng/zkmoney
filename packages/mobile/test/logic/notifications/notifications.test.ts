@@ -6,6 +6,7 @@ import type {
   NotificationItem,
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
+import { withRow } from "../../../src/logic/demo/demoRow.ts"
 import {
   entryTap,
   listed,
@@ -190,7 +191,7 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
 })
 
 test("a tap opens the entry's row, else marks it read, and does nothing to a read one with no row or before Activity loads", () => {
-  const row: ActivityItem = {
+  const row = withRow({
     id: "0xd",
     ts: 1,
     direction: "in",
@@ -198,7 +199,7 @@ test("a tap opens the entry's row, else marks it read, and does nothing to a rea
     title: "Deposit",
     amount: "+$10.12",
     kind: "deposit",
-  }
+  })
   const loaded = { items: [row], complete: true }
   assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), loaded), { open: row })
   assert.deepEqual(entryTap(item({ read: true, opens: { deposit: "0xd" } }), loaded), { open: row })

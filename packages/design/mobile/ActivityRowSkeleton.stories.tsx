@@ -1,13 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
-import { StyleSheet, View } from "react-native"
 import { ActivityRowSkeleton } from "./ActivityRowSkeleton"
-import { space } from "./tokens"
+import { RowGroup } from "./RowGroup"
 
 function List({ rows }: { rows: number }) {
   return (
-    <View style={styles.list}>
+    <RowGroup>
       <ActivityRowSkeleton rows={rows} />
-    </View>
+    </RowGroup>
   )
 }
 
@@ -23,5 +22,3 @@ type Story = StoryObj<typeof meta>
 export const Home: Story = {}
 
 export const Activity: Story = { args: { rows: 5 } }
-
-const styles = StyleSheet.create({ list: { gap: space[8] } })

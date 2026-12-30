@@ -13,6 +13,7 @@ import {
   nonContactInbox,
   normalizeTag,
   payerForPaidLink,
+  savingsMoveEta,
   selectContactDirectory,
   selectFeed,
   validateAddress,
@@ -36,6 +37,7 @@ import {
   type SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import copy from "@obsidion/wallet-features/activityRow.copy"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdCents } from "@obsidion/wallet-features/money"
@@ -56,13 +58,31 @@ import {
   requestRow,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
+import {
+  entryRow,
+  entryWords,
+  moveWords,
+  rowFigure,
+  type WordsContext,
+} from "@obsidion/wallet-features/flows/activity/entryWords"
+import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import {
   depositUnit,
   withdrawalUnit,
   type AssetUnits,
 } from "@obsidion/wallet-features/flows/token/assetUnits"
-import type { ActivityItem, Counterparty, EngineActivity, EngineChats, Unsent } from "../protocol"
+import type {
+  ActivityEntry,
+  ActivityItem,
+  ActivityRowWords,
+  Counterparty,
+  EngineActivity,
+  EngineChats,
+  Unsent,
+} from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
@@ -108,6 +128,12 @@ export interface ActivityDeps {
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
   /** The investing assets' symbols, which an investing asset's deposit or withdrawal counts in. */
   units: ReadonlyStore<AssetUnits | undefined>
+  /** Savings' vaults, which name and draw its moves' rows. */
+  vaults: ReadonlyStore<VaultFaces>
+  /** Who the account's requests ask, and the ways it can be paid outside, which name a paid link. */
+  claims: ReadonlyStore<ClaimSources>
+  /** A bridge chain's name from the profile; empty for a chain it does not list. */
+  chainName(chainId: number): string
   /** A rotated wallet's previous account, whose deposits and moves the feed tells apart. */
   previousAccount: ReadonlyStore<string | undefined>
 }
@@ -180,8 +206,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     deps.ensName,
   )
   const read = derived(
-    [selected, names, deps.moveTiming, deps.clock, deps.units] as const,
-    (selection, ensNames, timing, now, units) => {
+    [selected, names, deps.moveTiming, deps.clock, deps.units, deps.vaults, deps.claims] as const,
+    (selection, ensNames, timing, now, units, vaults, claims) => {
       const { sources, rows, feed, savings } = selection
       const items = activityItems(
         feed.items,
@@ -193,6 +219,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
         units,
+        { vaults, claims, chainName: deps.chainName },
       )
       return { ...selection, items, ensNames }
     },
@@ -356,24 +383,40 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
 }
 
 /** A split's row: what its unpaid shares add up to, unsigned, under its note. */
-const splitRow = (entry: SplitEntry): ActivityItem => ({
-  id: entry.id,
-  ts: entry.ts,
-  direction: entry.direction,
-  pending: entry.pending,
-  title: entry.note || splitCopy.untitled,
-  amount: usdCents(entry.amount),
-  kind: "split",
-  index: entry.index,
-  ...(entry.count !== undefined && { count: entry.count, paidCount: entry.paidCount ?? 0 }),
-  ...(entry.going && { going: entry.going }),
-})
+function splitRow(entry: SplitEntry): ActivityEntry {
+  const title = entry.note || splitCopy.untitled
+  const amount = usdCents(entry.amount)
+  const counts = entry.count !== undefined && {
+    count: entry.count,
+    paidCount: entry.paidCount ?? 0,
+  }
+  return {
+    id: entry.id,
+    ts: entry.ts,
+    direction: entry.direction,
+    pending: entry.pending,
+    title,
+    amount,
+    kind: "split",
+    index: entry.index,
+    ...counts,
+    ...(entry.going && { going: entry.going }),
+    row: {
+      title,
+      lead: counts ? fmt(splitCopy.paidCount, { paid: counts.paidCount, count: counts.count }) : "",
+      timed: true,
+      amount,
+      tone: "out",
+      icon: "link",
+    },
+  }
+}
 
 /** `items` without the share requests `listed` folds, and with a row for each split it lists. */
 function withSplitRows(
-  items: readonly ActivityItem[],
+  items: readonly ActivityEntry[],
   listed: readonly ListedItem[],
-): ActivityItem[] {
+): ActivityEntry[] {
   const kept = new Set(listed.map((item) => item.id))
   return [
     ...items.filter((item) => kept.has(item.id)),
@@ -430,6 +473,43 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
+/** What the rows' words read besides the feed. */
+export interface RowSources {
+  vaults: VaultFaces
+  claims?: ClaimSources
+  chainName(chainId: number): string
+}
+
+/**
+ * An open request's row, as the web's Requests page draws it: a link by its note, a request to a
+ * contact by their name. Nothing has moved yet, so its figure is unsigned, and quiet when it asks
+ * for any amount.
+ */
+function requestWords(item: Extract<FeedItem, { kind: "request" }>): ActivityRowWords {
+  const { counterparty, statusLabel, amount } = requestRow(item)
+  const note = item.request.note?.trim()
+  const link = item.role === "outgoingLink"
+  return {
+    title: (link && note) || counterparty,
+    lead: link ? statusLabel : note || entryCopy.youAsked,
+    timed: true,
+    amount: unsigned(rowFigure(amount)),
+    tone: link && item.amount.atomic === 0n ? "muted" : "out",
+    icon: link ? "link" : "arrow-down-left",
+  }
+}
+
+const unsigned = (figure: string) => figure.replace(/^[+-]/, "")
+
+/** An item's row in the web's words, and a move's as the web's Savings page lists it, unsigned. */
+function rowsOf(item: FeedItem, words: WordsContext): Pick<ActivityEntry, "row" | "savingsRow"> {
+  if (item.kind === "request") return { row: requestWords(item) }
+  const row = entryRow(item, entryWords(item, words))
+  if (item.kind !== "move") return { row }
+  const savings = moveWords(item, "savings", words)
+  return { row, savingsRow: entryRow(item, { ...savings, amount: unsigned(savings.amount) }) }
+}
+
 /** The feed's items the page has sources for, as the app lists them, newest first. */
 export function activityItems(
   items: readonly FeedItem[],
@@ -454,8 +534,48 @@ export function activityItems(
   moves: Omit<MoveRowContext, "webWallet"> = {},
   /** The investing assets' symbols: a deposit or withdrawal of one reads in its units. */
   units?: AssetUnits,
-): ActivityItem[] {
-  const listed = items.flatMap((item): ActivityItem[] => {
+  sources: RowSources = { vaults: new Map(), chainName: () => "" },
+): ActivityEntry[] {
+  const savedWallet = (address: string) =>
+    paidBy.contacts.find(
+      (c) =>
+        c.addressKind === "ethereum-l1" &&
+        c.address.toLowerCase() === address.toLowerCase() &&
+        isUserLabel(c.name),
+    )?.name
+  const wordsFor = (item: FeedItem): WordsContext => {
+    const { timing, now = Date.now() } = moves
+    const recipient = item.kind === "withdrawal" ? item.record.recipient.toLowerCase() : undefined
+    const ensName = recipient && wallets.names[recipient]
+    return {
+      host: {
+        chainName: sources.chainName,
+        movePrice: (id) => (id === undefined ? undefined : holdingPrices.get(id)),
+        upgradePricing: { settled: false },
+        depositDecimals: () => (item.kind === "deposit" ? recordDecimals(item.record) : undefined),
+        depositUnit: (record) => depositUnit(units, record),
+        withdrawalUnit: (record) => withdrawalUnit(units, record),
+        savingsEta: (move, burn) => timing && savingsMoveEta(move, burn, timing, now),
+      },
+      // The page lists no upgrade, so nothing reads its account or its pricing.
+      upgradeAccount: () => "main",
+      vaults: sources.vaults,
+      contacts: paidBy.contacts,
+      ...(ensName && { ensName }),
+      paidLink: (request) =>
+        paidLinkFace(
+          request,
+          paidBy.rows,
+          sources.claims ?? { methods: [], splits: [], contacts: paidBy.contacts },
+        ),
+    }
+  }
+  /** A withdrawal by the name its wallet is saved under now, over the one it was sent with. */
+  const renamed = (item: FeedItem): FeedItem => {
+    const saved = item.kind === "withdrawal" && savedWallet(item.record.recipient)
+    return saved ? { ...item, record: { ...item.record, recipientAlias: saved } } : item
+  }
+  const itemsOf = (item: FeedItem): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
@@ -537,19 +657,13 @@ export function activityItems(
         const { record } = item
         const unit = withdrawalUnit(units, record)
         const to = record.recipient.toLowerCase()
-        const saved = paidBy.contacts.find(
-          (c) =>
-            c.addressKind === "ethereum-l1" &&
-            c.address.toLowerCase() === to &&
-            isUserLabel(c.name),
-        )
         return [
           {
             ...base,
             // When it was sent, then when its burn was mined, not when the release lands.
             ts: record.minedAt ?? record.startTime,
             title:
-              saved?.name ??
+              savedWallet(to) ??
               record.recipientAlias ??
               wallets.names[to] ??
               shortenAddressSm(record.recipient),
@@ -637,6 +751,10 @@ export function activityItems(
       default:
         return []
     }
-  })
-  return listed.sort((a, b) => b.ts - a.ts)
+  }
+  return items
+    .flatMap((item) =>
+      itemsOf(item).map((listed) => ({ ...listed, ...rowsOf(renamed(item), wordsFor(item)) })),
+    )
+    .sort((a, b) => b.ts - a.ts)
 }

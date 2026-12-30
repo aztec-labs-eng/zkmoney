@@ -6,8 +6,10 @@ import { usePalette } from "./theme"
 import { space } from "./tokens"
 
 const NAMES: IconName[] = [
+  "arrow-down",
   "arrow-down-left",
   "arrow-up-right",
+  "arrow-line-right",
   "arrow-down-left-bold",
   "arrow-up-right-bold",
   "chevron-right",
@@ -32,6 +34,7 @@ const NAMES: IconName[] = [
   "share-box",
   "user-unfollow",
   "alert",
+  "alert-line",
   "info",
   "key",
   "fingerprint",

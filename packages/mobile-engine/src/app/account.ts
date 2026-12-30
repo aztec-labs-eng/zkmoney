@@ -57,7 +57,8 @@ import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/short
 import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
 import { investChart, investDepositGate, investMarket, openInvest, readInvest } from "./invest"
-import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
+import { openSavings, savingsFeedContext, unlistedHoldings, vaultFaces } from "./savings"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { splitClaims } from "./splits"
@@ -489,6 +490,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       savings: savingsFeed,
       moveTiming,
       units,
+      vaults: vaultFaces(session.savingsLine, ctx.page.config.holdingCopy),
+      claims: splitClaims(session),
+      chainName: (chainId) =>
+        acrossBridge(ctx.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
       previousAccount: session.savedPreviousAccount.address,
     })
     const savings = openSavings(

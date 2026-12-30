@@ -47,3 +47,15 @@ export function elapsed(ms: number): string {
 export function rowTime(ms: number, now: number): string {
   return `${dayLabel(ms, now)}, ${clock(ms)}`
 }
+
+/**
+ * `Today, 09:05`, `Yesterday, 09:05`, else `5 Mar`: when a row that no day's label groups happened,
+ * short enough to follow other words on its line. A day from another year carries it.
+ */
+export function rowDate(ms: number, now: number): string {
+  const label = dayLabel(ms, now)
+  if (label === copy.today || label === copy.yesterday) return rowTime(ms, now)
+  const date = new Date(ms)
+  const day = `${date.getDate()} ${copy.months[date.getMonth()]!.slice(0, 3)}`
+  return date.getFullYear() === new Date(now).getFullYear() ? day : `${day} ${date.getFullYear()}`
+}

@@ -156,9 +156,39 @@ export type ActivityItem = {
     }
 )
 
+/**
+ * An item's row, in the words, color and marks the web wallet's Activity gives it (wallet-features'
+ * `entryRow`). The app writes the time its line ends with.
+ */
+export interface ActivityRowWords {
+  /** The other side, such as "@ada", "USDS vault" or "Ethereum". */
+  title: string
+  /** What the line under the title says before the time, such as "Moved from Wallet"; may be empty. */
+  lead: string
+  /** Whether the time follows `lead`: an item on its way says what it is doing instead. */
+  timed: boolean
+  /** The figure: signed when it moves the balance, unsigned between the wallet and Savings. */
+  amount: string
+  /** "in" a credit, "out" the primary color, "muted" while it runs, "failed" struck out. */
+  tone: "in" | "out" | "muted" | "failed"
+  /** The tile's glyph, which `coin` covers where the item has one. */
+  icon: "arrow-up-right" | "arrow-down-left" | "arrow-down" | "arrow-line-right" | "link"
+  /** The symbol of the coin that fills the tile, such as a vault's. */
+  coin?: string
+  /** The mark on the tile's corner, and what it says to a screen reader. */
+  badge?: { state: "progress" | "failed" | "waiting" | "recovery"; label: string }
+}
+
+/** An item as the activity lists it, with its row. */
+export type ActivityEntry = ActivityItem & {
+  row: ActivityRowWords
+  /** A Savings move's row on the Savings page, which sees it from Savings' side. */
+  savingsRow?: ActivityRowWords
+}
+
 /** The account's activity, newest first. */
 export interface EngineActivity {
-  items: ActivityItem[]
+  items: ActivityEntry[]
   /**
    * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
    * `address`), by lowercase address. Absent until one is read.

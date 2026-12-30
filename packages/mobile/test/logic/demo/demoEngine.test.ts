@@ -103,7 +103,8 @@ test("a send runs its steps on timers, answers once the node would have it, then
   await tick()
   assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "none"])
   assert.equal(balanceOf(client.getState()), before - 24_000_000_000_000_000_000n)
-  const [landed] = account().activity!.items
+  const [{ row, ...landed }] = account().activity!.items
+  assert.equal(row.amount, landed.amount)
   assert.deepEqual(
     { ...landed, id: "", ts: 0 },
     {
@@ -120,7 +121,7 @@ test("a send runs its steps on timers, answers once the node would have it, then
     },
   )
   // Wallet shows the landed transfer's row alone, not the payment's beside it.
-  assert.equal(paymentRow(client.payment.get(), account().activity, NOW), undefined)
+  assert.equal(paymentRow(client.payment.get(), account().activity, NOW, copy.row), undefined)
   assert.equal(account().contacts!.recent[0], "ada-lumen")
 })
 

@@ -5,6 +5,7 @@ import {
   ActivityRowSkeleton,
   CrossFade,
   MoreButton,
+  RowGroup,
   space,
   Text,
 } from "@obsidion/mobile-ds"
@@ -45,22 +46,23 @@ export function HomeTransactions({
       <CrossFade
         ready={!!activity?.complete}
         placeholder={
-          <View style={styles.rows}>
+          <RowGroup>
             <ActivityRowSkeleton rows={3} />
-          </View>
+          </RowGroup>
         }
       >
-        <View style={styles.rows}>
-          {payment && <ActivityRow {...payment} onPress={onOpenPayment} />}
-          {visible.map((item) => (
-            <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
-          ))}
-          {!payment && visible.length === 0 && (
-            <Text tone="secondary" align="center" style={styles.empty}>
-              {copy.empty}
-            </Text>
-          )}
-        </View>
+        {payment || visible.length > 0 ? (
+          <RowGroup>
+            {payment && <ActivityRow {...payment} onPress={onOpenPayment} />}
+            {visible.map((item) => (
+              <ActivityItemRow key={item.id} item={item} now={now} dated onOpen={onOpen} />
+            ))}
+          </RowGroup>
+        ) : (
+          <Text tone="secondary" align="center" style={styles.empty}>
+            {copy.empty}
+          </Text>
+        )}
       </CrossFade>
     </View>
   )
@@ -69,6 +71,5 @@ export function HomeTransactions({
 const styles = StyleSheet.create({
   section: { gap: space[16] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  rows: { gap: space[8] },
   empty: { paddingVertical: space[24] },
 })

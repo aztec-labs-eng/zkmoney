@@ -108,10 +108,11 @@ function palette(theme: Theme) {
       /** The page fading into its color under the search dock. */
       dockFade: design["gradient-dock-fade"],
     },
-    /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
+    /** The badge on a disc's corner, by where what it marks stands: its fill and its glyph. */
     tone: {
       pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
       failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
+      waiting: { fill: design["tone-warn-fill"], glyph: design["tone-warn-glyph"] },
     },
     /** A callout's tints, each a fill and the color of its glyph and title, and the button on the red and amber tiles. */
     callout: {

@@ -127,6 +127,7 @@ export const components = {
   RingSpinner: { native: "RingSpinner" },
   RoundButton: { web: "GlassCircleButton", native: "RoundButton" },
   RowChevron: { web: "RowChevron" },
+  RowGroup: { web: "RowGroup", native: "RowGroup" },
   ScreenHeader: { native: "ScreenHeader" },
   ScreenNavBar: { web: "ScreenNavBar" },
   SearchBar: { native: "SearchBar" },

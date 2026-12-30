@@ -11,6 +11,7 @@ import { exactDollars } from "../amount/amount.ts"
 import { PROTOCOL, type WalletState } from "../engineClient/engineClient.ts"
 import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./demo.copy.ts"
+import { withRow } from "./demoRow.ts"
 
 /** The token's decimals, as on every network. */
 export const DECIMALS = 18
@@ -349,7 +350,7 @@ export function demoChats(
  * types it, so a change to the bridge fails this file's typecheck until the demo follows.
  */
 export function demoState(now: number): WalletState {
-  const items = SAMPLE_ITEMS.map((item, i) => item(now, i + 1))
+  const items = SAMPLE_ITEMS.map((item, i) => withRow(item(now, i + 1)))
   const all = [
     contact("ada-lumen"),
     contact("bo-marsh"),

@@ -1,8 +1,7 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityEntry, ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { Share, View } from "react-native"
 import { ActivityRow, opacity } from "@obsidion/mobile-ds"
-import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
-import { figure, rowView, rowWhen } from "../../logic/activity/activity"
+import { figure, rowView } from "../../logic/activity/activity"
 import { isDemoLink } from "../../logic/demo/demoState"
 import { fill } from "../../logic/fill/fill"
 import { copy } from "./ActivityItemRow.copy"
@@ -17,40 +16,25 @@ export async function sharePaylink(url: string, amount: string) {
   }
 }
 
-/** An activity item's row in a feed. */
+/** An activity item's row in a feed's card. `dated` where no label over the card says its day. */
 export function ActivityItemRow({
   item,
   now,
+  dated,
   onOpen,
 }: {
-  item: ActivityItem
+  item: ActivityEntry
   now: number
+  dated: boolean
   onOpen(item: ActivityItem): void
 }) {
   const url = item.kind === "paylink" ? item.url : undefined
-  const { counterparty, amount, status, mark, struck } = rowView(item)
-  const split = item.kind === "split" ? item : undefined
-  const when = rowWhen(item, now)
   // A split whose cancel is publishing dims and takes no press, as the web's leaving row.
-  const going = split?.going !== undefined
+  const going = item.kind === "split" && item.going !== undefined
   return (
     <View style={going && { opacity: opacity.off }}>
       <ActivityRow
-        counterparty={counterparty}
-        amount={amount}
-        status={status}
-        mark={mark}
-        struck={struck}
-        // A split's row says how many paid before the time, as the web's `SplitRow`.
-        timestamp={
-          split?.count === undefined
-            ? when
-            : fill(splitCopy.paidCountAt, {
-                paid: String(split.paidCount ?? 0),
-                count: String(split.count),
-                time: when,
-              })
-        }
+        {...rowView(item, item.row, now, dated)}
         actions={
           url
             ? [
