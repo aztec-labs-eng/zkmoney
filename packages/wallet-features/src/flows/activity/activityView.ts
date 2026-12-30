@@ -204,7 +204,6 @@ export function selectActivity<T extends ListedItem>(
     return { account: "main", items: [], assets: investing.status }
   const assets = investing.status === "ready" ? investing.assets : []
   const asset = assets.find((a) => a.id === id)
-  // No asset, Paylinks or Investments filter shows a split.
   const showsSplits = !filters.paylinks && id === undefined && account !== "investments"
   const shows = (item: FeedItem) =>
     id !== undefined

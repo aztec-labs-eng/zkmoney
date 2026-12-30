@@ -129,7 +129,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
   const walletSession = useSession()
   const { transfers, reads, page: session } = walletSession
-  const splits = useSplits(walletSession).records
+  const splits = useSplits(walletSession)
   const requests = useStore(walletSession.requests.view)
   const page = useStore(pages.rows)
   const walletToken =
@@ -153,13 +153,15 @@ function Activity({ pages }: { pages: TransferPages }) {
   const vaults = useVaults()
   const vaultNames = useVaultFaces()
   const source = { vaults: vaultNames, config: session.config, ensNames: session.chain.ensName }
-  // A split everyone paid stays listed. Requests lists the open ones.
-  const items = withPaidSplits(feed.items, splits, requests)
+  const items = withPaidSplits(feed.items, splits.records, requests)
   const list = selectActivity(feed, pagedItems(items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
   const assetsRead = list.account === "main" ? list.assets : undefined
   const shown = hydrated && !assetsRead
+  const empty = shown && list.items.length === 0
+  // A paid split may be all there is to list, so only an empty list waits for the splits.
+  const splitsUnread = !onSavings && !splits.loaded && !splits.failed
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed).received.length
@@ -354,7 +356,9 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
+      {(!hydrated || assetsRead === "pending" || (empty && splitsUnread)) && (
+        <ActivityFeedSkeleton />
+      )}
       {hydrated && assetsRead === "failed" && (
         <ActivityUnreadNotice retry={session.chain.spotHoldings.refresh} />
       )}
@@ -369,7 +373,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       {!onSavings && shown && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
-      {shown && list.items.length === 0 && (
+      {empty && !splitsUnread && (
         <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>
