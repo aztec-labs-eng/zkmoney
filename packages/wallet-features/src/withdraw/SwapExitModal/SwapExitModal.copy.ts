@@ -10,6 +10,9 @@ export default {
   /** A move on the multi-step executor, whose route runs in its release. */
   moveRelease:
     "No relayer has released this move. You can release it yourself: the funds go on to {to}, the tip this move set aside for whoever releases it comes to you, and you pay the gas. If a relayer releases it first, your transaction fails.",
+  /** The desktop helper page picks its account after the calldata is built, so the fee jar takes the tip. */
+  desktopMoveRelease:
+    "No relayer has released this move. You can release it yourself: the funds go on to {to}, and you pay the gas. The tip this move set aside goes to zk.money. If a relayer releases it first, your transaction fails.",
   moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",

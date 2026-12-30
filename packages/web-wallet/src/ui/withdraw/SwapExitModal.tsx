@@ -150,6 +150,7 @@ export function SwapExitModal({
   const bridgedOut = executorBurn?.bridgeOut
   // What sending the release does: the executor's route, or the escrow's swap.
   const releaseRun = bridgeMode ? exitCopy.desktopReleaseRun : exitCopy.releaseRun
+  const moveRelease = bridgeMode ? exitCopy.desktopMoveRelease : exitCopy.moveRelease
   const runCopy = !executorBurn
     ? exitCopy.swapRun
     : bridgedOut
@@ -390,7 +391,7 @@ export function SwapExitModal({
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {move
                 ? move.run
-                  ? fmt(moved?.rail === "executor" ? exitCopy.moveRelease : exitCopy.moveRun, {
+                  ? fmt(moved?.rail === "executor" ? moveRelease : exitCopy.moveRun, {
                       to: moveTo,
                     })
                   : fmt(exitCopy.moveRecover, { symbol: held })

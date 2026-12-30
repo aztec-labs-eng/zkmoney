@@ -66,6 +66,8 @@ const CHAIN_ID = 31337
 /** The chain's canonical ETH/USD feed, which the escrow tips price with. */
 const CHAIN_FEED = priceFeedForChainId(BigInt(CHAIN_ID)).toString()
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+/** Who the front says takes a release's tip. */
+export const TIP_RECIPIENT = "0x00000000000000000000000000000000000000fe" as Address
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
 export const RELEASE_TIP = 2n
@@ -1131,7 +1133,7 @@ export function fakeAccount(
     },
     runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
     sendRelease: async (build) => {
-      l1.sentReleases.push(await build(RECOVERY_ACCOUNT))
+      l1.sentReleases.push(await build(TIP_RECIPIENT))
       return stub(0xe1, l1.sentReleases.length, 32)
     },
     salts: (nonce, rail) => {
