@@ -208,6 +208,8 @@ describe("sipaPipeline tasks", () => {
       begin(h)
       await until(1)
       expect(await w.get(tracked.address)).toMatchObject({ phase: "broadcast" })
+      // The run failed only once the screens had what the pass did read.
+      expect(h.pipeline.passedAt.get()).toBeDefined()
       const first = balanceReads()
       await advance(BACKOFF_MS - 1_000)
       expect(balanceReads()).toBe(first)

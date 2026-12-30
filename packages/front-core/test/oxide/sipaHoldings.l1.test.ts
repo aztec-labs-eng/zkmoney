@@ -256,6 +256,24 @@ describe("readHoldings", () => {
     expect(read.balances.get(sipas[0]!.toLowerCase())!.get(dai)).toBe(10n ** 18n)
   })
 
+  it("reads again only the addresses of the call that failed", async () => {
+    const tokens = [dai, usdc]
+    const expected = await throughMulticall(window, tokens)
+    const [first, last] = [window[0]!, window.at(-1)!]
+    const again = new Set<Address>()
+    refusing((call) => {
+      if (compact(call))
+        return reads(call, first) ? { error: { code: -32000, message: "out of gas" } } : undefined
+      for (const sipa of [first, last]) if (reads(call, sipa)) again.add(sipa)
+      return undefined
+    })
+
+    const read = await readHoldings(client, window, tokens)
+
+    expect(read).toEqual(expected)
+    expect(again).toEqual(new Set([first]))
+  })
+
   it("finds every balance when they outgrow what a call returns", async () => {
     const sipas = window.slice(0, 1_500)
     const expected = await throughMulticall(sipas, [EVERYONE])

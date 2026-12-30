@@ -13,7 +13,7 @@ import { decodeHoldingsRead, encodeHoldingsRead } from "@obsidion/l1-contracts/h
 const log = createLogger("wallet-sdk:sipa-holdings")
 
 /**
- * Balances one call reads. Each costs about 3,500 gas, and one above zero about 16,000 more, as the
+ * Balances one call reads. Each costs about 3,500 gas, and one above zero about 15,000 more, as the
  * EVM charges 200 gas for each byte of the answer. So a call that finds up to about 100 above zero
  * stays within the 2^24 a node may hold it to, as it does a transaction. Publicnode, the production
  * L1 RPC, ends a call at 50M.

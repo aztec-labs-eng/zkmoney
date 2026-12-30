@@ -30,7 +30,7 @@ export async function readHoldings(
 
   // A Multicall3 call carries about 450 bytes for each balance, so 1,000 of them already make a
   // request of 445 KB, and the number of requests grows with the addresses. They go one at a time,
-  // up to the first that fails: an RPC that is down is sent one of them, not 5 MB.
+  // up to the first that fails, so an RPC that is down is asked for one group and not all.
   const unread = sipas.filter((sipa) => !balances.has(sipa.toLowerCase()))
   // One of the calls reads the timestamp.
   const size = Math.max(1, Math.floor((BALANCE_CALLS_PER_MULTICALL - 1) / (tokens.length + 1)))
