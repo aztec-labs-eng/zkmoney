@@ -254,6 +254,11 @@ test("a software passkey answers only a localhost page on the sandbox", () => {
     /if (backup == nil, )?try await SoftwarePasskey\.answers\(request\) \{\s+return try await SoftwarePasskey\.\w+\(/g,
   )
   assert.equal(answered?.length, 3)
+  // A backup passkey's request still goes to iOS.
+  assert.match(
+    prompts,
+    /if backup == nil, try await SoftwarePasskey\.answers\(request\) \{\s+return try await SoftwarePasskey\.create\(/,
+  )
   assert.equal(prompts.match(/SoftwarePasskey\./g)?.length, 6)
 })
 
@@ -292,6 +297,8 @@ test("an Android software passkey answers only a localhost page on the sandbox, 
   const prompt = read("main/java/money/zk/walletengine/PasskeyPrompt.kt")
   assert.match(prompt, /passkeyStandIn\?\.takeIf \{ it\.answers\(rpId\) \}/)
   assert.equal(prompt.match(/passkeyStandIn/g)?.length, 1)
+  // A backup passkey's request still goes to Android.
+  assert.match(prompt, /val standIn = if \(backup == null\) standIn\(request\.rpId\) else null\n/)
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {

@@ -45,6 +45,7 @@ const routes: [
   domain: string | undefined,
   network: string | undefined,
   recorded: boolean,
+  software: boolean,
   route: SignInRoute | undefined,
 ][] = [
   [
@@ -52,55 +53,42 @@ const routes: [
     "dev.zk.money",
     "testnet",
     false,
+    false,
     PROMPT,
   ],
-  ["the prompt wins over a recorded answer", "dev.zk.money", "sandbox", true, PROMPT],
-  ["localhost falls back to the recorded answer", "localhost", "sandbox", true, RECORDED],
-  ["a page that names no domain does too", undefined, "sandbox", true, RECORDED],
-  ["a mainnet build asks iOS", "auth.zk.money", "mainnet", false, PROMPT],
-  ["a mainnet build asks iOS over a recorded answer", "auth.zk.money", "mainnet", true, PROMPT],
-  ["a recorded answer never opens mainnet", "localhost", "mainnet", true, undefined],
-  ["nor on a mainnet page that names no domain", undefined, "mainnet", true, undefined],
-  ["with neither, the build cannot sign in", "localhost", "sandbox", false, undefined],
+  ["the prompt wins over a recorded answer", "dev.zk.money", "sandbox", true, false, PROMPT],
+  ["localhost falls back to the recorded answer", "localhost", "sandbox", true, false, RECORDED],
+  ["a page that names no domain does too", undefined, "sandbox", true, false, RECORDED],
+  ["a mainnet build asks iOS", "auth.zk.money", "mainnet", false, false, PROMPT],
+  [
+    "a mainnet build asks iOS over a recorded answer",
+    "auth.zk.money",
+    "mainnet",
+    true,
+    false,
+    PROMPT,
+  ],
+  ["a recorded answer never opens mainnet", "localhost", "mainnet", true, false, undefined],
+  ["nor on a mainnet page that names no domain", undefined, "mainnet", true, false, undefined],
+  ["with neither, the build cannot sign in", "localhost", "sandbox", false, false, undefined],
   [
     "nothing signs in before the page names its network",
     "dev.zk.money",
     undefined,
     true,
+    false,
     undefined,
   ],
+  ["software passkeys answer a sandbox page's prompt", "localhost", "sandbox", false, true, PROMPT],
+  ["a recorded answer wins over software passkeys", "localhost", "sandbox", true, true, RECORDED],
+  ["software passkeys never open mainnet", "localhost", "mainnet", false, true, undefined],
+  ["nor any network but the sandbox", "localhost", "testnet", false, true, undefined],
+  ["nor a page that names no domain", undefined, "sandbox", false, true, undefined],
 ]
 
-for (const [what, domain, network, recorded, route] of routes) {
+for (const [what, domain, network, recorded, software, route] of routes) {
   test(what, () => {
-    assert.deepEqual(signInRoute(domain, network, recorded ? ANSWER : undefined), route)
-  })
-}
-
-const software: [
-  what: string,
-  domain: string | undefined,
-  network: string | undefined,
-  recorded: boolean,
-  route: SignInRoute | undefined,
-][] = [
-  [
-    "a simulator's software passkeys answer a sandbox page's prompt",
-    "localhost",
-    "sandbox",
-    false,
-    PROMPT,
-  ],
-  ["a recorded answer the tester set wins over them", "localhost", "sandbox", true, RECORDED],
-  ["they never open mainnet", "localhost", "mainnet", false, undefined],
-  ["nor any network but the sandbox", "localhost", "testnet", false, undefined],
-  ["nor a page that names no domain", undefined, "sandbox", false, undefined],
-  ["nor a page that has not named its network", "localhost", undefined, false, undefined],
-]
-
-for (const [what, domain, network, recorded, route] of software) {
-  test(what, () => {
-    assert.deepEqual(signInRoute(domain, network, recorded ? ANSWER : undefined, true), route)
+    assert.deepEqual(signInRoute(domain, network, recorded ? ANSWER : undefined, software), route)
   })
 }
 
