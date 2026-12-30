@@ -51,7 +51,7 @@ describe("app lifecycle", () => {
     expect(holds).toEqual([true, false])
   })
 
-  it("stays until the last deposit address's wait ends, and for no other work", async () => {
+  it("stays until the last work ends, on every trip out of the app", async () => {
     const lifecycle = createLifecycle(createPace())
     const ends: (() => void)[] = []
     const work = (reason: "send" | "depositAddress") =>
@@ -63,11 +63,10 @@ describe("app lifecycle", () => {
       stays--
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve))
-    work("send")
     void stay()
     await settle()
     expect(stays).toBe(0)
-    work("depositAddress")
+    work("send")
     work("depositAddress")
     void stay()
     ends[1]!()
@@ -75,10 +74,38 @@ describe("app lifecycle", () => {
     void stay()
     await settle()
     expect(stays).toBe(2)
-    ends[2]!()
+    ends[0]!()
     await settle()
     expect(stays).toBe(0)
   })
+
+  it.each(["send", "depositAddress", "shareRequestLink"] as const)(
+    "stays while only %s runs, also on a trip after its time ran out",
+    async (reason) => {
+      const lifecycle = createLifecycle(createPace())
+      let end!: () => void
+      const work = lifecycle.backgroundWork(
+        reason,
+        () => new Promise<void>((resolve) => (end = resolve)),
+      )
+      let stays = 0
+      const stay = async () => {
+        stays++
+        await lifecycle.stay()
+        stays--
+      }
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
+      void stay()
+      lifecycle.hear("expired")
+      void stay()
+      await settle()
+      expect(stays).toBe(2)
+      end()
+      await work
+      await settle()
+      expect(stays).toBe(0)
+    },
+  )
 
   it.each(["depositAddress", "shareRequestLink"] as const)(
     "says no payment paused when only %s ran as the time ended",
