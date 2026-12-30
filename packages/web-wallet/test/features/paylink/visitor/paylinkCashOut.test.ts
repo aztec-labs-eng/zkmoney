@@ -76,7 +76,10 @@ const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
           estimatedOut: 24_500_000n,
         },
   ),
-  linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
+  linkSecret: {
+    toString: () => `0x${"03".repeat(32)}`,
+    toBuffer: () => new Uint8Array(32).fill(3),
+  },
 }))
 vi.mock(
   "../../../../../wallet-features/src/flows/withdraw/withdrawGateway",
@@ -235,6 +238,45 @@ describe("cashOutLink", () => {
       withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
       deployment: { executor: getAddress(executor.address) },
     })
+  })
+
+  it("bridges a cash-out that Across refunds to the destination, which has no account to open an escrow", async () => {
+    const at = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
+    multiStep.mockResolvedValueOnce({
+      id: "fea-multistep-v6",
+      address: at("e0"),
+      adapters: { makerPsm: at("a1"), curve: at("a2"), across: at("a3") },
+      recoveryEscrowFactory: at("ef"),
+    })
+    oxideTuple.mockResolvedValue({
+      ...SOURCE,
+      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      bridgeKey: "dai",
+      feeJar: at("6a"),
+    })
+    const bridge = {
+      chain: { chainId: 8453, name: "Base" },
+      token: "USDC",
+      quote: {
+        acrossFee: 500_000n,
+        minReceived: 22_000_000n,
+        tip: { relayerTip: 2n * 10n ** 18n },
+        withdrawalFee: WITHDRAWAL_FEES.dai,
+        withdrawalRelayerTip: 0n,
+        proverTip: 0n,
+      },
+    } as unknown as Parameters<typeof cashOutLink>[6]
+    const record = await cashOutLink(
+      deps(),
+      "fragment",
+      RECIPIENT,
+      undefined,
+      "USDC",
+      undefined,
+      bridge,
+    )
+    expect(record.bridgeOut).toMatchObject({ executor: at("e0"), refundTo: RECIPIENT })
+    expect(record.bridgeOut).not.toHaveProperty("refundEscrow")
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {

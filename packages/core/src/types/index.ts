@@ -647,8 +647,8 @@ export type WithdrawalPhase =
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
   | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
   | "bridging" // Bridge-out only: the escrow ran and deposited to the bridge; waiting for the fill on the other chain.
-  | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
-  | "recovered" // The escrow's recoverERC20, or the stablecoin executor's recover, paid the recovery target. Terminal.
+  | "recoverable" // An escrow holds DAI its route cannot deliver, or a bridge's refund; a signed recovery is the exit.
+  | "recovered" // A signed recovery paid its target, or the bridge refunded the recipient. Terminal.
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 

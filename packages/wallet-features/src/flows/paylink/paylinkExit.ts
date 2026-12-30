@@ -203,7 +203,7 @@ async function cashOutLinkFlow(
   ])
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns the route's recovery.
-  // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
+  // Across refunds the destination directly: a bearer has no account to open a recovery escrow.
   const leg = bridge
     ? await planBridgeLeg(deps.session.page, tuple, {
         ...bridge,
@@ -212,6 +212,7 @@ async function cashOutLinkFlow(
         amount,
         recipient,
         recoverer: { account: recipient, secret: params.secret },
+        refundTo: recipient,
       })
     : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
   const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(

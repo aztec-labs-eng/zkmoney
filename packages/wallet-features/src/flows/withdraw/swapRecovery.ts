@@ -24,7 +24,7 @@ import {
   createOxideL1Reader,
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
-  escrowLeg,
+  escrowRecoveryNonce,
   executorRecoveryNonce,
   canBuildRelease,
   runExecutorWithdrawalRecovery,
@@ -145,7 +145,7 @@ export async function executeSwapWithdrawal(
 }
 
 /**
- * Send `record`'s escrowed DAI to `opts.destination` (the recipient by default). The account's
+ * Send what `record`'s escrow holds to `opts.destination` (the recipient by default). The account's
  * installed passkey signs, and an account still on its bootstrap key is refused; with
  * `opts.linkFragment` the recipient's connected wallet signs. Resolves to the escrow's recovery
  * log: its tx, and what it moved.
@@ -157,7 +157,7 @@ export async function recoverSwapWithdrawal(
 ): Promise<SwapEscrowRecovery> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
-  const nonce = escrowLeg(record)?.nonce
+  const nonce = escrowRecoveryNonce(record)
   if (!nonce) throw new WalletError("withdraw.escrowUnstored", record.localId)
   const { config, chain } = opts.session.page
   const l1 = chain.l1Client()

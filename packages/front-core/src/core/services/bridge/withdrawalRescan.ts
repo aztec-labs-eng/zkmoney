@@ -181,6 +181,7 @@ function rebuiltRecord(
             relayerTip: event.relayerTip.toString(),
             executor: event.executor,
             refundTo: executorBridge.refundTo,
+            ...(executorBridge.refundEscrow && { refundEscrow: executorBridge.refundEscrow }),
           },
           relayerTip: "0",
         }

@@ -27,7 +27,9 @@
  * tracker asks the bridge about the release's tx:
  *
  *   finalizing_l1 → bridging → done            (filled on the other chain)
- *                            → recovered       (the bridge refunded the record's `refundTo`)
+ *                            → recoverable     (the bridge refunded a recovery escrow)
+ *                                 → recovered  (the user's `recover` emptied it)
+ *                            → recovered       (the bridge refunded the recipient)
  *                 → done                       (no release tx found to ask the bridge about)
  *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
@@ -71,9 +73,10 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import { isAddressEqual, type Address, type Hex } from "viem"
 import type { BridgeOutTracking } from "../../core/services/bridge/bridgeOutProvider"
 import {
+  bridgeRefundToken,
   escrowLeg,
   escrowRelease,
   escrowRunCall,
@@ -535,26 +538,23 @@ export function withdrawalStepper(
 
   /**
    * A bridge-out's deposit, once its escrow ran or its executor released it: filled on the other
-   * chain, or refunded. An escrow's refund waits in the escrow; an executor's lands on `refundTo`.
+   * chain, or refunded. A refund to the recipient ends the withdrawal. Any other waits in an escrow
+   * for the user's recovery, even one this record cannot open.
    */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
-    const { executor, refundTo } = record.bridgeOut ?? {}
-    const depositTx = executor ? record.l1TxHash : record.swapExecuteTxHash
-    if (!depositTx || !record.bridgeOut) return
-    const provider = bridgeOut?.(record.bridgeOut.provider)
+    const deposit = record.bridgeOut
+    const depositTx = deposit?.executor ? record.l1TxHash : record.swapExecuteTxHash
+    if (!depositTx || !deposit) return
+    const provider = bridgeOut?.(deposit.provider)
     if (!provider) return
     const status = await provider.status(depositTx)
     if (status?.status === "filled") {
       // A failed read throws: the record stays bridging and the next pass reads it again.
-      const filled = await provider.fill(
-        record.bridgeOut.chainId,
-        status.fillTxHash,
-        record.recipient,
-      )
+      const filled = await provider.fill(deposit.chainId, status.fillTxHash, record.recipient)
       await patch(record.l2TxHash!, {
         phase: "done",
         bridgeOut: {
-          ...record.bridgeOut,
+          ...deposit,
           fillTxHash: status.fillTxHash,
           ...(filled === undefined ? {} : { filledAmount: filled.toString() }),
         },
@@ -562,16 +562,23 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
     } else if (status?.status === "refunded") {
-      if (executor) {
+      if (!deposit.executor) {
+        await advancePhase(record, "recoverable")
+      } else if (isAddressEqual(deposit.refundTo, record.recipient)) {
         await patch(record.l2TxHash!, {
           phase: "recovered",
-          recoveryTarget: refundTo,
+          recoveryTarget: deposit.refundTo,
           ...(status.refundTxHash ? { recoveryTxHash: status.refundTxHash } : {}),
           endTime: rebuiltSettledAt(record),
           reorgEpoch: record.reorgEpoch,
         })
       } else {
-        await advancePhase(record, "recoverable")
+        await patch(record.l2TxHash!, {
+          phase: "recoverable",
+          phaseEnteredAt: now(),
+          bridgeOut: { ...deposit, refunded: true },
+          reorgEpoch: record.reorgEpoch,
+        })
       }
     }
   }
@@ -605,13 +612,14 @@ export function withdrawalStepper(
    */
   const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
     const reader = swapEscrowReader
+    if (!reader) return
+    if (record.phase === "recoverable" && isBridgeRefund(record)) return stepRefund(record, reader)
     const leg = escrowLeg(record)
     const escrow = record.swapEscrow
-    if (!reader || !escrow) return
+    if (!escrow) return
     const l2TxHash = record.l2TxHash!
     const factory = leg?.factory ?? record.swapEscrowFactory
     const tip = leg?.relayerTip ?? 0n
-    if (record.phase === "recoverable" && isBridgeRefund(record)) return stepRefund(record)
     const [balance, deployed] = await Promise.all([
       reader.daiBalance(escrow),
       reader.isDeployed(escrow),
@@ -678,21 +686,29 @@ export function withdrawalStepper(
   }
 
   /**
-   * A bridge-out whose bridge refunded the escrow, which holds the refund in the bridge's input token
+   * A bridge-out whose bridge refunded an escrow, which holds the refund in the bridge's input token
    * until the user recovers it. Only a recovery of that token after the release ends it: the escrow
-   * holds it only once its run's deposit came back, and DAI that reaches it later is someone else's.
+   * holds it only once the deposit came back, and DAI that reaches it later is someone else's. A
+   * `RecoveryEscrow` gets its code from its first recovery, so one with code and none of the token
+   * was recovered even when the log is outside the reader's window.
    */
-  const stepRefund = async (record: WithdrawalRecord): Promise<void> => {
-    const leg = escrowLeg(record)
-    const recovered = await swapEscrowReader!.recoveredLog(record.swapEscrow!, {
-      after: await releaseOf(record),
-      token: leg?.kind === "bridge" ? leg.args.acrossInputToken : undefined,
-    })
-    if (!recovered) return
+  const stepRefund = async (record: WithdrawalRecord, reader: SwapEscrowReader): Promise<void> => {
+    const recoveryEscrow = record.bridgeOut?.refundTo
+    const escrow = recoveryEscrow ?? record.swapEscrow
+    if (!escrow) return
+    const token = bridgeRefundToken(record)
+    // Read before the logs, so a recovery that lands in between is found with its tx.
+    const emptied =
+      !!recoveryEscrow &&
+      !!token &&
+      (await reader.isDeployed(recoveryEscrow)) &&
+      (await reader.tokenBalance(token, recoveryEscrow)) === 0n
+    const recovered = await reader.recoveredLog(escrow, { after: await releaseOf(record), token })
+    if (!recovered && !emptied) return
     await patch(record.l2TxHash!, {
       phase: "recovered",
-      recoveryTxHash: recovered.txHash,
-      recoveryTarget: recovered.target,
+      ...(recovered ? { recoveryTxHash: recovered.txHash, recoveryTarget: recovered.target } : {}),
+      endTime: rebuiltSettledAt(record),
       reorgEpoch: record.reorgEpoch,
     })
   }

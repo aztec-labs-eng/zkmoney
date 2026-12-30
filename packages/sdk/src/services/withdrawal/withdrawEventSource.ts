@@ -142,6 +142,8 @@ export async function readRecoveredWithdrawals(
     multiStepExecutor?: Address
     /** The deployment's fee jar: the only address an executor route's protocol fee pays. */
     feeJar?: Address
+    /** The factory of the escrows a bridge-out's deposit refunds. */
+    recoveryEscrowFactory?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
      * leaves out, and one the scan could not read. It changes nothing the scan returns.
@@ -173,7 +175,10 @@ export async function readRecoveredWithdrawals(
       const payload = decodeMultiStepPayload(finalizationData.userPayload)
       const executorBridge =
         decoded.executorBridge &&
-        withNonce(decodeExecutorBridgeOut(payload, deps.feeJar), decoded.executorBridge)
+        withNonce(
+          decodeExecutorBridgeOut(payload, deps.feeJar, deps.recoveryEscrowFactory),
+          decoded.executorBridge,
+        )
       const executorSwap =
         decoded.executorSwap && withNonce(decodeExecutorSwap(payload), decoded.executorSwap)
       const executorUnwrap =
@@ -282,6 +287,8 @@ export function createWithdrawEventSource(deps: {
   multiStepExecutor?: Address
   /** The deployment's fee jar, which an executor route's protocol fee pays. */
   feeJar?: Address
+  /** The factory of the escrows a bridge-out's deposit refunds. */
+  recoveryEscrowFactory?: Address
   onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -306,6 +313,7 @@ export function createWithdrawEventSource(deps: {
         readExecutor: deps.readExecutor,
         multiStepExecutor: deps.multiStepExecutor,
         feeJar: deps.feeJar,
+        recoveryEscrowFactory: deps.recoveryEscrowFactory,
         onSighted: deps.onSighted,
       },
     )

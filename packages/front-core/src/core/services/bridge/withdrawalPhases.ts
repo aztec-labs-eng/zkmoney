@@ -3,7 +3,7 @@
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
-import { escrowLeg } from "./escrowLeg"
+import { escrowLeg, escrowRecoveryNonce } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 
 /**
@@ -143,9 +143,9 @@ export function canSelfExecuteSwap(
   )
 }
 
-/** Whether the escrow's DAI can be signed back out: parked `recoverable`, with a rebuildable leg. */
+/** Whether what the escrow holds can be signed back out: parked `recoverable`, on a record that opens it. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
-  return record.phase === "recoverable" && escrowLeg(record) !== undefined
+  return record.phase === "recoverable" && escrowRecoveryNonce(record) !== undefined
 }
 
 /**

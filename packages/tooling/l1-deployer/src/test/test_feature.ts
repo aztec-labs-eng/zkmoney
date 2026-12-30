@@ -82,6 +82,12 @@ test('the swap module declares the pin variables of its pinned contract and the 
     assert.ok(declared.has(name), name);
 });
 
+test('the multistep module declares the pin variables of its pinned contract', () => {
+  const declared = declaredVariables(featureModuleDirectory('multistep'));
+  for (const name of ['recoveryEscrowFactoryCodeHash', 'recoveryEscrowFactoryImplementationCodeHash'])
+    assert.ok(declared.has(name), name);
+});
+
 test('the bridge-on-withdraw modules declare the pin variables of their pinned contract and the DAI bridge role', () => {
   for (const [project, factory] of [
     ['cctp', 'cctpBridgeEscrowFactory'],

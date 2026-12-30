@@ -5,7 +5,8 @@
  * address); one whose route cannot fill offers recovery alone. A late burn on the
  * `MultiStepExecutor` is released yourself, which runs its route, or recovered through the
  * executor's `recover`; the sheet simulates the release first, and offers recovery alone when it
- * reverts. A stalled move is run on to its destination, or recovered to L1.
+ * reverts. A bridge's refund, back in an escrow, is recovered alone. A stalled move is run on to its
+ * destination, or recovered to L1.
  *
  * In a browser the connected wallet pays the gas; in the desktop launcher the transaction is
  * approved on a helper page in the user's default browser. The recovery's destination is typed. It
@@ -20,9 +21,10 @@ import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitM
 import { isAddress, type Address, type Hex } from "viem"
 import {
   escrowHeldDecimals,
-  escrowLeg,
+  escrowRecoveryNonce,
   executorRecoveryNonce,
   isBridgeRefund,
+  refundEscrow,
   savingsMoveDestination,
   WalletError,
   type MoveRecord,
@@ -139,7 +141,9 @@ export function SwapExitModal({
   const swap = move ? undefined : record
   const moved = move?.record
   // A route on the multi-step executor runs in the release, which the user may send while it simulates.
-  const executorBurn = swap && executorRecoveryNonce(swap) ? swap : undefined
+  // Once its bridge refunds an escrow, no release is left: the escrow is recovered.
+  const executorBurn =
+    swap && !isBridgeRefund(swap) && executorRecoveryNonce(swap) ? swap : undefined
   const release = useExecutorRelease(session, executorBurn)
   // A relayer or another device ended the withdrawal while the sheet was open: no exit is left.
   const gone = release === "gone"
@@ -170,7 +174,7 @@ export function SwapExitModal({
     moved && savingsMoveDestination(moved) === "savings" ? exitCopy.savings : exitCopy.mainAccount
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
-  const escrowAddress = moveEscrow ?? swap?.swapEscrow
+  const escrowAddress = moveEscrow ?? swap?.swapEscrow ?? (swap && refundEscrow(swap)?.escrow)
   const recipientLink = swap && (
     <AddressLink
       address={swap.recipient}
@@ -178,7 +182,10 @@ export function SwapExitModal({
       url={recipientUrl(swap)}
     />
   )
-  const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
+  const escrow = swap && {
+    bridgeRefund: isBridgeRefund(swap),
+    recoverable: escrowRecoveryNonce(swap) !== undefined,
+  }
   const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
   // A bridge-out's recipient was chosen for another chain, so it starts at the connected wallet, an
