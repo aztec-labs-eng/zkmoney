@@ -25,7 +25,7 @@
     "status": "published",
     "group": "using",
     "question": "Which tokens can I use?",
-    "answer": "You can deposit DAI, USDC or USDT from Ethereum, or USDC and USDT from other networks such as Base and Arbitrum. zk.money swaps USDC and USDT to DAI when they arrive. ETH goes to [Investments](/docs/investments).\n\nYou can withdraw to Ethereum as DAI, USDC, USDT or ETH, or to another network as USDC or USDT. See [Deposit](/docs/deposit) and [Withdraw](/docs/withdraw)."
+    "answer": "You can deposit DAI, USDC, USDT or ETH from Ethereum, or USDC, USDT or ETH from other networks such as Base and Arbitrum. zk.money swaps USDC and USDT to DAI when they arrive. ETH goes to [Investments](/docs/investments).\n\nYou can withdraw to Ethereum as DAI, USDC, USDT or ETH, or to another network as USDC or USDT. See [Deposit](/docs/deposit) and [Withdraw](/docs/withdraw)."
   },
   {
     "id": "what-is-a-payment-link",
