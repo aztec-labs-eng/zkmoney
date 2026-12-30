@@ -43,6 +43,9 @@ export function afterScan(
       return { kind: reading.kind, id: reading.id }
     case "connect":
       return { kind: "missing", feature: "connect" }
+    // The app has no split link's sheet, so the scanner says it can't use the code.
+    case "split":
+      return { kind: "problem", problem: "unsupported" }
     case "error":
       return { kind: "problem", problem: reading.reason }
   }

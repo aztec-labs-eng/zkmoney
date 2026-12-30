@@ -45,9 +45,11 @@ import {
   listedItem,
   paymentRow,
   retryOf,
+  spendable,
   toldOnSheet,
   type EnginePayment,
 } from "../../logic/payment/payment"
+import { covers } from "../../logic/pay/sharePay"
 import { withRemembered } from "../../logic/protection/protection"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
@@ -346,6 +348,8 @@ export function Root({
   })
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
+  /** A request's pay sheet that Add money replaced while the balance was short of its amount. */
+  const [topUp, setTopUp] = useState<PayTo>()
   /**
    * The @tag of the account last seen with no money: once its first money arrives, Accounts says
    * the @tag is theirs, until dismissed.
@@ -1005,36 +1009,6 @@ export function Root({
     openedLinks.done()
   })
 
-  if (blocked) {
-    // Try again boots the wallet again at once, or starts the page again when none runs.
-    const onPress =
-      blocked.kind === "webView"
-        ? () =>
-            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
-              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
-            )
-        : blocked.kind === "build"
-        ? onUpdate
-        : state
-        ? () => void engine.request("retryBoot", null)
-        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
-    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
-    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
-    return (
-      <>
-        <BlockedScreen
-          kind={blocked.kind}
-          onPress={onPress}
-          busy={"trying" in blocked && blocked.trying}
-          report={failure && { failure, reports: engine.reports }}
-          detail={blocked.kind === "build" ? blocked.detail : undefined}
-          onDemo={onDemo}
-        />
-        <Sheet.Presence />
-      </>
-    )
-  }
-
   const tag = account?.tag
   /**
    * Opens Add to Savings or Move to Wallet, with the figure Try again or a typed move gives, and the
@@ -1052,6 +1026,7 @@ export function Root({
   }
   const pay = (to: PayTo) => {
     if (!account) return
+    setTopUp(undefined)
     sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
@@ -1182,6 +1157,11 @@ export function Root({
         onConfirmed={() => links.hold(true)}
         onViewLast={viewLastPayment}
         onLeftOutcome={(left) => see(failedKey(left))}
+        onAddMoney={() => {
+          closePay()
+          setTopUp(paying.to)
+          open("addFunds")
+        }}
       />
     ) : moving ? (
       <SavingsMoveSheet
@@ -1365,6 +1345,44 @@ export function Root({
   ) : (
     sheet
   )
+  // As on the web, the request's sheet that Add money replaced opens again once Add money is left
+  // and the balance covers it. Another sheet, or a sign-out, drops it.
+  useEffect(() => {
+    if (!topUp) return
+    if (topSheet || !account) return setTopUp(undefined)
+    const asked = topUp.kind === "tag" ? topUp.request : undefined
+    if (tab === "addFunds" || tab === "deposit" || !asked) return
+    if (covers(asked.amount, spendable(account.balance, payment))) pay(topUp)
+  })
+  if (blocked) {
+    // Try again boots the wallet again at once, or starts the page again when none runs.
+    const onPress =
+      blocked.kind === "webView"
+        ? () =>
+            void Linking.openURL(WEBVIEW_PLAY.app).catch(() =>
+              Linking.openURL(WEBVIEW_PLAY.web).catch(() => {}),
+            )
+        : blocked.kind === "build"
+        ? onUpdate
+        : state
+        ? () => void engine.request("retryBoot", null)
+        : () => setLaunch((now) => ({ ...now, tries: now.tries + 1 }))
+    const failure = blocked.kind === "notStarted" ? blocked.failure : undefined
+    // The empty Presence keeps the sheets' place, so iOS slides away a sheet that was up.
+    return (
+      <>
+        <BlockedScreen
+          kind={blocked.kind}
+          onPress={onPress}
+          busy={"trying" in blocked && blocked.trying}
+          report={failure && { failure, reports: engine.reports }}
+          detail={blocked.kind === "build" ? blocked.detail : undefined}
+          onDemo={onDemo}
+        />
+        <Sheet.Presence />
+      </>
+    )
+  }
   /** A sheet or the scanner is over the page. */
   const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
