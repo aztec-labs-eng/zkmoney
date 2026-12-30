@@ -37,14 +37,25 @@ enum SpikePasskey {
     UserDefaults.standard.set(try JSONEncoder().encode(key), forKey: slot)
     let point = secret.publicKey.rawRepresentation
     // UP, UV, BE, BS, AT: a passkey that syncs. The provider's id is zero, which is unnamed.
-    var data = Data(SHA256.hash(data: Data(request.rpId.utf8))) + Data([0x5D, 0, 0, 0, 0])
-    data += Data(count: 16) + Data([0, UInt8(key.id.count)]) + key.id
-    data += Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]) + point.prefix(32)
-    data += Data([0x22, 0x58, 0x20]) + point.suffix(32)
-    let attestation =
-      Data([0xA3, 0x63]) + Data("fmt".utf8) + Data([0x64]) + Data("none".utf8) + Data([0x67])
-      + Data("attStmt".utf8) + Data([0xA0, 0x68]) + Data("authData".utf8)
-      + Data([0x58, UInt8(data.count)]) + data
+    var data = Data(SHA256.hash(data: Data(request.rpId.utf8)))
+    data += Data([0x5D, 0, 0, 0, 0])
+    data += Data(count: 16)
+    data += Data([0, UInt8(key.id.count)])
+    data += key.id
+    data += Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
+    data += Data(point.prefix(32))
+    data += Data([0x22, 0x58, 0x20])
+    data += Data(point.suffix(32))
+    var attestation = Data([0xA3, 0x63])
+    attestation += Data("fmt".utf8)
+    attestation += Data([0x64])
+    attestation += Data("none".utf8)
+    attestation += Data([0x67])
+    attestation += Data("attStmt".utf8)
+    attestation += Data([0xA0, 0x68])
+    attestation += Data("authData".utf8)
+    attestation += Data([0x58, UInt8(data.count)])
+    attestation += data
     let answer = [
       "credentialId": key.id.base64url,
       "attestationObject": hex(attestation),
