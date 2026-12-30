@@ -125,7 +125,7 @@ To read the steps, open Console on the Mac, pick the iPhone, and search for `cat
 
 The app starts React Native only when iOS connects the app's scene (`SceneDelegate.swift`), which a launch for the task may skip. The memory lines show which happened.
 
-The limits of [the phones' check](#the-phones-check) hold. The bundle is not sealed with the store key, which iOS opens only while the phone is unlocked. iOS encrypts the file itself with a key that opens at the first unlock after a restart.
+The limits of [the phones' check](#the-phones-check) hold. The app seals the bundle with a Keychain key of its own (`TransferCheckSeal.swift`), as Android does with a Keystore key. The task can open that key while the phone is locked, once the phone has been unlocked after a restart. The store key opens only while the phone is unlocked. Sign-out deletes the bundle and its key.
 
 ## Derivations
 

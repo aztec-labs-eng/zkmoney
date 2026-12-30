@@ -33,7 +33,8 @@ enum TransferCheck {
     subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "transfer-check")
   /// Dedicated directory marked excluded from iCloud/iTunes backup before writing files inside.
   private static var dir: URL { .applicationSupportDirectory.appending(path: "transfer-check", directoryHint: .isDirectory) }
-  /// The bundle, readable from the first unlock after a restart, and kept out of backups.
+  /// The sealed bundle (TransferCheckSeal.swift), readable from the first unlock after a restart,
+  /// and kept out of backups.
   private static var file: URL { dir.appending(path: "bundle") }
   /// The ids of the events a run already posted, stored alongside the bundle out of backups.
   private static var seenFile: URL { dir.appending(path: "seen") }
@@ -86,8 +87,14 @@ enum TransferCheck {
 
   private static func write(_ bundle: String) throws {
     try ensureDir()
-    try Data(bundle.utf8).write(
+    try TransferCheckSeal.seal(bundle).write(
       to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
+  /// The bundle, or nil when there is none that the key opens.
+  private static func read() -> String? {
+    guard let sealed = try? Data(contentsOf: file) else { return nil }
+    return try? TransferCheckSeal.open(sealed)
   }
 
   private static func hasBundle() -> Bool {
@@ -144,11 +151,13 @@ enum TransferCheck {
     center.removeAllDeliveredNotifications()
   }
 
-  /// Cancels the task, deletes the bundle and the seen ids, and clears the payments shown, so
-  /// sign-out leaves nothing of the account behind. It also runs when the phone forgets the account
-  /// that Face ID opens, and the page's next sync saves a new bundle.
+  /// Cancels the task, deletes the bundle, its key and the seen ids, and clears the payments shown,
+  /// so sign-out leaves nothing of the account behind. It also runs when the phone forgets the
+  /// account that Face ID opens, and the page's next sync saves a new bundle.
   @MainActor static func delete() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+    // First, so a file whose delete fails stays unreadable.
+    try? TransferCheckSeal.forget()
     try? FileManager.default.removeItem(at: file)
     try? FileManager.default.removeItem(at: seenFile)
     try? FileManager.default.removeItem(at: legacyFile)
@@ -240,7 +249,7 @@ enum TransferCheck {
     // Atomically snapshot the bundle, read seen ids, and schedule the next run on MainActor so
     // delete() cannot land between reading the bundle and scheduling.
     let initial: (String, Set<String>)? = await MainActor.run {
-      guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+      guard let text = read() else { return nil }
       schedule()
       return (text, readSeen())
     }
@@ -263,9 +272,7 @@ enum TransferCheck {
       for event in events {
         guard !Task.isCancelled else { return ("expired", false) }
         // Sign-out or account switch deletes or replaces the bundle while the check runs.
-        let unchanged = await MainActor.run {
-          (try? String(contentsOf: file, encoding: .utf8)) == text
-        }
+        let unchanged = await MainActor.run { read() == text }
         guard unchanged else { break }
         guard let id = event["id"] as? String, let title = event["title"] as? String,
           let body = event["description"] as? String
@@ -281,7 +288,7 @@ enum TransferCheck {
         step("notification posted", since: started)
         let nextSeen = seen.union([id])
         let stillUnchanged = await MainActor.run { () -> Bool in
-          guard (try? String(contentsOf: file, encoding: .utf8)) == text else {
+          guard read() == text else {
             // A sign-out during the post cleared the others before this one showed.
             if !hasBundle() { clearNotices() }
             return false
@@ -299,7 +306,7 @@ enum TransferCheck {
       if let moved = result["bundle"] {
         let data = try JSONSerialization.data(withJSONObject: moved)
         try await MainActor.run {
-          if (try? String(contentsOf: file, encoding: .utf8)) == text {
+          if read() == text {
             try write(String(decoding: data, as: UTF8.self))
           }
         }
