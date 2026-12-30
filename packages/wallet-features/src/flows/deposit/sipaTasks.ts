@@ -195,10 +195,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
   /**
-   * The passes so far, counted from a number that differs at each load, so that short visits do not
-   * all start their balance read at the same addresses.
+   * `sipaScan`'s passes, counted from a number that differs at each load, so that short visits do
+   * not all start their balance read at the same addresses. No other pass counts: a gap in the
+   * numbers can keep the scan from some addresses for longer.
    */
-  let passes = deps.page.now()
+  let scans = deps.page.now()
   /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
 
@@ -230,7 +231,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
       now: deps.page.now,
-      pass: passes++,
     }
   }
 
@@ -418,6 +418,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
+            pass: scans++,
             resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),

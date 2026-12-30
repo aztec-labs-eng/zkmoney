@@ -205,6 +205,16 @@ describe("sipaPipeline tasks", () => {
     expect(h.failures("sipaCheck")).toBe(5)
   })
 
+  it("checks at its interval while there is no address to follow", async () => {
+    const h = start(pageOver(await pipelineWorld()))
+    h.pipeline.observedAt.subscribe(() => {})
+    while (h.pipeline.passedAt.get() === undefined) await advance(1)
+    const first = h.pipeline.passedAt.get()!
+    await advance(5_000)
+    expect(h.failures("sipaCheck")).toBe(0)
+    expect(h.pipeline.passedAt.get()).toBeGreaterThan(first)
+  })
+
   it.each<[string, (h: ReturnType<typeof start>) => unknown]>([
     ["sipaCheck", (h) => h.pipeline.observedAt.subscribe(() => {})],
     ["sipaScan", (h) => h.milestones.mark("firstBalance")],
@@ -287,15 +297,19 @@ describe("sipaPipeline tasks", () => {
       }
     }
 
-    it("finds every payment within minutes, with no backoff", async () => {
+    it.each([
+      ["no screen shows an address", false],
+      ["a screen shows one, and runs its own checks between the scans", true],
+    ])("finds every payment within minutes, with no backoff, while %s", async (_, watched) => {
       const { answersOne, open, found } = await paidWorld()
       // A pass reads the head once.
       answersOne((call) => call.method === "eth_blockNumber")
 
       const h = await open()
+      if (watched) h.pipeline.observedAt.subscribe(() => {})
       const opened = Date.now()
       let failures = 0
-      while ((await found()) < paid.length && Date.now() - opened < 15 * 60_000) {
+      while ((await found()) < paid.length && Date.now() - opened < 5 * 60_000) {
         await advance(100)
         failures = Math.max(failures, h.failures("sipaScan"))
       }
