@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+.cxx/
+local.properties
+
+# The app's resources, which the root's `res` rule would ignore
+!res/
