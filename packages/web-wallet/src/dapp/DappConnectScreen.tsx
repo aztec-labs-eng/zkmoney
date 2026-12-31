@@ -1,0 +1,310 @@
+/**
+ * zk.money as a dapp's wallet. A dapp embeds this route in an iframe through the Aztec wallet-sdk
+ * (`IframeWalletProvider`). The wallet-sdk handler runs the discovery, the key exchange and the
+ * encrypted channel. This screen shows the connection request, the channel's emoji check, and each
+ * request the dapp makes, and the user approves or rejects them here.
+ */
+import { hashToEmoji } from "@aztec-labs/wallet-sdk/crypto"
+import {
+  IframeConnectionHandler,
+  type PendingSession,
+} from "@aztec-labs/wallet-sdk/iframe/handlers"
+import { accountKitOf } from "@obsidion/front-core/headless"
+import type { DescribedCall } from "@obsidion/sdk"
+import { useEffect, useMemo, useRef, useState } from "react"
+import copy from "@obsidion/wallet-features/dapp/dappConnect.copy"
+import { DappSessions } from "@obsidion/wallet-features/flows/dapp/dappSessions"
+import { DappMessageGate, guardDappMessages } from "../platform/dappMessages"
+import { useSession } from "../session/session"
+import { createDappWallet, DappRequests, type PendingRequest } from "./dappWallet"
+
+const allowedOrigins = (import.meta.env.VITE_DAPP_ORIGINS as string | undefined)
+  ?.split(",")
+  .map((o) => o.trim())
+  .filter(Boolean)
+
+const card: React.CSSProperties = {
+  background: "#151b23",
+  border: "1px solid #2a3441",
+  borderRadius: 14,
+  padding: 16,
+  margin: "12px 0",
+}
+const button = (primary: boolean): React.CSSProperties => ({
+  flex: 1,
+  padding: "12px 14px",
+  borderRadius: 10,
+  border: primary ? "none" : "1px solid #3a4655",
+  background: primary ? "#7ee2b8" : "transparent",
+  color: primary ? "#08130e" : "#e6edf3",
+  fontWeight: 700,
+  fontSize: 15,
+  cursor: "pointer",
+})
+const mono: React.CSSProperties = { fontFamily: "ui-monospace, monospace", fontSize: 12 }
+
+function short(value: string) {
+  return value.length > 18 ? `${value.slice(0, 10)}…${value.slice(-6)}` : value
+}
+
+function CallRow({ call }: { call: DescribedCall }) {
+  return (
+    <div style={{ ...mono, padding: "6px 0", borderTop: "1px solid #222c37" }}>
+      <div>
+        <b style={{ color: call.functionName ? "#7ee2b8" : "#ffb86b" }}>
+          {call.functionName ?? `unknown function ${call.selector}`}
+        </b>{" "}
+        on {call.contractName ?? "unregistered contract"} {short(call.contract)}
+      </div>
+      {call.args.map((a, i) => (
+        <div key={i} style={{ color: "#c9d4df", overflowWrap: "anywhere" }}>
+          <span style={{ color: "#8b98a5" }}>{a.name}:</span> {a.value}
+        </div>
+      ))}
+      <details style={{ color: "#8b98a5" }}>
+        <summary>fields ({call.fields.length})</summary>
+        {call.fields.map((f, i) => (
+          <div key={i} style={{ overflowWrap: "anywhere" }}>
+            {i}: {f}
+          </div>
+        ))}
+      </details>
+    </div>
+  )
+}
+
+function RequestCard({ pending }: { pending: PendingRequest }) {
+  const { request, origin } = pending
+  const title = {
+    events: "Read your private events",
+    utility: "Read your private data",
+    simulate: "Simulate with your private state",
+  }[request.kind]
+  const calls = "calls" in request ? request.calls : []
+  return (
+    <div style={card} data-testid={`dapp-request-${request.kind}`}>
+      <div style={{ fontSize: 13, color: "#8b98a5" }}>{origin} asks you to</div>
+      <div style={{ fontSize: 18, fontWeight: 700, margin: "4px 0 10px" }}>{title}</div>
+      <div style={{ maxHeight: 260, overflow: "auto" }}>
+        {calls.map((c, i) => (
+          <CallRow key={i} call={c} />
+        ))}
+        {request.kind === "events" && (
+          <div style={{ ...mono, color: "#c9d4df", overflowWrap: "anywhere" }}>
+            <div>contract {request.contract}</div>
+            <div>event {request.event}</div>
+            <div>filter {request.range}</div>
+          </div>
+        )}
+      </div>
+      <div style={{ fontSize: 13, color: "#c9d4df", marginTop: 8, lineHeight: 1.5 }}>
+        {`Approving asks for your passkey. The result goes to ${origin}.`}
+      </div>
+      <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+        <button
+          type="button"
+          style={button(false)}
+          onClick={pending.reject}
+          data-testid="dapp-reject"
+        >
+          Reject
+        </button>
+        <button
+          type="button"
+          style={button(true)}
+          onClick={pending.approve}
+          data-testid="dapp-approve"
+        >
+          Approve
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function DappConnectScreen() {
+  const session = useSession()
+  const requests = useMemo(() => new DappRequests(), [])
+  const [discovery, setDiscovery] = useState<PendingSession>()
+  const [connected, setConnected] = useState<{ sessionId: string; origin: string; emoji: string }>()
+  const [pending, setPending] = useState<PendingRequest[]>([])
+  const [log, setLog] = useState<string[]>([])
+  const [account, setAccount] = useState<string>()
+  const handlerRef = useRef<IframeConnectionHandler>(undefined)
+  const gate = useMemo(() => new DappMessageGate(), [])
+
+  useEffect(() => requests.subscribe(setPending), [requests])
+
+  useEffect(() => {
+    let stopped = false
+    let endAll = () => {}
+    // Before the handler's own listener: messages from another window or origin never reach it.
+    const unguard = guardDappMessages(window, gate)
+    const addLog = (line: string) =>
+      setLog((l) => [...l.slice(-30), `${new Date().toLocaleTimeString()} ${line}`])
+
+    void (async () => {
+      const kit = await accountKitOf(session)
+      if (stopped) return
+      setAccount(kit.account.getAddress().toString())
+      // One live session: the handler asks for its adapter on every message.
+      const sessions = new DappSessions<{
+        wallet: ReturnType<typeof createDappWallet>
+        ended: AbortController
+      }>()
+      // Rejects open requests and stops work the adapter already started (a plan, a passkey prompt).
+      endAll = () => {
+        requests.rejectAll()
+        const live = sessions.current()
+        if (live) sessions.end(live.sessionId)
+      }
+      const handler = new IframeConnectionHandler(
+        {
+          walletId: "zk-money",
+          walletName: "zk.money",
+          walletVersion: "dapp-connect-prototype",
+          allowedOrigins,
+          logger: console,
+        },
+        {
+          onPendingDiscovery: (s) => {
+            setDiscovery(s)
+          },
+          onSessionEstablished: (s) => {
+            // The adapter lives exactly as long as the established session.
+            const ended = new AbortController()
+            const replaced = sessions.start(s, {
+              ended,
+              wallet: createDappWallet(s.origin, s.appId, {
+                wallet: kit.wallet,
+                account: kit.account,
+                requests,
+                log: addLog,
+                signal: ended.signal,
+              }),
+            })
+            if (replaced) {
+              // The session before it ends: its open requests fail, and its dapp hears it.
+              requests.rejectAll()
+              handler.terminateSession(replaced.sessionId)
+            }
+            setConnected({
+              sessionId: s.sessionId,
+              origin: s.origin,
+              emoji: hashToEmoji(s.verificationHash),
+            })
+            addLog(`connected to ${s.origin}`)
+          },
+          onSessionTerminated: (sessionId) => {
+            gate.forget(sessionId)
+            if (!sessions.end(sessionId)) return
+            requests.rejectAll()
+            setDiscovery(undefined)
+            setConnected(undefined)
+            addLog("disconnected")
+          },
+          // Only the live session's app gets a wallet, so a late message cannot open an approval,
+          // and a message naming another app cannot reach its adapter.
+          getWallet: (appId) => {
+            const adapter = sessions.adapterFor(appId)
+            if (!adapter) return Promise.reject(new Error("no live zk.money connection"))
+            return Promise.resolve(adapter.wallet)
+          },
+        },
+      )
+      handlerRef.current = handler
+      handler.start()
+      addLog("ready for a dapp")
+    })().catch((err: unknown) => addLog(`failed to start: ${String(err)}`))
+
+    return () => {
+      stopped = true
+      endAll()
+      handlerRef.current?.stop?.()
+      unguard()
+    }
+  }, [session, requests, gate])
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "#0d1117",
+        color: "#e6edf3",
+        padding: 16,
+        fontFamily: "Inter, system-ui, sans-serif",
+      }}
+      data-testid="dapp-connect"
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>zk.money</div>
+        <div style={{ fontSize: 12, color: "#8b98a5" }}>dapp connection</div>
+      </div>
+      {account && (
+        <div style={{ ...mono, color: "#8b98a5", marginTop: 4 }}>account {short(account)}</div>
+      )}
+
+      {discovery && !connected && (
+        <div style={card} data-testid="dapp-discovery">
+          <div style={{ fontSize: 13, color: "#8b98a5" }}>A site wants to connect</div>
+          <div style={{ fontSize: 18, fontWeight: 700, margin: "4px 0" }}>{discovery.origin}</div>
+          <div style={{ fontSize: 13, color: "#c9d4df" }}>
+            It will see your account address. It must ask you before each transaction and each
+            private read.
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button
+              type="button"
+              style={button(false)}
+              onClick={() => {
+                handlerRef.current?.rejectDiscovery(discovery.requestId)
+                gate.forget(discovery.requestId)
+                setDiscovery(undefined)
+              }}
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              style={button(true)}
+              data-testid="dapp-connect-approve"
+              onClick={() => handlerRef.current?.approveDiscovery(discovery.requestId)}
+            >
+              Connect
+            </button>
+          </div>
+        </div>
+      )}
+
+      {connected && (
+        <div style={card} data-testid="dapp-connected">
+          <div style={{ fontSize: 13, color: "#8b98a5" }}>Connected to {connected.origin}</div>
+          <div style={{ fontSize: 13, color: "#c9d4df", margin: "6px 0" }}>
+            Check that the site shows the same emoji:
+          </div>
+          <div style={{ fontSize: 26, letterSpacing: 4 }} data-testid="dapp-emoji">
+            {connected.emoji}
+          </div>
+          <button
+            type="button"
+            style={{ ...button(false), flex: "none", marginTop: 8, padding: "8px 12px" }}
+            onClick={() => handlerRef.current?.terminateSession(connected.sessionId)}
+            data-testid="dapp-disconnect"
+          >
+            {copy.disconnect}
+          </button>
+        </div>
+      )}
+
+      {pending.map((p) => (
+        <RequestCard key={p.id} pending={p} />
+      ))}
+
+      <div style={{ ...card, ...mono, color: "#8b98a5", maxHeight: 180, overflow: "auto" }}>
+        {log.map((l, i) => (
+          <div key={i}>{l}</div>
+        ))}
+      </div>
+    </div>
+  )
+}
