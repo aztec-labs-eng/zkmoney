@@ -16,29 +16,35 @@ const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
 const unpaid = (item: ActivityItem) =>
   (item.kind === "request" && !item.paid) || item.kind === "split"
 
+/** The Wallet, Savings or Invest holds money. */
+const holdsMoney = ({ balance, savings, invest }: WalletAccount) =>
+  [balance, savings?.balance, invest?.total].some((held) => !!held && BigInt(held.atomic) > 0n)
+
 /**
- * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
- * but deposits still on their way and requests no one has paid. A new account's @tag registers with
- * its first deposit, so until that deposit lands Receive waits for it, and Accounts' setup card
- * follows it. With no deposit listed, the $0 must be read in full too; a deposit on its way keeps
- * the balance's read open until it lands.
+ * The account has had no money yet: nothing in the Wallet, Savings or Invest, and an activity read
+ * in full that lists nothing but deposits still on their way and requests no one has paid. A new
+ * account's @tag registers with its first deposit, so until that deposit lands Receive waits for it,
+ * and Accounts' setup card follows it. With no deposit listed, the $0 must be read in full too, and
+ * the @tag not registered: a registered one had its first deposit, though the activity may still
+ * miss it, or the move that took it to Savings, after a log-in. A deposit on its way keeps the
+ * balance's read open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
-  const { balance, activity } = account ?? {}
-  if (!balance || BigInt(balance.atomic) !== 0n || !activity?.complete) return false
-  const items = activity.items.filter((item) => !unpaid(item))
-  return items.length ? items.every(onTheWay) : balance.complete
+  if (!account?.balance || !account.activity?.complete || holdsMoney(account)) return false
+  const items = account.activity.items.filter((item) => !unpaid(item))
+  if (items.length) return items.every(onTheWay)
+  return account.balance.complete && !!(account.registering || account.unregistered)
 }
 
 /**
- * The account has money, or has moved some: a balance above $0, or anything in its activity but a
- * deposit still on its way or a request no one has paid.
+ * The account has money, or has moved some: the Wallet, Savings or Invest holds any, or its
+ * activity lists anything but a deposit still on its way or a request no one has paid.
  */
 export function funded(account: WalletAccount | undefined) {
-  const { balance, activity } = account ?? {}
+  if (!account) return false
   return (
-    (!!balance && BigInt(balance.atomic) > 0n) ||
-    !!activity?.items.some((item) => !onTheWay(item) && !unpaid(item))
+    holdsMoney(account) ||
+    !!account.activity?.items.some((item) => !onTheWay(item) && !unpaid(item))
   )
 }
 
