@@ -9,8 +9,10 @@ import {
   IframeConnectionHandler,
   type PendingSession,
 } from "@aztec-labs/wallet-sdk/iframe/handlers"
-import { accountKitOf } from "@obsidion/front-core/headless"
-import type { DescribedCall } from "@obsidion/sdk"
+import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { accountKitOf, getOxideToken } from "@obsidion/front-core/headless"
+import { RAIL_REGISTERED, type DappTxContext, type DescribedCall } from "@obsidion/sdk"
 import { useEffect, useMemo, useRef, useState } from "react"
 import copy from "@obsidion/wallet-features/dapp/dappConnect.copy"
 import { DappSessions } from "@obsidion/wallet-features/flows/dapp/dappSessions"
@@ -47,7 +49,7 @@ function short(value: string) {
   return value.length > 18 ? `${value.slice(0, 10)}…${value.slice(-6)}` : value
 }
 
-function CallRow({ call }: { call: DescribedCall }) {
+function CallRow({ call, caller }: { call: DescribedCall; caller?: string }) {
   return (
     <div style={{ ...mono, padding: "6px 0", borderTop: "1px solid #222c37" }}>
       <div>
@@ -56,13 +58,16 @@ function CallRow({ call }: { call: DescribedCall }) {
         </b>{" "}
         on {call.contractName ?? "unregistered contract"} {short(call.contract)}
       </div>
+      {caller && <div style={{ color: "#8b98a5" }}>may be called by {short(caller)}</div>}
       {call.args.map((a, i) => (
         <div key={i} style={{ color: "#c9d4df", overflowWrap: "anywhere" }}>
           <span style={{ color: "#8b98a5" }}>{a.name}:</span> {a.value}
         </div>
       ))}
       <details style={{ color: "#8b98a5" }}>
-        <summary>fields ({call.fields.length})</summary>
+        <summary>
+          {caller ? "signed fields" : "fields"} ({call.fields.length})
+        </summary>
         {call.fields.map((f, i) => (
           <div key={i} style={{ overflowWrap: "anywhere" }}>
             {i}: {f}
@@ -76,6 +81,8 @@ function CallRow({ call }: { call: DescribedCall }) {
 function RequestCard({ pending }: { pending: PendingRequest }) {
   const { request, origin } = pending
   const title = {
+    prepare: "Prepare a transaction",
+    send: "Sign a transaction",
     events: "Read your private events",
     utility: "Read your private data",
     simulate: "Simulate with your private state",
@@ -89,6 +96,20 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
         {calls.map((c, i) => (
           <CallRow key={i} call={c} />
         ))}
+        {request.kind === "send" && (
+          <>
+            <div
+              style={{ fontSize: 13, color: "#c9d4df", margin: "10px 0 2px" }}
+              data-testid="dapp-authorizations"
+            >
+              Your passkey signs these {request.authorizations.length} authorization
+              {request.authorizations.length === 1 ? "" : "s"}, and nothing else:
+            </div>
+            {request.authorizations.map((a, i) => (
+              <CallRow key={i} call={a} caller={a.caller} />
+            ))}
+          </>
+        )}
         {request.kind === "events" && (
           <div style={{ ...mono, color: "#c9d4df", overflowWrap: "anywhere" }}>
             <div>contract {request.contract}</div>
@@ -98,7 +119,22 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
         )}
       </div>
       <div style={{ fontSize: 13, color: "#c9d4df", marginTop: 8, lineHeight: 1.5 }}>
-        {`Approving asks for your passkey. The result goes to ${origin}.`}
+        {request.kind === "prepare" &&
+          "Approving lets zk.money simulate these calls with your private state, to find what they need you to sign. Nothing is signed yet."}
+        {request.kind === "send" && (
+          <>
+            <div>
+              {request.token
+                ? `It moves an ox token (${short(
+                    request.token,
+                  )}). The Oxide co-signer signs its notes.`
+                : "It moves no ox token."}
+            </div>
+            <div>Fee: sponsored by zk.money. One passkey prompt.</div>
+          </>
+        )}
+        {(request.kind === "utility" || request.kind === "simulate" || request.kind === "events") &&
+          `Approving asks for your passkey. The result goes to ${origin}.`}
       </div>
       <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
         <button
@@ -115,7 +151,7 @@ function RequestCard({ pending }: { pending: PendingRequest }) {
           onClick={pending.approve}
           data-testid="dapp-approve"
         >
-          Approve
+          {request.kind === "prepare" ? "Continue" : "Approve"}
         </button>
       </div>
     </div>
@@ -147,6 +183,27 @@ export function DappConnectScreen() {
       const kit = await accountKitOf(session)
       if (stopped) return
       setAccount(kit.account.getAddress().toString())
+      const tokens = async (): Promise<Contract[]> => {
+        const addresses = new Set<string>([kit.tokenService.tokenAddress.toString()])
+        try {
+          const { holdings } = await session.page.chain.holdings.read()
+          for (const h of holdings)
+            addresses.add(AztecAddress.fromStringUnsafe(h.l2Token).toString())
+        } catch (err) {
+          addLog(`holdings unread: ${String(err)}`)
+        }
+        return Promise.all(
+          [...addresses].map((a) => getOxideToken(kit.wallet, kit.contractService, a)),
+        ) as unknown as Promise<Contract[]>
+      }
+      const txContext = async (): Promise<DappTxContext> => ({
+        wallet: kit.wallet,
+        contractService: kit.contractService,
+        account: kit.account,
+        sponsor: await session.page.sponsors.context({ ...kit, session }, RAIL_REGISTERED),
+        tokens: await tokens(),
+        teeSignerOf: (token) => session.page.chain.teeSignerOfToken(token.address.toString()),
+      })
       // One live session: the handler asks for its adapter on every message.
       const sessions = new DappSessions<{
         wallet: ReturnType<typeof createDappWallet>
@@ -178,6 +235,7 @@ export function DappConnectScreen() {
               wallet: createDappWallet(s.origin, s.appId, {
                 wallet: kit.wallet,
                 account: kit.account,
+                txContext,
                 requests,
                 log: addLog,
                 signal: ended.signal,

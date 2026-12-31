@@ -5,26 +5,43 @@
  * before anything else: a transaction, a simulation, a private read or private events. A private
  * read also takes a passkey signature over a hash of the whole request.
  *
- * This first step sends no transactions: `sendTx` and `createAuthWit` are refused.
+ * A transaction takes two approvals. The first lets zk.money simulate the calls with the user's
+ * private state (`planDappTx`), which finds every authorization they ask for. The second shows each
+ * of those authorizations, decoded, and its Approve signs exactly that list with one passkey prompt
+ * (`sendDappTx`). A failure before the second approval reaches the dapp only as a generic error.
  */
 import type { ChainInfo } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxHash } from "@aztec-labs/aztec.js/tx"
 import type { Aliased, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { type FunctionCall, FunctionType } from "@aztec-labs/stdlib/abi"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
 import {
+  type DappTxContext,
+  type DescribedAuthorization,
   type DescribedCall,
   describeCall,
   type ObsidionAccount,
   type ObsidionWallet,
+  planDappTx,
+  sendDappTx,
 } from "@obsidion/sdk"
 
 export type DappRequest =
   | { kind: "simulate"; calls: DescribedCall[] }
   | { kind: "utility"; calls: DescribedCall[] }
   | { kind: "events"; contract: string; event: string; range: string }
+  | { kind: "prepare"; calls: DescribedCall[] }
+  | {
+      kind: "send"
+      calls: DescribedCall[]
+      authorizations: DescribedAuthorization[]
+      token?: string
+    }
 
 export interface PendingRequest {
   id: number
@@ -76,11 +93,15 @@ export class DappRequests {
 export interface DappWalletDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
+  /** Built when a transaction needs it: the sponsor, the tokens and their co-signers. */
+  txContext: () => Promise<DappTxContext>
   requests: DappRequests
   /** Activity the screen logs: what the dapp did and what it got. */
   log: (line: string) => void
   /** Aborted when the connection ends: nothing this adapter started may ask or sign after. */
   signal: AbortSignal
+  /** The sdk's planner and sender, unless a test passes in-memory fakes. */
+  tx?: { plan: typeof planDappTx; send: typeof sendDappTx }
 }
 
 /** Separates read-consent signatures from authwits, whose message hashes have another shape. */
@@ -103,6 +124,7 @@ async function requestDigest(
 
 export function createDappWallet(origin: string, appId: string, deps: DappWalletDeps): Wallet {
   const { wallet, account, requests, log } = deps
+  const tx = deps.tx ?? { plan: planDappTx, send: sendDappTx }
   const user = account.getAddress()
 
   const live = () => {
@@ -147,6 +169,37 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
   const describe = (calls: FunctionCall[]) =>
     Promise.all(calls.map((c) => describeCall(wallet, c.to, c.selector, c.args)))
 
+  const sendFromDapp = async (exec: ExecutionPayload, opts: { wait?: unknown }) => {
+    // 1. Consent to simulate with the user's private state.
+    await ask({ kind: "prepare", calls: await describe(exec.calls) })
+    const ctx = await deps.txContext()
+    let plan
+    try {
+      plan = await tx.plan(ctx, exec)
+    } catch (err) {
+      // The details stay here: a simulation error can tell the dapp about private state.
+      console.error("[dapp] planning failed", err instanceof Error ? err.stack : String(err))
+      log(`could not prepare: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`)
+      // One message for every planning failure: even a refusal's reason comes from the simulation.
+      throw new Error("zk.money could not prepare this transaction")
+    }
+    // 2. Approval of exactly what the passkey will sign.
+    await ask({
+      kind: "send",
+      calls: plan.calls,
+      authorizations: plan.authorizations,
+      token: plan.spends?.address.toString(),
+    })
+    log(`sending ${plan.calls.map((c) => c.functionName ?? c.selector).join(", ")}`)
+    const noWait = opts.wait === "NO_WAIT"
+    live()
+    const { txHash, token } = await tx.send(ctx, exec, plan, { noWait, signal: deps.signal })
+    log(`sent ${txHash.slice(0, 12)}…${token ? " (ox token notes co-signed)" : ""}`)
+    const hash = TxHash.fromString(txHash)
+    const empty = { offchainEffects: [], offchainMessages: [] }
+    if (noWait) return { txHash: hash, ...empty }
+    return { receipt: await wallet.node.getTxReceipt(hash), ...empty }
+  }
 
   const dapp: Partial<Wallet> = {
     getChainInfo: () => wallet.getChainInfo(),
@@ -210,8 +263,27 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
       )
     },
 
-    sendTx: () => Promise.reject(new Error("zk.money does not send dapp transactions yet")),
-    createAuthWit: () => Promise.reject(new Error("zk.money does not sign for dapps yet")),
+    sendTx: (async (exec: ExecutionPayload, opts: { wait?: unknown }) => {
+      try {
+        return await sendFromDapp(exec, opts)
+      } catch (err) {
+        console.error("[dapp] sendTx failed", err instanceof Error ? err.stack : String(err))
+        log(`failed: ${err instanceof Error ? err.message.slice(0, 160) : String(err)}`)
+        throw err
+      }
+    }) as unknown as Wallet["sendTx"],
+
+    // zk.money finds every authorization a transaction asks for and signs them with it, so it signs
+    // nothing here: a dapp-supplied hash would be an authorization the approval screen cannot show.
+    createAuthWit: async (from, intent): Promise<AuthWitness> => {
+      if (!from.equals(user)) throw new Error("zk.money authorizes for the connected account only")
+      const hash =
+        intent instanceof Fr
+          ? intent
+          : await computeAuthWitMessageHash(intent as never, await wallet.getChainInfo())
+      log("ignored a separate authorization: zk.money asks with the transaction")
+      return new AuthWitness(hash, [])
+    },
     profileTx: () => Promise.reject(new Error("zk.money does not profile dapp transactions")),
     requestCapabilities: (manifest) =>
       Promise.resolve({
