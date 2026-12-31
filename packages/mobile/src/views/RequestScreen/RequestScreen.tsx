@@ -1,6 +1,6 @@
 import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { Share, StyleSheet, View } from "react-native"
+import { Platform, Share, StyleSheet, View } from "react-native"
 import {
   Button,
   Callout,
@@ -16,6 +16,7 @@ import receiveCopy from "@obsidion/wallet-features/receive/ReceiveScreen/Receive
 import { useCopy } from "../../hooks/useCopy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import { shareContent } from "../../logic/links/shareContent"
 import {
   amountProblem,
   amountText,
@@ -111,7 +112,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onSplit, on
       : copy.shareText.any
     const url = await handOut(current)
     try {
-      await Share.share({ message, url })
+      await Share.share(shareContent(message, url, Platform.OS))
     } catch {
       // The sheet could not open; the code is still on screen to scan.
     }
