@@ -1979,6 +1979,15 @@ export async function recordPublishLanded(
   return save(deps, record, { type: "publishLanded", sipa: record.rotation?.sipa, l2Block })
 }
 
+/** Forgets the landings at or past block `since`: a reorg dropped the broadcast. */
+export async function recordPublishDropped(
+  deps: Pick<RotationFlowDeps, "store" | "now">,
+  record: BackupRotationRecord,
+  since: number,
+): Promise<BackupRotationRecord> {
+  return save(deps, record, { type: "publishDropped", sipa: record.rotation?.sipa, since })
+}
+
 /** Whether a publication landed at or past `since`, the scheduler's floor for the job. */
 export function publishLanded(record: BackupRotationRecord, since: number): boolean {
   return (record.publish?.history ?? []).some((h) => h.l2Block >= since)

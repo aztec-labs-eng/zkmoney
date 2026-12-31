@@ -100,6 +100,16 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
     { type: "broadcastReopened" },
     (from) => (from === "landed" ? "queued" : undefined),
   ],
+  [
+    "broadcastDemoted",
+    { type: "broadcastDemoted", operationId: "op" },
+    (from) => (from === "landed" ? "sent" : undefined),
+  ],
+  [
+    "broadcastDemoted of an earlier attempt",
+    { type: "broadcastDemoted", operationId: "earlier" },
+    () => undefined,
+  ],
 ]
 
 describe("sipaDepositTransition: broadcasts", () => {
@@ -222,6 +232,18 @@ describe("sipaDepositTransition: broadcasts", () => {
       { state: "landed", relays: [RELAY], failures: 2 },
       { type: "broadcastReopened" },
       { relays: [RELAY], failures: 0, operationId: undefined },
+    ],
+    [
+      "a reorg puts the requests of the tx it took back in flight, and leaves the earlier ones",
+      { state: "landed", tokens: [A], relays: [OTHER, NEXT] },
+      { type: "broadcastDemoted", operationId: "op" },
+      { state: "sent", relays: [OTHER], sentRelays: [NEXT] },
+    ],
+    [
+      "a reorg leaves requests that are unknown unknown",
+      { state: "landed" },
+      { type: "broadcastDemoted", operationId: "op" },
+      { state: "sent", relays: undefined, sentRelays: undefined },
     ],
   ])("%s", (_name, from, event, want) => {
     const next = sipaDepositTransition(record(job(from.state ?? "queued", from)), event, NOW)

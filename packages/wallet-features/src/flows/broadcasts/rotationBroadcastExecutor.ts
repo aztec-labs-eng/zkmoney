@@ -25,6 +25,7 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
+  recordPublishDropped,
   recordPublishLanded,
   recordPublishSend,
   type BackupRotationRecord,
@@ -305,6 +306,13 @@ export function rotationExecutor(
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
         throw new WalletError("deposit.broadcastDropped", "the broadcast is not in a block")
       await recordPublishLanded(bookkeeping(), record, receipt.blockNumber)
+    },
+    // No landing at or past the job's floor came before this send, so any there is the dropped one.
+    onDropped: async (job) => {
+      const record = await recordOf(store(), job, now)
+      const since = job.republishSince ?? 0
+      if (!record || "deferred" in record || !publishLanded(record, since)) return
+      await recordPublishDropped(bookkeeping(), record, since)
     },
   }
 }

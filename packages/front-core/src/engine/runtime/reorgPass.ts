@@ -17,6 +17,7 @@ import { loadRecords, timeKey } from "../store/persistentStore"
 import { PENDING, unfinalizedBefore, type Transfers } from "../transfers/transfers"
 import type { Withdrawals } from "../withdrawals/withdrawals"
 import type { Operations } from "../operations/operations"
+import { broadcastJobs, reopenBroadcast, type BroadcastWrites } from "../deposits/sipaBroadcasts"
 import type { OperationRecord } from "../operations/operationTransition"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { Transaction } from "../../types"
@@ -45,10 +46,12 @@ export interface ReorgPassDeps {
   withdrawalStorage?: ReorgWithdrawalStore
   /**
    * This device's operations: a reorg of one's transaction reopens it, and `resolveSent` then
-   * settles or fails it again. A resumable one is skipped: its owner's Task ends it. No alert
-   * speaks for them: the bell shows the operation.
+   * settles or fails it again. A resumable one is skipped unless `broadcasts` holds the landed job
+   * it ran for: its owner's Task ends it. No alert speaks for them: the bell shows the operation.
    */
   operationStorage?: ReorgOperationStore
+  /** The deposit addresses' broadcasts: a landed one reopens with its operation, for its Task. */
+  broadcasts?: Omit<BroadcastWrites, "now">
   concurrency?: number
   /** The page's wall time, ms epoch. */
   now: () => number
@@ -157,12 +160,24 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     const opStore = deps.operationStorage
     if (opStore) {
       const since = now() - REORG_MARGIN_MS
+      /** The address of each landed broadcast, by the operation that holds its hash. */
+      const landed = new Map(
+        broadcastJobs(deps.broadcasts?.store.view.get().records ?? []).flatMap((job) =>
+          job.state === "landed" && job.operationId ? [[job.operationId, job.address]] : [],
+        ),
+      )
+      const reopen = async ({ operationId }: OperationRecord) => {
+        const address = landed.get(operationId)
+        return deps.broadcasts && address
+          ? reopenBroadcast(deps.broadcasts, address, operationId)
+          : !!(await opStore.apply(operationId, { type: "demoted" }))
+      }
       const ended = opStore.view
         .get()
         .records.filter(
           (r) =>
             !!r.txHash &&
-            !r.resumable &&
+            (!r.resumable || landed.has(r.operationId)) &&
             !r.finalized &&
             (r.state === "settled" || r.state === "failed"),
         )
@@ -181,7 +196,7 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       const older = backlog.slice(from, from + REORG_BACKLOG)
       opsAfter = older.length === REORG_BACKLOG ? older[older.length - 1] : undefined
       for (const op of [...recent, ...older]) {
-        push(() => reconcileOperation(opStore, op, fetchReceipt, summary))
+        push(() => reconcileOperation(opStore, op, reopen, fetchReceipt, summary))
       }
     }
 
@@ -311,6 +326,7 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
   async function reconcileOperation(
     store: ReorgOperationStore,
     op: OperationRecord,
+    reopen: (op: OperationRecord) => Promise<boolean>,
     fetchReceipt: (txHash: string) => Promise<ReorgTxReceiptLike | null>,
     summary: ReorgPassSummary,
   ): Promise<void> {
@@ -331,7 +347,7 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
         ? failed || status === TxStatus.PENDING
         : included && receipt.executionResult === TxExecutionResult.SUCCESS
     ) {
-      if (!(await store.apply(op.operationId, { type: "demoted" }))) return
+      if (!(await reopen(op))) return
       if (op.state === "settled") summary.demoted++
       else summary.reConfirmed++
     }

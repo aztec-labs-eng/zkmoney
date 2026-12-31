@@ -18,6 +18,8 @@ The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs the reo
 
 A pass reads every record from the last `MAX_TX_LIFETIME` (24 h), every pending one, and at most 32 older rows and 32 older operations, oldest first and resuming where the last pass stopped. A record is read again at any age until the chain fixes its fate: its receipt reads finalized, or, for a failed one, it reads dropped 5 minutes after both its lifetime ended and it failed, so a replica that trails by blocks can't retire a payment that landed just before its deadline.
 
+A deposit address's landed broadcast reopens with its Operation, in one write (`reopenBroadcast`). The `sipaBroadcasts` task decides it from there: included again, it lands again, and dropped for good, it is owed again. A registration's next broadcast then posts the recovery entries again, because the chain no longer holds the address's `SIPA` event.
+
 ## Toolchain reality at the pin
 
 Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:

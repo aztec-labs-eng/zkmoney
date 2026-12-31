@@ -211,6 +211,9 @@ describe("the publish and the funding", () => {
     const other = addr(98)
     expect(on(record, { type: "publishSent", sipa: other })).toBeUndefined()
     expect(on(record, { ...landing, sipa: other })).toBeUndefined()
+    expect(
+      on(on(sent, landing)!, { type: "publishDropped", sipa: other, since: 0 }),
+    ).toBeUndefined()
     // A change restarted meanwhile has no deposit address to publish.
     expect(on(rotationRecord(), { type: "publishSent", sipa: undefined })).toBeUndefined()
   })

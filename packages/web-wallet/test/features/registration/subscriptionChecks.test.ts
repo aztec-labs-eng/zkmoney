@@ -46,4 +46,12 @@ describe("subscription checks", () => {
     expect(await held()).toBe(true)
     expect(reads).toHaveLength(2)
   })
+
+  it("reads a held subscription again once a reorg may have taken it", async () => {
+    const { subscriptions, answers, held } = checks()
+    answers.push(true, false)
+    expect(await held()).toBe(true)
+    subscriptions.forget()
+    expect(await held()).toBe(false)
+  })
 })

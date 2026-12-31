@@ -7,19 +7,27 @@ export interface SubscriptionRead {
 }
 
 /**
- * Whether each (account, ClaimFPC, rail) holds its subscription. A held one stays known. A missing
- * one is read again next time, unless a subscribe of its key landed since.
+ * Whether each (account, ClaimFPC, rail) holds its subscription. A held one stays known until a
+ * reorg may have taken it. A missing one is read again next time, unless a subscribe of its key
+ * landed since.
  */
 export function createSubscriptionChecks(query: QueryFactory) {
-  const landed = new Set<string>()
+  const known = new Set<string>()
   return {
     held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
-      load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
+      async load(check) {
+        const key = String(check)
+        if (known.has(key)) return true
+        const held = await check.read()
+        if (held) known.add(key)
+        return held
+      },
       stale: 0,
-      final: (held) => held,
     }),
     /** A subscribe of `key` landed. */
-    landed: (key: string) => void landed.add(key),
+    landed: (key: string) => void known.add(key),
+    /** The chain dropped a tx that may have subscribed: every key is read again. */
+    forget: () => known.clear(),
   }
 }
 

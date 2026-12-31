@@ -63,6 +63,8 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
    * open: the records cannot follow yet.
    */
   onLanded?(job: J, txHash: string | undefined): Promise<BroadcastDeferral | void> | void
+  /** The chain dropped the job's tx, which a reorg may have done after it landed. */
+  onDropped?(job: J): Promise<void>
 }
 
 /** One executor per source type. */
@@ -71,7 +73,7 @@ export type BroadcastExecutors = {
 }
 
 /** Where a sent tx stands. A reorg can still drop an `included` one. */
-export type BroadcastTxState = "included" | "finalized" | "pending" | "dropped"
+export type BroadcastTxState = "included" | "pending" | "dropped"
 
 /** How often a sent broadcast's receipt is read. */
 export const SENT_POLL_MS = 5_000
@@ -183,6 +185,8 @@ export interface SipaBroadcastsDeps<W> {
   executors(wallet: W): BroadcastExecutors
   /** Where a sent tx stands. An unreachable node reads as `pending`. */
   txState(wallet: W, txHash: string): Promise<BroadcastTxState>
+  /** The chain dropped a sent tx: an allowance it opened is gone with it. */
+  dropped?(): void
   /** Runs one attempt behind the wallet's one-proof-at-a-time gate, or defers it while it is held. */
   runExclusive<T>(attempt: () => Promise<T>): Promise<T | BroadcastDeferral>
   /** True while the user's own transaction, or another background proof, runs. */
@@ -304,11 +308,10 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       const state = await within(deps.txState(wallet, txHash), "broadcast state", { signal })
       if (state === "pending") return false
       if (state !== "dropped") return landed(executor(sent), sent, txHash)
-      await store.apply(sent.address, {
-        type: "broadcastFailed",
-        failure: { code: "deposit.broadcastDropped" },
-        at: now(),
-      })
+      // First: a landing its records still held would read as this job's.
+      await executor(sent).onDropped?.(sent)
+      await dropAttempt(deps, sent)
+      deps.dropped?.()
       return true
     }
     if (deps.busy?.()) return false
@@ -364,6 +367,40 @@ export function landBroadcast(
   return deps.db.write(async (w) => {
     await store.apply(job.address, { type: "broadcastLanded" }, w)
     if (job.operationId) await operations.apply(job.operationId, { type: "settled", at: now() }, w)
+  })
+}
+
+/**
+ * The chain dropped the job's tx: the job is owed again and its Operation forgets the hash, in one
+ * write. A broadcast then found on chain is not that tx, so no reorg pass reads the hash again.
+ */
+function dropAttempt(
+  deps: BroadcastWrites,
+  { address, operationId }: Pick<BroadcastJob, "address" | "operationId">,
+): Promise<void> {
+  const { store, operations, now } = deps
+  const failure = { code: "deposit.broadcastDropped" } as const
+  return deps.db.write(async (w) => {
+    await store.apply(address, { type: "broadcastFailed", failure, at: now() }, w)
+    if (operationId) await operations.apply(operationId, { type: "resumed" }, w)
+  })
+}
+
+/**
+ * A reorg took the landed tx of `operationId` off the chain: the job at `address` and its
+ * Operation are sent again in one write, and the task decides them from there. False, with nothing
+ * written, when the job moved on.
+ */
+export function reopenBroadcast(
+  { db, store, operations }: Omit<BroadcastWrites, "now">,
+  address: string,
+  operationId: string,
+): Promise<boolean> {
+  return db.write(async (w) => {
+    if (!(await store.apply(address, { type: "broadcastDemoted", operationId }, w))) return false
+    if (!(await operations.apply(operationId, { type: "demoted" }, w)))
+      throw new WalletError("invariant", `sipaBroadcasts: no ended operation ${operationId}`)
+    return true
   })
 }
 

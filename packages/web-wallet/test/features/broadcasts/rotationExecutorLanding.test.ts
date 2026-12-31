@@ -45,6 +45,26 @@ describe("the rotation executor's landing", () => {
     expect(await executor.landed(job)).toBe(true)
   })
 
+  it("forgets the landing a reorg dropped, and keeps the one before the republish", async () => {
+    const { executor, backupRotations } = await landing(
+      undefined,
+      signedRecord({
+        phase: "published",
+        publish: { count: 1, l2Block: 12, history: [{ l2Block: 12, at: 1 }] },
+      }),
+    )
+    const republish = { ...job, republishSince: 40 }
+    await executor.onLanded!(republish, word(0x77))
+    expect(await executor.landed(republish)).toBe(true)
+
+    await executor.onDropped!(republish)
+    expect((await backupRotations.get(OWNER))?.publish).toMatchObject({
+      l2Block: 12,
+      history: [{ l2Block: 12 }],
+    })
+    expect(await executor.landed(republish)).toBe(false)
+  })
+
   it("records nothing for a landing that names no hash", async () => {
     const { executor, backupRotations } = await landing()
     await executor.onLanded!(job, undefined)

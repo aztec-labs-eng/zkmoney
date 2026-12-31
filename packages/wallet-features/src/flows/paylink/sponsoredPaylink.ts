@@ -1251,13 +1251,17 @@ export async function registrationSlice(
   const burned = { from: deps.account.getAddress(), recipient: l1Recipient, amount: coverage.burn }
   // Before the seed and the publish: a burn its voucher cannot release leaves nothing behind.
   assertVoucherPays(rail, releaseCharge(deps.wallet, rail, tuple, burned, settlement.withdrawal))
+  const job = deposit?.broadcast
+  // A reorg can drop a published address's broadcast, which its job then owes again.
+  const published =
+    record.broadcast && (!job || job.state === "landed" || job.republishSince !== undefined)
   return {
     ...settlement,
     l1Recipient,
     amount: coverage.burn,
     target: coverage.sipaTarget,
     returned: coverage.returned,
-    ...(record.broadcast ? {} : { unpublished: record }),
+    ...(published ? {} : { unpublished: record }),
   }
 }
 

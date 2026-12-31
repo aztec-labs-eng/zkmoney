@@ -374,6 +374,24 @@ describe("a ticket claim whose batch carries its registration's broadcast", () =
     expect(claim.send.mock.calls[1]?.[2]).not.toHaveProperty("broadcasts")
   })
 
+  it("carries the broadcast again on a repeated claim, once a reorg dropped the first batch", async () => {
+    const signup = await ticketSignup()
+    claim.send.mockImplementation(batchSend())
+    await signup.claim()
+    const { sipaDeposits, page } = signup.session
+    const failure = { code: "deposit.broadcastDropped" } as const
+    const operationId = job()!.operationId!
+    await sipaDeposits.apply(SIPA, { type: "broadcastDemoted", operationId })
+    await sipaDeposits.apply(SIPA, { type: "broadcastFailed", failure, at: page.now() })
+
+    expect(await signup.claim()).toBe(L2_TX)
+
+    const carried = claim.send.mock.calls.map(([, , options]) => options.broadcasts?.length)
+    expect(carried[1]).toBe(carried[0])
+    expect(carried[1]).toBeGreaterThan(0)
+    expect(job()).toMatchObject({ kind: "registration", state: "landed" })
+  })
+
   it("owes nothing on the ledger when the batch fails before its hash", async () => {
     const signup = await ticketSignup()
     claim.send.mockRejectedValueOnce(new WalletError("passkey.relatedOrigin"))

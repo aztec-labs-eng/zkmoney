@@ -183,21 +183,23 @@ export function registrationExecutor(
   const sweepsOwed = (record: PendingRegistrationRecord, job: BroadcastJobOf<"registration">) =>
     registrationSweepsOwed(session.page, getAddress(record.sipaAddress), job.relays)
 
+  const seen = (record: PendingRegistrationRecord, sinceBlock?: number) =>
+    registrationBroadcastSeen(session.sipaDeposits, record, session.page, wallet, sinceBlock)
+  /**
+   * Whether the chain holds the recovery entries. The first broadcast posts them beside its `SIPA`
+   * event, and a reorg drops every later one with it, so any event of the address shows them.
+   */
+  const entriesPosted = async (record: PendingRegistrationRecord) =>
+    record.broadcast && (await seen(record))
   return {
     landed: async (job) => {
       const record = recordOf(job)
       // A retired address is not published: its job stays for the rebuild that renews it.
       if (!record || record.retiredAt !== undefined) return false
-      const seen = await registrationBroadcastSeen(
-        session.sipaDeposits,
-        record,
-        session.page,
-        wallet,
-        job.republishSince,
-      )
+      if (await seen(record, job.republishSince)) return true
       // Posted, and it holds nothing or a request can still run: nothing is left to ask. A job with
       // no requests on record never reads as covered.
-      if (seen || !record.broadcast || !job.relays) return seen
+      if (!job.relays || !(await entriesPosted(record))) return false
       return (await sweepsOwed(record, job)).length === 0
     },
     send: async (job, attempt) => {
@@ -216,7 +218,7 @@ export function registrationExecutor(
         const payload = await livePayload(wallet, front, record, keys, session)
         return "deferred" in payload ? payload : broadcastDeferral(session.page.now())
       }
-      const posted = record.broadcast === true
+      const posted = await entriesPosted(record)
       const sweeps = await sweepsOwed(record, job)
       // Decided before the payload: a rebuild signs again, and the claim server limits those.
       if (posted && sweeps.length === 0)

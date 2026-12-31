@@ -181,13 +181,27 @@ const rebuilding = ({ registrations }: Pick<RegistrationBroadcastStores, "regist
     }),
   } as unknown as RegistrationRebuildFront)
 
+/** The L2 block of the address's earlier broadcast, and the one a republish looks for its own from. */
+const POSTED_AT = 3
+const REPUBLISHED_FROM = 10
 const job = (relays?: BroadcastRelay[]) =>
   ({
     address: SIPA,
     kind: "registration",
     source: { type: "registration", account: pendingRecord().account },
+    republishSince: REPUBLISHED_FROM,
     ...(relays && { relays }),
   } as BroadcastJobOf<"registration">)
+
+/** The address's `SIPA` event, as the PXE stores its fields. */
+const SIPA_EVENT = {
+  event: {
+    shared_secret_salt: BigInt(SALT),
+    resweepable: false,
+    intent_hash_hi: BigInt(PAYLOAD.sipaArgs.intentHash) >> 128n,
+    intent_hash_lo: BigInt(PAYLOAD.sipaArgs.intentHash) & ((1n << 128n) - 1n),
+  },
+}
 
 /** The factory's sweep of `token` from the address, as a relay request on the rail names it. */
 const sweepOf = (token: Address) =>
@@ -224,7 +238,8 @@ const WAITS_ON_RELAY = { deferred: { until: expect.any(Number), wait: "relay" } 
 
 /**
  * The account's session owing the broadcast of a registration whose address holds `held`, too little
- * of the tokens in `short` to register. `posted`: an earlier broadcast posted the recovery entries. `payload`: what the session signed, if it still
+ * of the tokens in `short` to register. `posted`: an earlier broadcast posted the recovery entries.
+ * `onChain`: the chain still holds that broadcast. `payload`: what the session signed, if it still
  * holds it. `locked`: the wallet's keys are not unlocked. `over`: the record's other fields.
  * `front`: what a rebuild reads.
  */
@@ -232,6 +247,7 @@ async function owing({
   held = [],
   short = [],
   posted = false,
+  onChain = posted,
   payload = PAYLOAD,
   locked = false,
   over = {},
@@ -240,6 +256,7 @@ async function owing({
   held?: Address[]
   short?: Address[]
   posted?: boolean
+  onChain?: boolean
   payload?: RegistrationBroadcastPayload | null
   locked?: boolean
   over?: Partial<PendingRegistrationRecord>
@@ -257,13 +274,15 @@ async function owing({
       getAddress: () => USER,
       getAuthProvider: () => authProvider,
     }),
+    getPrivateEvents: async (_event: unknown, { fromBlock = 0 }: { fromBlock?: number }) =>
+      onChain && fromBlock <= POSTED_AT ? [SIPA_EVENT] : [],
   })
   const session = openTestSession({
     config: { ...defaultConfig, l1ChainId: 1 },
     auth: {
       sessionKeys: async () => (locked ? undefined : { secretKey: new Fr(123n), authProvider }),
     },
-    sponsors: { context: async () => (posted ? SUBSCRIBED : UNSUBSCRIBED) },
+    sponsors: { context: async () => (onChain ? SUBSCRIBED : UNSUBSCRIBED) },
     // The passkey a rebuild signs for.
     accountRecord: {
       get: async () => ({ signKeyConfig: { webauthnData: { credentialId: "cred" } } }),
@@ -284,6 +303,21 @@ async function owing({
   })
   await seedRegistration(record)
   await loadRecords(session.registrations.view)
+  await seedRegistrationRail(record, {
+    phase: "resolved",
+    messageSecret: SALT,
+    origin: {
+      protocol: "factory",
+      sipaFactory: FACTORY,
+      implementation: PAYLOAD.sipaArgs.implementation,
+      intentHash: PAYLOAD.sipaArgs.intentHash,
+      resweepable: false,
+      recoveryAccount: `0x${"4e".repeat(20)}`,
+      recoveryCommitment: COMMITMENT,
+      accountFactory: `0x${"af".repeat(20)}`,
+      forwardingTable: TUPLE.forwardingTable as Address,
+    },
+  })
   if (payload) session.registrationPayloads.set(SIPA, payload)
   const reported: {
     txHash: string
@@ -381,6 +415,19 @@ describe("a registration's later broadcast", () => {
     expect(reported[0]).toMatchObject({ tokens: [DAI], relays: [{ token: DAI, attempt: 0 }] })
   })
 
+  it.each<[string, Address[], string[]]>([
+    ["with the sweep of what it holds", [DAI], ["notify_sipa_recipient", "post", "relay"]],
+    ["though it holds nothing", [], ["notify_sipa_recipient", "post"]],
+  ])("posts the recovery entries again once the chain dropped them, %s", async (_, held, calls) => {
+    const { send, batches } = await owing({ posted: true, onChain: false, held })
+
+    expect(await send()).toBe(TX_HASH)
+
+    const [batch] = batches()
+    expect(batch!.entrypoint).toBe("subscribe")
+    expect(batch!.calls.map(({ name }) => name)).toEqual(calls)
+  })
+
   it("sweeps the held token that pays for the registration", async () => {
     const { send, batches, reported } = await owing({
       posted: true,
@@ -460,23 +507,15 @@ describe("a registration's landing without its event", () => {
       5,
     ],
   ])("%s", async (_, posted, held, relays, covered, retiredAt) => {
-    const { landed, record } = await owing({ posted, held, over: { retiredAt } })
-    await seedRegistrationRail(record, {
-      phase: "resolved",
-      origin: {
-        protocol: "factory",
-        sipaFactory: FACTORY,
-        implementation: PAYLOAD.sipaArgs.implementation,
-        intentHash: PAYLOAD.sipaArgs.intentHash,
-        resweepable: false,
-        recoveryAccount: `0x${"4e".repeat(20)}`,
-        recoveryCommitment: COMMITMENT,
-        accountFactory: `0x${"af".repeat(20)}`,
-        forwardingTable: TUPLE.forwardingTable as Address,
-      },
-    })
+    const { landed } = await owing({ posted, held, over: { retiredAt } })
 
     expect(await landed(relays)).toBe(covered)
+  })
+
+  it("never holds once the chain dropped the recovery entries, whatever was requested", async () => {
+    const { landed } = await owing({ posted: true, onChain: false, held: [DAI] })
+
+    expect(await landed([live(DAI)])).toBe(false)
   })
 })
 

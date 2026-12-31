@@ -99,6 +99,8 @@ export type SipaDepositEvent =
    */
   | { type: "broadcastSent"; tokens: Address[]; relays?: BroadcastRelay[] }
   | { type: "broadcastLanded" }
+  /** A reorg took the landed tx that `operationId` holds off the chain, which decides it again. */
+  | { type: "broadcastDemoted"; operationId: string }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
   /** Not possible yet: tried again at `until`. */
@@ -288,6 +290,20 @@ function requeued(job: SipaBroadcast): SipaBroadcast {
 }
 
 /**
+ * A landed `job` whose tx left the chain, sent again. That tx's requests, one for each token it
+ * sweeps, are in flight with it.
+ */
+function demoted(job: SipaBroadcast): SipaBroadcast {
+  const sent = ({ token }: BroadcastRelay) => !!job.tokens?.includes(token)
+  return {
+    ...job,
+    state: "sent",
+    sentRelays: job.relays?.filter(sent),
+    relays: job.relays?.filter((relay) => !sent(relay)),
+  }
+}
+
+/**
  * A request sweeps an address once, so its broadcast is owed again: a landed one reopens, an owed
  * one moves to the front. A resweepable address with none owes one its record rebuilds, which the
  * executor drops if the record no longer deploys there; any other publishes only from the inputs
@@ -313,7 +329,8 @@ function republish(
 
 /**
  * A broadcast's next state: `null` when it leaves the record, `undefined` when it stays as it is.
- * A landed broadcast is final but for a republish or a reopening; only a proving one is sent.
+ * A landed broadcast is final but for a republish, a reopening or a reorg of its own tx; only a
+ * proving one is sent.
  */
 function broadcastTransition(
   record: SipaDeposit,
@@ -324,6 +341,10 @@ function broadcastTransition(
   if (event.type === "broadcastRepublish") return republish(record, event)
   if (!job) return undefined
   if (event.type === "broadcastReopened") return job.state === "landed" ? requeued(job) : undefined
+  if (event.type === "broadcastDemoted")
+    return job.state === "landed" && job.operationId === event.operationId
+      ? demoted(job)
+      : undefined
   if (job.state === "landed") return undefined
   switch (event.type) {
     case "broadcastRetry":

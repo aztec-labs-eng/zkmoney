@@ -424,6 +424,8 @@ export type RotationStep =
   /** The broadcast for deposit address `sipa` is about to go out. */
   | { type: "publishSent"; sipa: Address | undefined }
   | { type: "publishLanded"; sipa: Address | undefined; l2Block: number }
+  /** The chain dropped the broadcast that landed at or past block `since`. */
+  | { type: "publishDropped"; sipa: Address | undefined; since: number }
 
 export type RotationEvent =
   /** A new attempt's record. */
@@ -613,6 +615,11 @@ function stepped(
       const publish = c.publish ?? { count: 0, history: [] }
       const { l2Block, at } = e
       return { publish: { ...publish, l2Block, history: [...publish.history, { l2Block, at }] } }
+    }
+    case "publishDropped": {
+      if (!sameChange(c, e.sipa) || !c.publish) return undefined
+      const history = c.publish.history.filter((landing) => landing.l2Block < e.since)
+      return { publish: { ...c.publish, l2Block: history.at(-1)?.l2Block, history } }
     }
   }
 }

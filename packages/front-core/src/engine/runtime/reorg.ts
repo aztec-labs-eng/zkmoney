@@ -4,6 +4,7 @@ import type { ReorgNodeLike } from "../../core/services/chain/receiptTypes"
 import {
   reorgPass,
   type ReorgOperationStore,
+  type ReorgPassDeps,
   type ReorgTransactionStore,
   type ReorgWithdrawalStore,
 } from "./reorgPass"
@@ -15,6 +16,7 @@ export interface ReorgDeps {
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
+  broadcasts: ReorgPassDeps["broadcasts"]
   /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
   tracker: Task
   /** The page's wall time, ms epoch. */
@@ -44,6 +46,7 @@ export function reorg({
   transfers,
   withdrawals,
   operations,
+  broadcasts,
   tracker,
   now,
 }: ReorgDeps): Task {
@@ -51,6 +54,7 @@ export function reorg({
     transactionStorage: transfers,
     withdrawalStorage: withdrawals,
     operationStorage: operations,
+    broadcasts,
     now,
   })
   return task("reorg", {
