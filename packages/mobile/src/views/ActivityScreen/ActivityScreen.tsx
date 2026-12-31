@@ -126,6 +126,7 @@ export function ActivityScreen({
               applied.length > 0
                 ? fill(copy.filtersApplied, { count: String(applied.length) })
                 : copy.filters,
+            dot: applied.length > 0,
             onPress: onOpenFilters,
           },
         ]}

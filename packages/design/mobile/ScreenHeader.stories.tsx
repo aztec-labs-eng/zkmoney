@@ -29,6 +29,21 @@ export const WithActions: Story = {
   },
 }
 
+export const WithDot: Story = {
+  args: {
+    title: "Activity",
+    actions: [
+      { icon: "download", label: "Export CSV", onPress: action("export") },
+      {
+        icon: "equalizer-line",
+        label: "Filters, 2 applied",
+        dot: true,
+        onPress: action("filters"),
+      },
+    ],
+  },
+}
+
 export const WithCount: Story = {
   args: {
     title: "Notifications",

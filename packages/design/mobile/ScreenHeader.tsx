@@ -12,6 +12,8 @@ export interface ScreenHeaderAction {
   /** What VoiceOver reads. */
   label: string
   disabled?: boolean
+  /** A dot on its corner, as while filters are on. `label` says what it means. */
+  dot?: boolean
   onPress(): void
 }
 
