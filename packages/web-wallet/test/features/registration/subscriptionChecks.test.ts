@@ -9,12 +9,14 @@ const KEY = "0xacc|0xfpc|1"
 function checks() {
   const reads: boolean[] = []
   const answers: boolean[] = []
+  const offChain = memoryStore(0)
   const subscriptions = createSubscriptionChecks(
     queries({
       pace: createPace({ signalled: false }),
       visible: memoryStore(true).readonly,
       now: () => Date.now(),
     }),
+    offChain.readonly,
   )
   const held = () =>
     subscriptions
@@ -27,7 +29,7 @@ function checks() {
         },
       })
       .read()
-  return { subscriptions, answers, reads, held }
+  return { subscriptions, offChain, answers, reads, held }
 }
 
 describe("subscription checks", () => {
@@ -48,10 +50,15 @@ describe("subscription checks", () => {
   })
 
   it("reads a held subscription again once a reorg may have taken it", async () => {
-    const { subscriptions, answers, held } = checks()
+    const { subscriptions, offChain, answers, held } = checks()
     answers.push(true, false)
     expect(await held()).toBe(true)
-    subscriptions.forget()
+    offChain.set(1)
+    expect(await held()).toBe(false)
+
+    subscriptions.landed(KEY)
+    expect(await held()).toBe(true)
+    offChain.set(2)
     expect(await held()).toBe(false)
   })
 })

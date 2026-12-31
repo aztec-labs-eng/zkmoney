@@ -26,6 +26,7 @@ import {
   claimSponsorContext,
   claimSponsorRail,
   createSubscriptionChecks,
+  memoryStore,
   noteSubscribed,
   pageSponsors,
   type ClaimSponsorDeps,
@@ -119,7 +120,7 @@ function setup({ acting, named = acting, holders = [], locked = false }: Batch) 
     },
     // The page has no chain: a batch that rides a held note reads nothing of L1.
     page: { sponsors: { ...pageSponsors(), accounts: async () => ({ payer: named, acting }) } },
-    subscriptionChecks: createSubscriptionChecks(testQuery()),
+    subscriptionChecks: createSubscriptionChecks(testQuery(), memoryStore(0).readonly),
   }
   const deps = { session, wallet, account: acting, contractService }
   return { deps: deps as unknown as ClaimSponsorDeps, pxe: wallet.pxe }

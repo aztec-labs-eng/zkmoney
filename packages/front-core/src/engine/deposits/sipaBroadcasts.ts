@@ -185,8 +185,6 @@ export interface SipaBroadcastsDeps<W> {
   executors(wallet: W): BroadcastExecutors
   /** Where a sent tx stands. An unreachable node reads as `pending`. */
   txState(wallet: W, txHash: string): Promise<BroadcastTxState>
-  /** The chain dropped a sent tx: an allowance it opened is gone with it. */
-  dropped?(): void
   /** Runs one attempt behind the wallet's one-proof-at-a-time gate, or defers it while it is held. */
   runExclusive<T>(attempt: () => Promise<T>): Promise<T | BroadcastDeferral>
   /** True while the user's own transaction, or another background proof, runs. */
@@ -311,7 +309,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       // First: a landing its records still held would read as this job's.
       await executor(sent).onDropped?.(sent)
       await dropAttempt(deps, sent)
-      deps.dropped?.()
       return true
     }
     if (deps.busy?.()) return false

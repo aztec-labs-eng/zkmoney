@@ -501,7 +501,7 @@ export function sessionFront(
     auth: page.auth,
     device: page.device,
     sessionLock: page.sessionLock,
-    subscriptionChecks: createSubscriptionChecks(page.query),
+    subscriptionChecks: createSubscriptionChecks(page.query, core.operations.offChain),
     oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
@@ -1108,7 +1108,6 @@ export function sessionFront(
     store: sipaDeposits,
     operations: session.operations,
     txState: broadcastState,
-    dropped: () => session.subscriptionChecks.forget(),
     now: page.now,
   })
   const { operations } = session

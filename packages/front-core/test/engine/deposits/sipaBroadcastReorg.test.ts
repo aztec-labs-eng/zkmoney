@@ -57,7 +57,6 @@ async function published() {
     onLanded: () => void (seen = true),
     onDropped: async () => void (seen = false),
   }
-  const dropped = vi.fn()
   const { task } = sipaBroadcasts<object>({
     wallet: fixed("wallet", {}),
     db,
@@ -66,7 +65,6 @@ async function published() {
     executors: () => ({ slot: executor, registration: executor, rotation: executor }),
     txState: async (_wallet, txHash) =>
       txs.get(txHash) === TxStatus.PENDING ? "pending" : txs.has(txHash) ? "included" : "dropped",
-    dropped,
     runExclusive: (attempt) => attempt(),
     describe: () => ({ flow: "deposit", summary: "Deposit address" }),
     now,
@@ -98,7 +96,6 @@ async function published() {
     operations,
     txs,
     sent,
-    dropped,
     job,
     operation,
     /** The reorg pass reads every receipt once. */
@@ -120,6 +117,7 @@ describe("a landed broadcast whose tx leaves the chain", () => {
     await p.reorg()
     expect(p.job()).toMatchObject({ state: "sent", relays: [], sentRelays: [relay(0)] })
     expect(p.operation()).toMatchObject({ state: "sent", txHash: "0x1" })
+    const reopened = p.operations.offChain.get()
 
     await p.run()
     expect(p.job()).toMatchObject({
@@ -127,7 +125,8 @@ describe("a landed broadcast whose tx leaves the chain", () => {
       failure: { code: "deposit.broadcastDropped" },
       relays: [],
     })
-    expect(p.dropped).toHaveBeenCalledOnce()
+    // An allowance the tx opened, read again since the pass, is gone with it.
+    expect(p.operations.offChain.get()).toBeGreaterThan(reopened)
     p.wait()
     await p.run()
     expect(p.sent).toEqual(["0x1", "0x2"])

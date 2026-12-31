@@ -14,14 +14,18 @@ import { createPace } from "@obsidion/core/cadence"
 import {
   WalletError,
   fixed,
+  holdsSubscription,
   memoryBackend,
   memoryStore,
   openDatabase,
   provingBusy,
   releaseRelay,
   releaseRequests,
+  reorg,
   startRuntime,
+  task,
   type Runtime,
+  type Task,
   type OwedRelease,
   type RequestableWithdrawal,
   type WithdrawalRecord,
@@ -281,18 +285,24 @@ describe("a batch's Operation", () => {
   })
 
   /** The session's Task over one burn whose request expired, sending as `node` takes each batch. */
-  async function start(node: () => void) {
-    const chain = { receipt: PENDING as { status: TxStatus } }
+  async function start(node: () => void, rail = RAIL) {
+    const chain = { receipt: PENDING as { status: TxStatus }, allowance: true }
     const reads = { getTxReceipt: async () => chain.receipt }
     const operationIds: string[] = []
+    const pxe = allowanceReads()
     const { wallet } = relayWallet({
+      executeUtility: async (call: { name: string }) =>
+        call.name === "has_allowance" && !chain.allowance
+          ? { ...(await pxe.executeUtility(call)), result: [Fr.ZERO] }
+          : pxe.executeUtility(call),
       node: { ...relayWallet().wallet.node, ...reads },
+      advance: async () => {},
       sendTx: async (_payload: unknown, options: WalletSendOptions) => {
         operationIds.push(options.operationId!)
         await sendLikeTheWallet(options, TX_HASH, node)
       },
     })
-    const session = openTestSession({ sponsors: { context: async () => RAIL } })
+    const session = openTestSession({ sponsors: { context: async () => rail } })
     assignReads(session.page.chain, l1Reads(relayL1(PORTAL).client))
     const account = { getAddress: () => USER } as unknown as ObsidionAccount
     const contractService = relayContracts as unknown as ContractService
@@ -316,16 +326,37 @@ describe("a batch's Operation", () => {
       plan: (_, burns) => planReleaseRequests(session, { wallet, account, contractService }, burns),
       now: () => NOW,
     })
-    const runtime = startRuntime([requests], {
-      db: openDatabase(memoryBackend()),
-      milestones: { after: async () => true, reached: () => true },
-      visible: memoryStore(true).readonly,
-      pace: createPace(),
+    const reorgs = reorg({
+      wallet: fixed("wallet", wallet),
+      transfers: session.transfers,
+      withdrawals: session.withdrawals,
+      operations: session.operations,
+      broadcasts: undefined,
+      tracker: task("tracker", { needs: {}, every: "once", run: async () => {} }),
       now: () => NOW,
-      sinceLoad: () => performance.now(),
     })
-    runtimes.push(runtime)
+    const runtimeOf = (of: Task) => {
+      const runtime = startRuntime([of], {
+        db: openDatabase(memoryBackend()),
+        milestones: { after: async () => true, reached: () => true },
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+        now: () => NOW,
+        sinceLoad: () => performance.now(),
+      })
+      runtimes.push(runtime)
+      return runtime
+    }
+    const runtime = runtimeOf(requests)
     return {
+      chain,
+      /** Whether the next sponsored batch counts on an open allowance. */
+      subscribed: () => holdsSubscription({ session, wallet }, rail, account),
+      /** A prune drops the batch and the allowance it opened, and the reorg pass sees it. */
+      prune: async () => {
+        Object.assign(chain, { receipt: DROPPED, allowance: false })
+        await runtimeOf(reorgs).wake(reorgs)
+      },
       /** The Operation each batch was sent as. */
       operationIds,
       pass: () => runtime.wake(requests),
@@ -376,6 +407,29 @@ describe("a batch's Operation", () => {
     await r.pass()
     expect(new Set(r.operationIds).size).toBe(2)
     expect(await r.relay()).toMatchObject({ attempt: 1, operationId: r.operationIds[1] })
+  })
+
+  const OPENING = relaySponsor({ subscribe: { gate: GATE } })
+
+  it("opens the allowance again once a prune drops the batch that opened it", async () => {
+    const r = await start(() => {}, OPENING)
+    await r.pass()
+    expect(await r.operation(0)).toMatchObject({ state: "settled" })
+    expect(await r.subscribed()).toBe(true)
+    await r.prune()
+    expect(await r.subscribed()).toBe(false)
+  })
+
+  it("opens the allowance again once its batch drops before its Operation settled", async () => {
+    const r = await start(() => {
+      throw WAIT_ENDED
+    }, OPENING)
+    await r.pass()
+    // The PXE holds the note of the batch in its block.
+    expect(await r.subscribed()).toBe(true)
+    r.chain.allowance = false
+    await r.settle(DROPPED)
+    expect(await r.subscribed()).toBe(false)
   })
 })
 

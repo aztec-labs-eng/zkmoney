@@ -313,7 +313,7 @@ function world({ acting, named, locked = false }: Batch) {
         ? { ...pageSponsors(), accounts: async () => ({ payer: named, acting }) }
         : pageSponsors(),
     },
-    subscriptionChecks: createSubscriptionChecks(testQuery()),
+    subscriptionChecks: createSubscriptionChecks(testQuery(), memoryStore(0).readonly),
     nameClaims: createNameClaims({ db: openDatabase(memoryBackend()) }),
     identity: memoryStore({ value: { handle: TAG } }).readonly,
   }

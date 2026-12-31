@@ -41,6 +41,11 @@ export interface Operations {
   readonly ended: ReadonlyStore<readonly OperationRecord[]>
   /** A `local` one this page runs: closing, reloading or logging out would lose it. */
   readonly tabBound: ReadonlyStore<OperationRecord | undefined>
+  /**
+   * How many times this page saw the chain lose an operation's transaction. What a transaction left
+   * on chain is unknown again once this moves.
+   */
+  readonly offChain: ReadonlyStore<number>
   get(operationId: string): Promise<OperationRecord | undefined>
   /**
    * A `local` record this page runs, once the view loaded; owned only once the write lands. An id
@@ -173,6 +178,12 @@ export function operationRows(
 export const refundRuns = (ops: Pick<Operations, "view">, id: string): boolean =>
   !!withOperation({ id }, operationIndex(ops.view.get().records)).refunding
 
+/** Whether the chain lost the transaction: a reorg reopened a settled one, or a sent one is gone. */
+const leftChain = (was: OperationRecord, is: OperationRecord) =>
+  was.state === "settled"
+    ? is.state === "sent"
+    : was.state === "sent" && (is.state === "local" || is.state === "failed")
+
 const listed = (r: OperationRecord) => !r.background
 const newestFirst = (a: OperationRecord, b: OperationRecord) => b.startedAt - a.startedAt
 const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) =>
@@ -200,6 +211,7 @@ export function createOperations({
     migrate: (from, w) => migrateOperations(from, w, { db, prefix: PREFIX, legacy }),
   })
   const live = memoryStore<ReadonlySet<string>>(new Set())
+  const offChain = memoryStore(0)
   /** Ids whose begin is writing their record. */
   const beginning = new Set<string>()
   const own = (operationId: string, on: boolean) => {
@@ -211,8 +223,20 @@ export function createOperations({
   }
   const list = (keep: (r: OperationRecord) => boolean) =>
     derived([store.view], ({ records }) => records.filter(keep).sort(newestFirst), sameList)
-  const apply = (operationId: string, event: OperationEvent, w?: Write) =>
-    store.apply(operationId, (r) => (r ? operationTransition(r, event) : undefined), w)
+  const apply = async (operationId: string, event: OperationEvent, w?: Write) => {
+    let lost = false
+    const applied = await store.apply(
+      operationId,
+      (r) => {
+        const next = r && operationTransition(r, event)
+        lost = !!next && leftChain(r, next)
+        return next
+      },
+      w,
+    )
+    if (lost) offChain.set(offChain.get() + 1)
+    return applied
+  }
   return {
     ready: store.ready,
     view: store.view,
@@ -222,6 +246,7 @@ export function createOperations({
     tabBound: derived([store.view, live.readonly], ({ records }, owned) =>
       records.find((r) => r.state === "local" && listed(r) && owned.has(r.operationId)),
     ),
+    offChain: offChain.readonly,
     // Read in the write queue, so a hash saved before the read is seen.
     async get(operationId) {
       await store.ready
