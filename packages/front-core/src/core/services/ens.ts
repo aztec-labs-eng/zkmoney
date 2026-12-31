@@ -24,9 +24,14 @@ function isNormalized(name: string): boolean {
 /** An address's ENS primary name, or null for none. Readers take a failed lookup as none. */
 export type EnsNames = (address: Address) => QueryEntry<string | null>
 
-/** Primary-name lookups over `getClient`, one per address; a failed one is read again. */
+/**
+ * Primary-name lookups over `getClient`, one per address. A failed one is read again on its next
+ * read, and on a backoff while subscribed.
+ */
 export function ensNames(query: QueryFactory, getClient: GetEnsClient): EnsNames {
   return query<[Address], string | null>("ensName", {
+    // A name in view is read again after a failed lookup, rather than only on its next read.
+    retry: { baseMs: 5_000, maxMs: 300_000 },
     load: async (address) => {
       const primary = (await getClient()?.getEnsName({ address })) ?? null
       // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
