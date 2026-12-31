@@ -1601,3 +1601,189 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* General waitlist on phones: a compact horizontal benefits row keeps the email and join action
+   close to the top. The row alone scrolls; the page does not. */
+@media (max-width: 899px) {
+  .wl[data-waitlist="general"] .wl-main {
+    gap: 18px;
+    padding-top: 16px;
+    padding-bottom: 28px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__eyebrow {
+    height: 28px;
+    padding-inline: 12px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__intro {
+    gap: 8px;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch__title {
+    font-size: clamp(30px, 8.6vw, 40px);
+    line-height: 1.06;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch__lede {
+    font-size: 14px;
+    line-height: 21px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits {
+    flex-direction: row;
+    gap: 10px;
+    width: calc(100vw - var(--gutter));
+    margin-top: 0;
+    margin-right: calc(-1 * var(--gutter));
+    padding: 0 var(--gutter) 8px 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline mandatory;
+    scrollbar-width: none;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits::-webkit-scrollbar {
+    display: none;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits > div {
+    flex: 0 0 min(74vw, 280px);
+    flex-direction: column;
+    gap: 12px;
+    min-height: 116px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--paper);
+    scroll-snap-align: start;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits .wl-option__tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits strong {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits p {
+    margin-top: 0;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch[data-pitch] {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  /* The choices read as compact rows. Supporting copy stays available in the DOM for screen
+     readers and the larger-screen layout, but does not crowd the phone form. */
+  .wl[data-waitlist="general"] .wl-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .wl[data-waitlist="general"] .wl-interests {
+    display: contents;
+  }
+
+  .wl[data-waitlist="general"] .wl-interests__legend,
+  .wl[data-waitlist="general"] .wl-interests__hint {
+    display: none;
+  }
+
+  .wl[data-waitlist="general"] .wl-options {
+    order: 1;
+    gap: 6px;
+  }
+
+  .wl[data-waitlist="general"] .wl-form > div:has(.wl-form__submit) {
+    order: 2;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__row {
+    min-height: 52px;
+    gap: 12px;
+    padding: 10px 12px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__text strong {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__text > span:not(strong) {
+    display: none;
+  }
+
+  .wl[data-waitlist="general"] .wl-form__submit {
+    width: 100%;
+    min-height: 56px;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 379px) {
+  .wl[data-waitlist="general"] .wl-main {
+    gap: 14px;
+    padding-top: 12px;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch__title {
+    font-size: 30px;
+    line-height: 1.05;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch__lede {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits > div {
+    min-height: 104px;
+    padding: 10px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits strong {
+    font-size: 14px;
+    line-height: 18px;
+  }
+
+  .wl[data-waitlist="general"] .wl-general__benefits p {
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch[data-pitch] {
+    padding: 14px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__row {
+    min-height: 48px;
+    padding: 8px 10px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__tile {
+    width: 32px;
+    height: 32px;
+  }
+
+  .wl[data-waitlist="general"] .wl-option__text strong {
+    font-size: 14px;
+    line-height: 18px;
+  }
+}

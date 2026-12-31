@@ -1,4 +1,5 @@
 import { mountAutoTabs } from "../shared/autoTabs"
+import { mountStepPager } from "../shared/stepPager"
 import { receive } from "./receive.copy"
 import { mountTabs } from "../shared/tabs"
 
@@ -391,4 +392,5 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
   if (typeof ResizeObserver === "function") new ResizeObserver(redraw).observe(stage)
   else window.addEventListener("resize", redraw)
   document.fonts?.ready.then(redraw)
+  mountStepPager(list, uses, reduceMotion)
 }

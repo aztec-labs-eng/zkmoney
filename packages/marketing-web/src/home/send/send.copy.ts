@@ -8,14 +8,17 @@ export const send = {
     create: {
       title: "From friends",
       text: "Choose an amount and add a note. No wallet address needed.",
+      phoneText: "Choose an amount and a note.",
     },
     share: {
       title: "Send the link",
       text: "Send the paylink anywhere. They can get the money without an account.",
+      phoneText: "Send the link. No account needed.",
     },
     claim: {
       title: "They receive it",
       text: "They choose zk.money or an Ethereum wallet to receive it.",
+      phoneText: "They pick zk.money or a wallet.",
     },
   },
   card: {

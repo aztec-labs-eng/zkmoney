@@ -96,3 +96,53 @@
     padding-block: 24px 0;
   }
 }
+
+@media (max-width: 899px) {
+  .passkeys__inner {
+    align-items: flex-start;
+  }
+
+  .passkeys__head {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .passkeys__points {
+    flex-direction: row;
+    align-self: stretch;
+    gap: 14px;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding: 0 var(--gutter) 12px 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline mandatory;
+    scrollbar-width: none;
+  }
+
+  .passkeys__points::-webkit-scrollbar {
+    display: none;
+  }
+
+  .passkeys__point {
+    flex: 0 0 min(78vw, 300px);
+    gap: 16px;
+    min-height: 190px;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--surface);
+    font-size: 17px;
+    line-height: 25px;
+    scroll-snap-align: start;
+  }
+
+  .passkeys__point + .passkeys__point {
+    border-top: 1px solid var(--line);
+  }
+
+  .passkeys__icon {
+    width: 30px;
+    height: 30px;
+  }
+}
