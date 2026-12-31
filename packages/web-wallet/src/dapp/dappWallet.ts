@@ -11,11 +11,13 @@
  * private state (`planDappTx`), which finds every authorization they ask for. The second shows each
  * of those authorizations, decoded, and its Approve signs exactly that list with one passkey prompt
  * (`sendDappTx`). A failure before the second approval reaches the dapp only as a generic error.
+ * The send runs as the user's Operation (`runSend`), so it shows in Activity and survives a reload.
  */
 import type { ChainInfo } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { waitForTx } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import {
   type Aliased,
@@ -39,6 +41,7 @@ import {
   planDappTx,
   sendDappTx,
 } from "@obsidion/sdk"
+import type { DappSendHooks, DappSent } from "@obsidion/wallet-features/flows/dapp/dappSend"
 import {
   type ReadGrants,
   type ReadRequest,
@@ -124,6 +127,11 @@ export interface DappWalletDeps {
   account: ObsidionAccount
   /** Built when a transaction needs it: the sponsor, the tokens and their co-signers. */
   txContext: () => Promise<DappTxContext>
+  /** Runs an approved send as the user's Operation, which is the dapp call's record. */
+  runSend: (
+    call: { origin: string; calls: { contract: string; functionName?: string }[] },
+    send: (hooks: DappSendHooks) => Promise<DappSent>,
+  ) => Promise<DappSent>
   requests: DappRequests
   /** The reads this connection may repeat without asking; they end with it. */
   grants: ReadGrants
@@ -238,12 +246,22 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
     log(`sending ${plan.calls.map((c) => c.functionName ?? c.selector).join(", ")}`)
     const noWait = opts.wait === "NO_WAIT"
     live()
-    const { txHash, token } = await tx.send(ctx, exec, plan, { noWait, signal: deps.signal })
-    log(`sent ${txHash.slice(0, 12)}…${token ? " (ox token notes co-signed)" : ""}`)
+    const calls = plan.calls.map((c) => ({ contract: c.contract, functionName: c.functionName }))
+    const { txHash, settled } = await deps.runSend({ origin, calls }, async (hooks) => {
+      const sent = await tx.send(ctx, exec, plan, { noWait, signal: deps.signal, ...hooks })
+      log(`sent ${sent.txHash.slice(0, 12)}…${sent.token ? " (ox token notes co-signed)" : ""}`)
+      return { txHash: sent.txHash, settled: !noWait }
+    })
     const hash = TxHash.fromString(txHash)
     const empty = { offchainEffects: [], offchainMessages: [] }
     if (noWait) return { txHash: hash, ...empty }
-    return { receipt: await wallet.node.getTxReceipt(hash), ...empty }
+    // The dapp asked to wait. A send that may still land waits for the chain as aztec.js does, and
+    // a dropped or reverted one fails here, so the dapp never takes a pending receipt for a result.
+    const receipt = settled
+      ? await wallet.node.getTxReceipt(hash)
+      : await waitForTx(wallet.node, hash)
+    live()
+    return { receipt, ...empty }
   }
 
   const dapp: Partial<Wallet> = {

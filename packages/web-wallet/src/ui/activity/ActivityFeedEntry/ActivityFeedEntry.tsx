@@ -72,6 +72,7 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
 
 /** Each kind's button name, as the feed's rows have always named it. */
 const ARIA: Record<FeedItem["kind"], string> = {
+  dappCall: rowCopy.aria.dappCall,
   tx: rowCopy.aria.transaction,
   link: rowCopy.aria.transaction,
   paidLink: rowCopy.aria.requestLink,

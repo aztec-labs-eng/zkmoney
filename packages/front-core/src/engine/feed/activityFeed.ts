@@ -59,8 +59,8 @@ import type {
   Transaction,
   TransactionStatus,
 } from "../../types/transactions"
-import { FUNDING_STATUS, operationIndex, withOperation } from "../operations/operations"
-import type { Funding, OperationIndex } from "../operations/operations"
+import { FUNDING_STATUS, isDappCall, operationIndex, withOperation } from "../operations/operations"
+import type { DappCallOperation, Funding, OperationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
 import { fundingKeys, isLinkFunding } from "../paylinks/paylinks"
@@ -225,6 +225,8 @@ export type FeedItem = Base &
         contact?: ContactRow
       }
     | { kind: "paidLink"; request: PaymentRequest; amount: Money }
+    /** A connected dapp's transaction, as its operation holds it. */
+    | { kind: "dappCall"; op: DappCallOperation }
     | {
         kind: "tx"
         tx: TokenTransaction | FaucetTransaction | PaylinkTransaction
@@ -533,6 +535,20 @@ function linkItems(
       creatorAction: view.recovery ?? undefined,
     }
   })
+}
+
+/** Each dapp transaction this device sent: its operation is its only record. */
+function dappCallItems(records: readonly OperationRecord[]): FeedItem[] {
+  return records.filter(isDappCall).map(
+    (op): FeedItem => ({
+      kind: "dappCall",
+      id: op.txHash ? lower(op.txHash) : op.operationId,
+      ts: op.startedAt,
+      direction: "out",
+      pending: FUNDING_STATUS[op.state] === "pending",
+      op,
+    }),
+  )
 }
 
 function txItems(
@@ -1115,6 +1131,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
     ...txItems(rows, sources.requests, directory, funded, clockSec, ctx),
+    ...dappCallItems(sources.operations.records),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",

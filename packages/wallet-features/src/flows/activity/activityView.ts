@@ -96,6 +96,7 @@ export function activityType(item: FeedItem): ActivityType | undefined {
     case "move":
       return "moves"
     case "request":
+    case "dappCall":
       return undefined
   }
 }
@@ -119,6 +120,8 @@ function failed(item: FeedItem): boolean {
       return item.record.phase === "failed"
     case "bridgeIn":
       return ["failed", "expired", "refunded"].includes(item.record.status)
+    case "dappCall":
+      return item.op.state === "failed"
     default:
       return false
   }

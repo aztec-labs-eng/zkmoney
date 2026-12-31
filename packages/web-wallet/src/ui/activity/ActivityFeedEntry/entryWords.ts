@@ -17,6 +17,8 @@ import { formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
 import { fmt } from "../../../lib/fmt"
+import dappCopy from "@obsidion/wallet-features/activity/dappCall.copy"
+import { dappCallNames, dappSite } from "@obsidion/wallet-features/activity/dappCallView"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import {
@@ -270,6 +272,16 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         detail: shortL1Addr(item.record.to),
         amount: `-${usdFigure(formatUnits(withdrawalSent(item.record), DEFAULT_DECIMALS))}`,
       }
+    case "dappCall": {
+      const { origin, calls } = item.op.payload
+      return {
+        title: dappSite(origin),
+        kind: dappCopy.app,
+        detail: dappCallNames(calls),
+        amount: "",
+        glyph: "plugs-connected",
+      }
+    }
     case "upgrade": {
       const value = upgradeRunValue(item.run, host.upgradePricing)
       return {

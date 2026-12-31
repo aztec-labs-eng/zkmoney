@@ -47,10 +47,27 @@ async function payload() {
 }
 
 /** A connected adapter whose planner and sender are fakes; `seen` is what the user and sdk saw. */
-function connect(opts: { planFails?: boolean; duringPlan?: () => void } = {}) {
+/** A receipt as the node returns it, with the checks `waitForTx` makes. */
+const receipt = (state: "pending" | "mined" | "dropped") => ({
+  txHash: HASH,
+  status: state === "mined" ? "checkpointed" : state,
+  isPending: () => state === "pending",
+  isDropped: () => state === "dropped",
+  isMined: () => state === "mined",
+  hasExecutionSucceeded: () => true,
+})
+
+function connect(
+  opts: {
+    planFails?: boolean
+    duringPlan?: () => void
+    /** The send comes back unsettled, then the node reports these receipts in turn. */
+    unsettled?: ("pending" | "mined" | "dropped")[]
+  } = {},
+) {
   const requests = new DappRequests()
   const ended = new AbortController()
-  const seen = { cards: [] as PendingRequest["request"][], planned: 0, sent: 0 }
+  const seen = { cards: [] as PendingRequest["request"][], planned: 0, sent: 0, receipts: 0 }
   let answer: (p: PendingRequest) => void = (p) => p.approve()
   requests.subscribe((pending) => {
     for (const p of pending) {
@@ -72,7 +89,16 @@ function connect(opts: { planFails?: boolean; duringPlan?: () => void } = {}) {
   const wallet = {
     node: {
       getContract: () => Promise.resolve(undefined),
-      getTxReceipt: () => Promise.resolve({ txHash: HASH, status: "checkpointed" }),
+      getTxReceipt: () => {
+        seen.receipts++
+        // The last receipt repeats, as a node's does.
+        const next = opts.unsettled
+          ? opts.unsettled.length > 1
+            ? opts.unsettled.shift()!
+            : opts.unsettled[0] ?? "mined"
+          : "mined"
+        return Promise.resolve(receipt(next))
+      },
     },
   } as unknown as ObsidionWallet
   const account = { getAddress: () => USER } as unknown as ObsidionAccount
@@ -85,6 +111,10 @@ function connect(opts: { planFails?: boolean; duringPlan?: () => void } = {}) {
     signal: ended.signal,
     tx,
     grants: new ReadGrants(),
+    runSend: async (_call, send) => {
+      const sent = await send({ operationId: "op-1", onTxHash: () => Promise.resolve() })
+      return opts.unsettled ? { ...sent, settled: false } : sent
+    },
   })
   /** What the screen does on a disconnect: stop the adapter, and reject its open cards. */
   const disconnect = () => {
@@ -139,6 +169,19 @@ describe("a dapp transaction in the adapter", () => {
     expect(c.seen.cards.map((r) => r.kind)).toEqual(["prepare", "send"])
     expect(c.seen.sent).toBe(0)
   })
+
+  it("waits for the chain when a waiting dapp's send comes back unsettled", async () => {
+    const c = connect({ unsettled: ["pending", "mined"] })
+    const result = (await c.send()) as { receipt: { status: string } }
+    expect(result.receipt.status).toBe("checkpointed")
+    expect(c.seen.receipts).toBe(2)
+  })
+
+  // aztec.js waits out a dropped receipt's grace period (5 s) before it believes it.
+  it("fails a waiting dapp's request when its unsettled send is dropped", async () => {
+    const c = connect({ unsettled: ["dropped"] })
+    await expect(c.send()).rejects.toThrow()
+  }, 15_000)
 
   it("tells the dapp nothing of why planning failed", async () => {
     const c = connect({ planFails: true })

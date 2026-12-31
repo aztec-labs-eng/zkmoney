@@ -124,9 +124,19 @@ export function withOperation<R extends { id?: string; operationId?: string; txH
   return { ...joined, funding: record.txHash ? "settled" : "unsent" }
 }
 
-export type TransferOperation = Extract<OperationRecord, { kind: string }>
+/** A transfer's operation: its row is a transaction row, beside the chain's. */
+export type TransferOperation = Extract<
+  OperationRecord,
+  { kind: "send" | "paylink-claim" | "paylink-refund" }
+>
 
-export const isTransfer = (op: OperationRecord): op is TransferOperation => op.kind !== undefined
+/** A connected dapp's transaction: the feed shows it from its operation, with no transaction row. */
+export type DappCallOperation = Extract<OperationRecord, { kind: "dapp-call" }>
+
+export const isTransfer = (op: OperationRecord): op is TransferOperation =>
+  op.kind !== undefined && op.kind !== "dapp-call"
+
+export const isDappCall = (op: OperationRecord): op is DappCallOperation => op.kind === "dapp-call"
 
 const PAYOUT = {
   "paylink-claim": PaylinkActionEnum.CLAIM,

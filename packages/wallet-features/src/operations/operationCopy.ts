@@ -41,6 +41,12 @@ function failures(balanceKept: boolean): Pick<FlowCopy, "causes" | "thrown"> {
 const { flows } = copy
 
 export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
+  "dapp-call": {
+    ...flows["dapp-call"],
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(false),
+  },
   "send": {
     ...flows.send,
     icon: "arrow.up.right",

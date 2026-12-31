@@ -394,16 +394,18 @@ export async function planDappTx(
 }
 
 /**
- * The `sendTx` options every dapp send shares: its kind, the hash callback as a string, and
- * `NO_WAIT` when the dapp asked to return at submit.
+ * The `sendTx` options every dapp send shares: its kind, the caller's Operation id, the hash
+ * callback as a string, and `NO_WAIT` when the dapp asked to return at submit.
  */
 export function dappSendOptions(opts: {
   onTxHash?: (txHash: string) => Promise<void>
+  operationId?: string
   noWait?: boolean
 }) {
   const { onTxHash } = opts
   return {
     kind: "send" as const,
+    operationId: opts.operationId,
     onTxHash: onTxHash ? (h: { toString(): string }) => onTxHash(h.toString()) : undefined,
     ...(opts.noWait ? { wait: NO_WAIT } : {}),
   }
@@ -420,6 +422,8 @@ export async function sendDappTx(
   opts: {
     signal?: AbortSignal
     onTxHash?: (txHash: string) => Promise<void>
+    /** The caller's Operation: the proof reports its stages under this id. */
+    operationId?: string
     /** `NO_WAIT` returns at submit, as aztec.js `sendTx` does. */
     noWait?: boolean
   } = {},

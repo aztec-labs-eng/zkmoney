@@ -41,10 +41,20 @@ export interface PayoutPayload {
   memo?: string
 }
 
-/** An operation that is a transfer's only record carries what its row shows. */
+/** What a connected dapp's transaction shows; the dapp's call has no record but its operation. */
+export interface DappCallPayload {
+  networkId: string
+  /** The site that asked for it, as its origin. */
+  origin: string
+  /** Each call, with the function name the wallet read from the contract's artifact, if any. */
+  calls: { contract: string; functionName?: string }[]
+}
+
+/** An operation that is a transfer's or a dapp call's only record carries what its row shows. */
 export type OperationKind =
   | { kind?: undefined; payload?: undefined }
   | { kind: "send"; payload: SendPayload }
+  | { kind: "dapp-call"; payload: DappCallPayload }
   | { kind: "paylink-claim"; payload: PayoutPayload }
   /** A refund's row is the link's: the feed shows its state on the link. */
   | { kind: "paylink-refund"; payload: PayoutPayload }
@@ -205,7 +215,7 @@ export function operationTransition(
     case "finalized":
       return ended(r) && !r.finalized ? { ...r, finalized: true } : undefined
     case "noted":
-      return r.kind && !r.payload.memo
+      return r.kind && r.kind !== "dapp-call" && !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
         : undefined
     case "failed": {
