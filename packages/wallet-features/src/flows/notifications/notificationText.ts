@@ -484,11 +484,9 @@ export interface ClaimSources {
 /** The payer a request asked: a split share's tag or name, or a request's contact; none if open. */
 export function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
   const { split } = request
-  const payer = split
-    ? claims.splits.find((s) => s.index === split.index)?.shares[split.share]?.payer
-    : request.contactTag
+  const payer = request.contactTag
     ? { tag: request.contactTag }
-    : undefined
+    : split && claims.splits.find((s) => s.index === split.index)?.shares[split.share]?.payer
   if (!payer || "open" in payer) return undefined
   return "tag" in payer ? taggedPayerName(payer.tag, claims.contacts) : payer.name
 }

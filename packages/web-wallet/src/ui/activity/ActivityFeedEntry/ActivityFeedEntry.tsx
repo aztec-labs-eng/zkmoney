@@ -138,7 +138,9 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       actions={inline ? [] : actions}
       trailingActions={inline}
       onClick={open}
-      ariaLabel={ARIA[item.kind]}
+      ariaLabel={
+        item.kind === "paidLink" && item.request.split ? rowCopy.aria.split : ARIA[item.kind]
+      }
     />
   )
 }

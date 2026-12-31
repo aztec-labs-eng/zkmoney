@@ -235,7 +235,7 @@ describe("an address paid twice", () => {
     ).toBe("6750000000000000000")
   })
 
-  it("shows a paid link as the payment that paid it, and a later payment there as a deposit", () => {
+  it("shows a paid link or split share as the payment that paid it, and a later payment there as a deposit", () => {
     const link = request({
       id: "link",
       direction: "outgoing",
@@ -245,7 +245,8 @@ describe("an address paid twice", () => {
       amountAtomic: (9n * E18).toString(),
     })
     const code = { ...link, unlisted: true, amountAtomic: "0" }
-    for (const stored of [link, code]) {
+    const share = { ...link, kind: "contact", contactTag: "bo", split: { index: 1, share: 0 } }
+    for (const stored of [link, code, share]) {
       for (const record of [paidAgain, tooSmall, reorged, twice]) {
         const requests = resolveRequests([stored as never], { rows: [], deposits: [record] })
         const items = feedOf({ requests, deposits: [record] }).items
@@ -255,7 +256,7 @@ describe("an address paid twice", () => {
     }
   })
 
-  it("lists the deposit that paid a tagged split share as the share, dated by its claim", () => {
+  it("dates a paid split share by a deposit the account's own withdrawal funded", () => {
     const share = request({
       id: "share",
       direction: "outgoing",
@@ -265,10 +266,13 @@ describe("an address paid twice", () => {
       amountAtomic: (9n * E18).toString(),
       split: { index: 1, share: 0 },
     })
-    const requests = resolveRequests([share] as never, { rows: [], deposits: [once] })
-    const items = feedOf({ requests, deposits: [once] }).items
-    expect(kinds(items)).toEqual(["paidLink:share"])
-    expect(items[0]).toMatchObject({ amount: { atomic: NET_1 }, ts: FIRST_AT })
+    const requests = resolveRequests([share as never], { rows: [], deposits: [once] })
+    const withdrawals = [
+      { localId: "w", recipient: SIPA, amountAtomic: "1", phase: "l2_mined" } as never,
+    ]
+    const items = feedOf({ requests, deposits: [once], withdrawals }).items
+    const row = items.find((item) => item.kind === "paidLink")
+    expect(row).toMatchObject({ amount: { atomic: NET_1 }, ts: FIRST_AT })
   })
 
   it("lists a later payment to an edited link's address as a deposit", () => {

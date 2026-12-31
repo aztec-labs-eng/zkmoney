@@ -224,7 +224,7 @@ export type FeedItem = Base &
         detected: boolean
         contact?: ContactRow
       }
-    /** A paid request in its payment's place: a link, or a tagged split share a deposit paid. */
+    /** A paid request in its payment's place, as `hasPaidRow` picks it. */
     | { kind: "paidLink"; request: PaymentRequest; amount: Money }
     | {
         kind: "tx"
@@ -688,7 +688,9 @@ function requestItems(
       }
     })
   const paid = requests.filter(hasPaidRow).map((request): FeedItem => {
-    const deposit = paidBy(request)?.record
+    // A deposit the account's own withdrawal funded has no view, and its record still dates the row.
+    const deposit =
+      paidBy(request)?.record ?? bySipa.get(lower(request.paidByDeposit?.sipaAddress ?? ""))
     const receive = fulfillingReceive(request, rows)
     const net = deposit ? depositAmounts(deposit).netAtomic : 0n
     const amount: Money = receive

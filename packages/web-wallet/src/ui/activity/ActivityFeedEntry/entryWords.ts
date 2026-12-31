@@ -38,7 +38,7 @@ import {
   usdBalance,
   usdFigure,
 } from "../../parts/format"
-import { BRIDGE_IN_LABEL, paidLinkTitle, phaseLabel } from "../ActivityRow/ActivityRow"
+import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
 import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
 import {
@@ -55,6 +55,7 @@ import type { ActivityStatus } from "@obsidion/wallet-features/flows/activity/ac
 import type { VaultFaces } from "../../savings/vaultFaces"
 import copy from "./ActivityFeedEntry.copy"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
+import paidLinkCopy from "@obsidion/wallet-features/activity/paidLinkFace.copy"
 import type { PaidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 
@@ -105,7 +106,7 @@ export interface WordsContext {
   today: number
   /** The account's contacts, which name a payee's tag by its saved name. */
   contacts?: readonly ContactRow[]
-  /** Who paid a paid request link, and how, where it was paid another way. */
+  /** What names a paid request's row. */
   paidLink?: (request: PaymentRequest) => PaidLinkFace
 }
 
@@ -211,10 +212,13 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       }
     }
     case "paidLink": {
-      const face = ctx.paidLink?.(item.request) ?? { outside: false }
+      const face = ctx.paidLink?.(item.request) ?? {
+        title: paidLinkCopy.someoneViaLink,
+        outside: false,
+      }
       return {
-        title: paidLinkTitle(face),
-        detail: face.method ?? face.note,
+        title: face.title,
+        detail: face.detail,
         amount: requestAmountText(item.amount, face.outside ? "" : "+", true),
         ...(face.outside && { neutral: true as const }),
       }
