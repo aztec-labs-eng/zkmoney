@@ -10,12 +10,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated"
+import { Drag, type Point } from "./Drag"
+import { SAME_TOUCH } from "./dragTouch"
 import { GlassLens, liquidGlass } from "./Glass"
 import { haptic } from "./haptics"
 import { pressable } from "./pressable"
 import { useReduceMotion, useReduceTransparency } from "./reduceMotion"
 import { onTrack, PILL_SPRING, pillUnder, segmentAt } from "./segments"
-import { SidewaysDrag } from "./SidewaysDrag"
 import { Text, type TextTone } from "./Text"
 import { motion, radius, size, space } from "./tokens"
 import { themedStyles } from "./theme"
@@ -102,13 +103,13 @@ export function SegmentedControl<K extends string>({
     }
     return reduceMotion ? segment : under
   }
-  const onStart = (x: number) => {
+  const onStart = ({ x }: Point) => {
     "worklet"
     over.value = at
     runOnJS(markDrag)()
     slide(follow(x), 0)
   }
-  const onMove = (x: number) => {
+  const onMove = ({ x }: Point) => {
     "worklet"
     to.value = follow(x)
   }
@@ -136,7 +137,8 @@ export function SegmentedControl<K extends string>({
   }))
   const share = { width: `${100 / count}%` } as const
   return (
-    <SidewaysDrag
+    <Drag
+      sideways
       enabled={count > 1 && width > 0}
       onHold={setHeld}
       onStart={onStart}
@@ -187,7 +189,7 @@ export function SegmentedControl<K extends string>({
           </Animated.View>
         </View>
       </View>
-    </SidewaysDrag>
+    </Drag>
   )
 }
 
@@ -204,11 +206,6 @@ const TRACK_PADDING = space[4]
 /** How far past the pill's edge the lens reaches, in points, and the size it forms from. */
 const LENS_REACH = 6
 const LENS_FROM = 0.85
-/**
- * How soon after a drag, in milliseconds, a press is that drag's own finger lifting and picks
- * nothing: in a sheet, iOS keeps the press of the segment it began on alive through the drag.
- */
-const SAME_TOUCH = 100
 
 const useStyles = themedStyles(({ color, gradient, shadow }) => ({
   track: {

@@ -13,7 +13,6 @@ import {
   ScreenHeader,
   space,
   Text,
-  TextButton,
   type ActivityRowAction,
 } from "@obsidion/mobile-ds"
 import { openItems, openRequestLink, rowView } from "../../logic/activity/activity"
@@ -61,9 +60,12 @@ export function OpenRequestsScreen(props: Props) {
   const { problem } = answers
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={own.back} onBack={onBack}>
-        <TextButton label={copy.newRequest} icon="plus-line" onPress={onNew} />
-      </ScreenHeader>
+      <ScreenHeader
+        title={copy.title}
+        backLabel={own.back}
+        onBack={onBack}
+        actions={[{ icon: "plus-line", label: copy.newRequest, onPress: onNew }]}
+      />
       {problem &&
         (problem.failure ? (
           <FailureMessage

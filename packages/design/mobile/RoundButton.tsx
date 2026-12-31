@@ -16,7 +16,7 @@ export interface RoundButtonProps {
   /** `brand` sits on the action gradient, as the menu's button does; `control` stands out on a tile. */
   tone?: "tile" | "control" | "brand"
   disabled?: boolean
-  /** Something new waits behind it, such as an unread notification: a dot on its corner. */
+  /** A dot on its corner, as for an unread notification or filters that are on. */
   dot?: boolean
   /**
    * The tile is a `Glass` that answers the touch, as the top bar's buttons are: Liquid Glass in the tile's shape
@@ -76,12 +76,12 @@ export function RoundButton({
       {glass ? (
         <Glass fill={color.tile} interactive style={shape}>
           <View style={disabled && styles.off}>{glyph}</View>
-          {dot && <View style={styles.dot} />}
+          {dot && <View style={[styles.dot, big && styles.squareDot]} />}
         </Glass>
       ) : (
         <>
           {glyph}
-          {dot && <View style={styles.dot} />}
+          {dot && <View style={[styles.dot, big && styles.squareDot]} />}
         </>
       )}
     </Pressable>
@@ -101,11 +101,12 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   off: { opacity: opacity.off },
   dot: {
     position: "absolute",
-    top: space[4],
-    right: space[4],
+    top: space[8],
+    right: space[8],
     width: size.dot,
     height: size.dot,
     borderRadius: radius.full,
     backgroundColor: color.good,
   },
+  squareDot: { top: space[4], right: space[4] },
 }))

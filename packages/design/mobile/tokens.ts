@@ -313,7 +313,7 @@ export const size = {
   stackGlyph: 24,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A dot that marks something new, or the inner dot of a selected radio circle. */
+  /** The dot on a button's corner, or the inner dot of a selected radio circle. */
   dot: 6,
   /** A radio circle's outer diameter, such as a ChoiceCard's. */
   radio: 18,

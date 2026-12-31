@@ -17,13 +17,11 @@ import {
   ActivityRowSkeleton,
   Callout,
   GroupLabel,
-  RoundButton,
   RowGroup,
   ScreenHeader,
   size,
   space,
   Text,
-  TextButton,
 } from "@obsidion/mobile-ds"
 import { useActivityExport } from "../../hooks/useActivityExport"
 import { filteredItems, groupByDay } from "../../logic/activity/activity"
@@ -107,30 +105,32 @@ export function ActivityScreen({
     activity.items.some(({ filed }) => exports === "main" || filed.vaults)
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={own.back} onBack={onBack}>
-        {exportable && (
-          <RoundButton
-            icon="download"
-            iconSize={16}
-            size={size.sheetButton}
-            tone="control"
-            label={copy.export}
-            disabled={busy}
-            onPress={() => void share(exports)}
-          />
-        )}
-        <TextButton
-          label={copy.filters}
-          lead="equalizer-line"
-          count={applied.length}
-          accessibilityLabel={
-            applied.length > 0
-              ? fill(copy.filtersApplied, { count: String(applied.length) })
-              : undefined
-          }
-          onPress={onOpenFilters}
-        />
-      </ScreenHeader>
+      <ScreenHeader
+        title={copy.title}
+        backLabel={own.back}
+        onBack={onBack}
+        actions={[
+          ...(exportable
+            ? [
+                {
+                  icon: "download" as const,
+                  label: copy.export,
+                  disabled: busy,
+                  onPress: () => void share(exports),
+                },
+              ]
+            : []),
+          {
+            icon: "equalizer-line",
+            label:
+              applied.length > 0
+                ? fill(copy.filtersApplied, { count: String(applied.length) })
+                : copy.filters,
+            dot: applied.length > 0,
+            onPress: onOpenFilters,
+          },
+        ]}
+      />
       {problem &&
         (problem.failure ? (
           <FailureMessage

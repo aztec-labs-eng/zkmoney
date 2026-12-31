@@ -24,7 +24,11 @@ export const Small: Story = {
 }
 
 export const Unread: Story = {
-  args: { big: true, icon: "bell", iconSize: 24, label: "Notifications", dot: true },
+  args: { big: true, icon: "bell", iconSize: 24, label: "Notifications, 3 new", dot: true },
+}
+
+export const FiltersOn: Story = {
+  args: { icon: "equalizer-line", label: "Filters, 2 applied", dot: true },
 }
 
 export const LiquidGlass: Story = {

@@ -6,7 +6,6 @@ import {
   EmptyState,
   RowGroup,
   ScreenHeader,
-  TextButton,
   type ActivityRowAction,
 } from "@obsidion/mobile-ds"
 import { openItems } from "../../logic/activity/activity"
@@ -41,9 +40,12 @@ export function OpenPaylinksScreen({
   ]
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={own.back} onBack={onBack}>
-        <TextButton label={copy.newPaylink} icon="plus-line" onPress={onNew} />
-      </ScreenHeader>
+      <ScreenHeader
+        title={copy.title}
+        backLabel={own.back}
+        onBack={onBack}
+        actions={[{ icon: "plus-line", label: copy.newPaylink, onPress: onNew }]}
+      />
       {!activity?.complete ? (
         <RowGroup>
           <ActivityRowSkeleton rows={2} />
