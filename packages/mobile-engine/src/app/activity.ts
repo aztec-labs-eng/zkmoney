@@ -584,8 +584,15 @@ export function activityItems(
         ),
     }
   }
-  /** A withdrawal by the name its wallet is saved under now, over the one it was sent with. */
+  /**
+   * The item with its wallet as its sheet names it: a withdrawal's by the name it is saved under
+   * now, over the one it was sent with, and a deposit's sender, never a bridge's relayer.
+   */
   const renamed = (item: FeedItem): FeedItem => {
+    if (item.kind === "deposit") {
+      const walletAddress = depositWallet(item, wallets.readsFills)
+      return { ...item, record: { ...item.record, walletAddress, fundingFromAddress: undefined } }
+    }
     const saved = item.kind === "withdrawal" && savedWallet(item.record.recipient)
     return saved ? { ...item, record: { ...item.record, recipientAlias: saved } } : item
   }

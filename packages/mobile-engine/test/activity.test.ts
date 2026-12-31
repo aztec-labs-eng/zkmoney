@@ -462,19 +462,31 @@ describe("activityItems", () => {
 
     it("names no wallet while the deposit's funding is unread: a bridge's relayer may have sent it", () => {
       expect(named(deposit({ phase: "funded", walletAddress: RELAYER }))).not.toHaveProperty("from")
+      const landed = named(deposit({ phase: "claimed", walletAddress: RELAYER }))
+      expect(landed).not.toHaveProperty("from")
+      expect(landed.row.lead).toBe("")
     })
 
     it("names the sender of a plain transfer", () => {
       const plain = deposit({ phase: "claimed", funding: "plain", fundingFromAddress: SENDER })
-      expect(named(plain)).toMatchObject({ kind: "deposit", from: SENDER })
+      expect(named(plain)).toMatchObject({
+        kind: "deposit",
+        from: SENDER,
+        row: { lead: shortL1Addr(SENDER) },
+      })
     })
 
     it("names a bridged deposit's depositor, never the relayer that filled it", () => {
       const filled = { phase: "claimed", funding: "bridge", fundingFromAddress: RELAYER } as const
       const bridgeIn = { depositor: DEPOSITOR } as BridgeInRecord
       const withBridgeIn = { ...deposit(filled), bridgeIn } as FeedItem
-      expect(named(withBridgeIn)).toMatchObject({ kind: "deposit", from: DEPOSITOR })
+      expect(named(withBridgeIn)).toMatchObject({
+        kind: "deposit",
+        from: DEPOSITOR,
+        row: { lead: shortL1Addr(DEPOSITOR) },
+      })
       expect(named(deposit(filled))).not.toHaveProperty("from")
+      expect(named(deposit(filled)).row.lead).toBe("")
     })
 
     it("names none for a direct migration deposit, which the upgrade made", () => {
