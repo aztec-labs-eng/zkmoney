@@ -24,10 +24,11 @@ export async function relayClock(
   return Number((await l1.getBlock()).timestamp) * 1000
 }
 
-/** Whether L1 no longer runs `relay`. */
+/** Whether L1 no longer runs `relay`, asked at `now`, the device's time in ms. */
 export async function relayEnded(
   l1: Pick<PublicClient, "getBlock">,
   relay: Pick<TrackedRelay, "deadline">,
+  now: number,
 ): Promise<boolean> {
-  return relayExpired(relay, await relayClock(l1, [relay], Date.now()))
+  return relayExpired(relay, await relayClock(l1, [relay], now))
 }

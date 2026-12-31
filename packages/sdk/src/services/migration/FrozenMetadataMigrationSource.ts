@@ -895,12 +895,14 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (!this.onRoute(batch)) return false
     if (!batch.relay) return failed || late(batch)
     if ((batch.resends ?? 0) >= MAX_MIGRATION_RESENDS) return false
-    return failed || relayEnded(this.o.client, batch.relay)
+    return failed || relayEnded(this.o.client, batch.relay, Date.now())
   }
 
   /** Whether no relayer can run a sent refund: its carrier failed or its request expired. */
   private async unrunnable(batch: MigrationFundingBatch, carrier: CarrierState) {
-    return carrier === "failed" || (!!batch.relay && relayEnded(this.o.client, batch.relay))
+    return (
+      carrier === "failed" || (!!batch.relay && relayEnded(this.o.client, batch.relay, Date.now()))
+    )
   }
 
   /** The refund call a sent batch saved; an older build saved it in its Broadcaster operation. */

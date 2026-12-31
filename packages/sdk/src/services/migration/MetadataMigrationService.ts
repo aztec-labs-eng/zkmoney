@@ -405,7 +405,7 @@ export class MetadataMigrationService {
     onTxHash: SaveAccountUpdate,
     operationId?: string,
   ): Promise<void> {
-    const ended = await relayEnded(this.options.client, sent)
+    const ended = await relayEnded(this.options.client, sent, Date.now())
     const attempt = ended ? sent.attempt + 1 : sent.attempt
     await this.sendUpdate(sent.recordUpdate, attempt, onTxHash, operationId)
   }
@@ -467,7 +467,7 @@ export class MetadataMigrationService {
    * expires after every allowed ask stops the run.
    */
   private async updateExpired(sent: AccountUpdateRelay | undefined): Promise<boolean> {
-    if (!sent || !(await relayEnded(this.options.client, sent))) return false
+    if (!sent || !(await relayEnded(this.options.client, sent, Date.now()))) return false
     if (sent.attempt >= MAX_MIGRATION_RESENDS)
       throw new MigrationHaltedError("reverted", "No relayer ran the upgrade's account update")
     return true
