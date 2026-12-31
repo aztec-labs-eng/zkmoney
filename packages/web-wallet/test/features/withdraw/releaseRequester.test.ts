@@ -2,16 +2,27 @@
 // The release request hashes its selectors in one realm, which jsdom splits.
 /**
  * The sponsored batch that requests proven burns' releases again, read back by the ClaimFPC's own
- * ABI, and the finalization data read for a record that keeps none. The session and the sdk are
- * real. The wallet, the L1 client and the read of a burn's recovery events are fakes.
+ * ABI, the Operation it is sent as, and the finalization data read for a record that keeps none. The
+ * session, its Task and the sdk are real. The wallet, the L1 client and the read of a burn's
+ * recovery events are fakes.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { TxHash } from "@aztec-labs/stdlib/tx"
+import { TxExecutionResult, TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
+import { createPace } from "@obsidion/core/cadence"
 import {
+  RELAY_EXPIRY_MARGIN_MS,
   WalletError,
+  fixed,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  provingBusy,
   releaseRelay,
+  releaseRequests,
+  startRuntime,
+  type Runtime,
   type OwedRelease,
   type RequestableWithdrawal,
   type WithdrawalRecord,
@@ -45,6 +56,7 @@ import {
   TX_HASH,
 } from "../../support/relayBatches"
 import { openTestSession } from "../../support/session"
+import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 import { OXIDE_WITHDRAWER, portalDomain } from "../../support/releaseReads"
 
 const PORTAL = getAddress(`0x${"70".repeat(20)}`)
@@ -243,6 +255,125 @@ describe("planReleaseRequests", () => {
       throw failed
     })
     await expect(plan([owed(1, 0)])).rejects.toBe(failed)
+  })
+})
+
+describe("a batch's Operation", () => {
+  /** When the burn's own request has expired, and a batch's, made now, can still run. */
+  const NOW = (REGISTERED_RELAY_DEADLINE - 3_600) * 1000
+  const OWN_REQUEST = {
+    requestId: `0x${"0e".repeat(32)}`,
+    deadline: (NOW - RELAY_EXPIRY_MARGIN_MS) / 1000 - 1,
+    attempt: 0,
+  } as const
+  const PENDING = { status: TxStatus.PENDING }
+  const DROPPED = { status: TxStatus.DROPPED }
+  const INCLUDED = {
+    status: TxStatus.PROPOSED,
+    blockNumber: 7,
+    executionResult: TxExecutionResult.SUCCESS,
+  }
+  const WAIT_ENDED = new WalletError("timeout")
+  const runtimes: Runtime[] = []
+  afterEach(() => {
+    for (const runtime of runtimes.splice(0)) runtime.stop()
+  })
+
+  /** The session's Task over one burn whose request expired, sending as `node` takes each batch. */
+  async function start(node: () => void) {
+    const chain = { receipt: PENDING as { status: TxStatus } }
+    const reads = { getTxReceipt: async () => chain.receipt }
+    const operationIds: string[] = []
+    const { wallet } = relayWallet({
+      node: { ...relayWallet().wallet.node, ...reads },
+      sendTx: async (_payload: unknown, options: WalletSendOptions) => {
+        operationIds.push(options.operationId!)
+        await sendLikeTheWallet(options, TX_HASH, node)
+      },
+    })
+    const session = openTestSession({ sponsors: { context: async () => RAIL } })
+    assignReads(session.page.chain, { l1Client: () => relayL1(PORTAL).client })
+    const account = { getAddress: () => USER } as unknown as ObsidionAccount
+    const contractService = relayContracts as unknown as ContractService
+    const { record } = owed(1, 0, { startTime: NOW - 86_400_000, relay: OWN_REQUEST })
+    await session.withdrawals.ready
+    await session.withdrawals.create({ ...record, networkId: "0xnet" })
+    const requests = releaseRequests({
+      needs: { wallet: fixed("wallet", wallet) },
+      db: session.db,
+      store: session.withdrawals,
+      operations: session.operations,
+      rails: async () => ({
+        finalizationReader: { isSpent: async () => false } as never,
+        deployment: { portal: PORTAL, l2Token: "" },
+        readerForDeployment: undefined,
+      }),
+      releaseDeployment: async () => DEPLOYMENT,
+      recoveredData: async () => FINALIZATION_DATA,
+      busy: () => provingBusy(session.page.prover.state.get()),
+      plan: (_, burns) => planReleaseRequests(session, { wallet, account, contractService }, burns),
+      now: () => NOW,
+    })
+    const runtime = startRuntime([requests], {
+      db: openDatabase(memoryBackend()),
+      milestones: { after: async () => true, reached: () => true },
+      visible: memoryStore(true).readonly,
+      pace: createPace(),
+      now: () => NOW,
+      sinceLoad: () => performance.now(),
+    })
+    runtimes.push(runtime)
+    return {
+      /** The Operation each batch was sent as. */
+      operationIds,
+      pass: () => runtime.wake(requests),
+      /** The chain answers `receipt`, and the session settles its Operations from it. */
+      settle: async (receipt: { status: TxStatus }) => {
+        chain.receipt = receipt
+        await session.operations.resolveSent(wallet.node)
+      },
+      operation: (at: number) => session.operations.get(operationIds[at]!),
+      relay: async () => (await session.withdrawals.get(record.localId))!.relay,
+    }
+  }
+
+  it("is a background one, which the request names, and settles once the batch is mined", async () => {
+    const r = await start(() => {})
+    await r.pass()
+    expect(r.operationIds).toHaveLength(1)
+    const operation = await r.operation(0)
+    expect(operation).toMatchObject({ background: true, state: "settled", txHash: TX_HASH })
+    // A resumable one is neither settled from the chain nor reopened by the reorg pass.
+    expect(operation?.resumable).toBeFalsy()
+    expect(await r.relay()).toMatchObject({ attempt: 1, operationId: r.operationIds[0] })
+  })
+
+  it("stays sent when the wait for the batch ends, and nothing is asked twice while it may land", async () => {
+    const r = await start(() => {
+      throw WAIT_ENDED
+    })
+    await r.pass()
+    expect(await r.operation(0)).toMatchObject({ state: "sent", txHash: TX_HASH })
+    await r.pass()
+    expect(r.operationIds).toHaveLength(1)
+
+    await r.settle(INCLUDED)
+    expect(await r.operation(0)).toMatchObject({ state: "settled" })
+    await r.pass()
+    expect(r.operationIds).toHaveLength(1)
+  })
+
+  it("fails once the chain drops the batch, and the same attempt is asked again", async () => {
+    let batches = 0
+    const r = await start(() => {
+      if (++batches === 1) throw WAIT_ENDED
+    })
+    await r.pass()
+    await r.settle(DROPPED)
+    expect(await r.operation(0)).toMatchObject({ state: "failed" })
+    await r.pass()
+    expect(new Set(r.operationIds).size).toBe(2)
+    expect(await r.relay()).toMatchObject({ attempt: 1, operationId: r.operationIds[1] })
   })
 })
 

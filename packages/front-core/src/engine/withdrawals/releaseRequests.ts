@@ -21,12 +21,19 @@ import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import type { WithdrawalRecord, WithdrawalRelay } from "../../core/services/bridge/types"
 import { canBuildRelease } from "../../core/services/bridge/withdrawalPhases"
 import { relayExpired, UNRECORDED_REQUEST_WAIT_MS } from "../deposits/broadcastRelays"
-import type { BroadcastTxState } from "../deposits/sipaBroadcasts"
 import { WalletError } from "../errors"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../moves/moveState"
+import {
+  operationIndex,
+  withOperation,
+  type OperationIndex,
+  type Operations,
+} from "../operations/operations"
+import type { OperationState } from "../operations/operationTransition"
 import type { PageChainCore } from "../page/pageChain"
 import { task, within, type Needs, type Ready, type Task } from "../runtime/runtime"
 import type { Database } from "../store/database"
+import { loadRecords } from "../store/persistentStore"
 import type { TrackerRails } from "./withdrawalTracker"
 import type { Withdrawals } from "./withdrawals"
 
@@ -36,7 +43,13 @@ export const RELEASE_REQUESTS_MS = 60_000
 /** What decides whether a burn's release is owed a request. */
 export interface ReleaseFacts {
   /** The release's latest request. Absent where no tx made one. */
-  relay?: Pick<WithdrawalRelay, "deadline" | "attempt">
+  relay?: Pick<WithdrawalRelay, "deadline" | "attempt"> & {
+    /**
+     * Where the batch that made it stands. Absent for a request that landed: the burn's own, or
+     * that of a batch settled so long ago that its Operation is gone.
+     */
+    batch?: OperationState
+  }
   /** When the burn was mined, in ms. */
   burnedAtMs: number
   /** Since when the burn is proven and unreleased, in ms. Absent before its proof. */
@@ -45,10 +58,14 @@ export interface ReleaseFacts {
   hasFinalizationData: boolean
 }
 
+/** Whether a batch may still land, so its requests may still come to run. */
+const mayLand = (batch: OperationState | undefined) => batch === "local" || batch === "sent"
+
 /**
  * The request a proven, unreleased burn is owed at `now`, in ms, as the attempt it is. A request
- * that can still run owes nothing, and an expired one owes the next attempt. A burn with no request
- * on record owes its first after `UNRECORDED_REQUEST_WAIT_MS`. Nothing is owed from
+ * that can still run, or whose batch may still land, owes nothing. An expired one owes the next
+ * attempt, and one whose batch failed never landed and owes the same attempt. A burn with no
+ * request on record owes its first after `UNRECORDED_REQUEST_WAIT_MS`. Nothing is owed from
  * `RELAYER_MAX_PENDING_AGE_MS` after the burn.
  */
 export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number } | undefined {
@@ -57,28 +74,31 @@ export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number 
   const { relay } = burn
   if (!relay)
     return now - burn.provenAtMs >= UNRECORDED_REQUEST_WAIT_MS ? { attempt: 0 } : undefined
+  if (mayLand(relay.batch)) return undefined
+  if (relay.batch === "failed") return { attempt: relay.attempt }
   return relayExpired(relay, now) ? { attempt: relay.attempt + 1 } : undefined
 }
 
 /** A record whose release this wallet can request: one of a proven burn. */
 export type RequestableWithdrawal = WithdrawalRecord & { l2TxHash: Hex; withdrawalId: Hex }
 
-/** Proven, with no request in flight and no release or recovery of the user's own sent. */
+/** Proven, with no release or recovery of the user's own sent. */
 const requestable = (record: WithdrawalRecord): record is RequestableWithdrawal =>
   record.phase === "finalizing_l1" &&
   !!record.l2TxHash &&
   !!record.withdrawalId &&
-  !record.sentRelay &&
   !record.finalizeTxHash &&
   !record.recoveryTxHash
 
 /**
- * A withdrawal record as {@link releaseOwed} reads it. A rebuilt record's proof counts from when
- * this device saw it, as its burn's own request may still run.
+ * A withdrawal record, joined to the Operation of its request's batch, as {@link releaseOwed} reads
+ * it. A rebuilt record's proof counts from when this device saw it, as its burn's own request may
+ * still run.
  */
-export function releaseFacts(record: WithdrawalRecord): ReleaseFacts {
+export function releaseFacts(record: WithdrawalRecord, operations: OperationIndex): ReleaseFacts {
+  const { relay } = record
   return {
-    relay: record.relay,
+    relay: relay && { ...relay, batch: withOperation(relay, operations).op?.state },
     burnedAtMs: record.minedAt ?? record.startTime,
     provenAtMs:
       record.phase === "finalizing_l1" ? record.phaseEnteredAt ?? record.startTime : undefined,
@@ -134,12 +154,15 @@ export function releaseRelay(burn: OwedRelease): PlannedRelay {
 
 /** A sponsored batch that requests releases, priced and ready to send. */
 export interface ReleaseBatch {
+  /** The background Operation it is sent as. */
+  operationId: string
   /** The burns it requests: those the allowance covers together. */
   burns: readonly OwedRelease[]
   /** The request of each burn, in the burns' order. */
   requests: readonly RequestedRelay[]
   /**
-   * Proves and sends the batch behind the user's own transactions, and resolves once it is mined.
+   * Proves and sends the batch as its Operation, behind the user's own transactions. Resolves once
+   * it is mined, or once the wait for that ends and the chain is left to settle the Operation.
    * `onTxHash` must resolve before the node takes the tx.
    */
   send(onTxHash: (txHash: string) => Promise<void>): Promise<void>
@@ -148,9 +171,11 @@ export interface ReleaseBatch {
 export interface ReleaseRequestsDeps<N extends Needs> {
   /** The services a pass runs over: the wallet, and whatever `plan` builds its batch with. */
   needs: N
-  /** The session's database: a batch's requests are saved in one write. */
+  /** The session's database: a batch's hash and its requests are saved in one write. */
   db: Pick<Database, "write">
   store: Pick<Withdrawals, "ready" | "list" | "apply">
+  /** The session's Operations, which hold each batch's fate. */
+  operations: Pick<Operations, "view" | "apply">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<Pick<
     TrackerRails,
@@ -166,8 +191,6 @@ export interface ReleaseRequestsDeps<N extends Needs> {
     services: Ready<N>,
     burn: Pick<OwedRelease, "record" | "deployment">,
   ): Promise<WithdrawalFinalizationData | undefined>
-  /** Where a sent tx stands. An unreachable node reads as `pending`. */
-  txState(services: Ready<N>, txHash: string): Promise<BroadcastTxState>
   /** True while the user's own transaction, or another background proof, runs. */
   busy(): boolean
   /**
@@ -183,32 +206,29 @@ export interface ReleaseRequestsDeps<N extends Needs> {
 /**
  * Requests the release of each burn that {@link releaseOwed} says is owed one, at most
  * `MAX_SPONSORED_CALLS` a pass in one sponsored batch, oldest first. One the allowance does not
- * cover waits, and holds up no other. A request is saved as sent before the node takes its tx, and
- * the chain decides it from there: it becomes the record's request once the tx is final, and is
- * owed again once the tx drops, as a prune can do after it was included. No batch is sent while one
- * is pending.
+ * cover waits, and holds up no other. Each batch is a background Operation, saved as sent with its
+ * requests before the node takes its tx. The Operation says from there whether the requests landed,
+ * and a prune that drops the batch fails it, so they are owed again. No batch is sent while one may
+ * still land.
  */
 export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps<N>): Task {
-  const { store, db, now } = deps
+  const { store, operations, db, now } = deps
   const records = () => store.list.get().records
   /** The pass that last looked at each burn. One looks first at those not looked at the longest. */
   const lookedAt = new Map<string, number>()
   let passes = 0
 
-  /** Saves where the batch `txHash` ended on every record it requested for. */
-  const settle = (txHash: string, landed: boolean) =>
-    db.write(async (w) => {
-      for (const record of records())
-        if (record.sentRelay?.txHash === txHash)
-          await store.apply(record.localId, { type: "relaySettled", txHash, landed }, w)
-    })
-
-  /** The burns owed a request at `at`, each with where it is released, oldest first. */
+  /**
+   * The burns owed a request at `at`, each with where it is released, oldest first. None while a
+   * batch may still land.
+   */
   const owedBurns = async (at: number, signal: AbortSignal): Promise<OwedBurn[]> => {
+    const batches = operationIndex(operations.view.get().records)
+    if (records().some((record) => mayLand(releaseFacts(record, batches).relay?.batch))) return []
     const owed = records()
       .filter(requestable)
       .flatMap((record) => {
-        const need = releaseOwed(releaseFacts(record), at)
+        const need = releaseOwed(releaseFacts(record, batches), at)
         return need ? [{ record, attempt: need.attempt }] : []
       })
     if (owed.length === 0) return []
@@ -282,17 +302,19 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     })
   }
 
-  /** Saves the batch `txHash` on each record it requests for, or on none of them. */
-  const saveSent = ({ burns, requests }: ReleaseBatch, txHash: string) =>
+  /** Saves `txHash` on the batch's Operation and each request on its record, or none of them. */
+  const saveSent = ({ operationId, burns, requests }: ReleaseBatch, txHash: string) =>
     db.write(async (w) => {
+      if (!(await operations.apply(operationId, { type: "sent", txHash }, w)))
+        throw new WalletError("invariant", `release batch: no operation ${operationId} to send`)
       for (const [i, { record, attempt }] of burns.entries()) {
         const { requestId, deadline } = requests[i]!
         const saved = await store.apply(
           record.localId,
           {
             type: "relaySent",
-            txHash,
-            relay: { requestId, deadline: Number(deadline), attempt },
+            relay: { requestId, deadline: Number(deadline), attempt, operationId },
+            replaces: record.relay?.requestId,
             reorgEpoch: record.reorgEpoch,
           },
           w,
@@ -311,26 +333,9 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     async run(services) {
       const { signal } = services
       await within(store.ready, "withdrawals", { signal })
-      // The requests of one batch share its hash and its deadline.
-      const sent = new Map(
-        records().flatMap(({ sentRelay }) => (sentRelay ? [[sentRelay.txHash, sentRelay]] : [])),
-      )
-      const states = await within(
-        Promise.all(
-          [...sent.values()].map(async (batch) => ({
-            batch,
-            state: await deps.txState(services, batch.txHash),
-          })),
-        ),
-        "release requests",
-        { signal },
-      )
-      for (const { batch, state } of states) {
-        // An expired request is owed again, final or not.
-        const landed = state === "finalized" || (state === "included" && relayExpired(batch, now()))
-        if (landed || state === "dropped") await settle(batch.txHash, landed)
-      }
-      if (deps.busy() || states.some(({ state }) => state === "pending")) return
+      // Unloaded, every batch would read as landed.
+      await within(loadRecords(operations.view), "operations", { signal })
+      if (deps.busy()) return
       const burns = await withData(services, await owedBurns(now(), signal), signal)
       const batch = burns.length > 0 ? await deps.plan(services, burns) : undefined
       await batch?.send((txHash) => saveSent(batch, txHash))

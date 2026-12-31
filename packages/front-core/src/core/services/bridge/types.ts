@@ -61,6 +61,8 @@ export interface WithdrawalRelay {
   deadline: number
   /** The requests made for the release before it. */
   attempt: number
+  /** The Operation of the batch that made it. Absent where the burn's own tx did. */
+  operationId?: string
 }
 
 export interface WithdrawalRecord {
@@ -296,13 +298,10 @@ export interface WithdrawalRecord {
   finalizationRequest?: Hex
 
   /**
-   * The release's latest relay request: the burn's own, or a later one whose tx landed. Absent on a
-   * burn whose tx requested none.
+   * The release's latest relay request: the burn's own, or a later batch's, whose Operation says
+   * whether it landed. Absent on a burn no tx on record requested for.
    */
   relay?: WithdrawalRelay
-
-  /** A later request whose tx a reorg can still drop. It becomes `relay` once its tx is final. */
-  sentRelay?: WithdrawalRelay & { txHash: string }
 
   /** What the release was measured as, which sets a later request's gas limit. Absent: the cap. */
   measuredRelease?: MeasuredRelease

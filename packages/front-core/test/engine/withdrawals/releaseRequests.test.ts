@@ -2,10 +2,13 @@
  * The Task that requests a burn's release again: once for a request that expired unrun, as the next
  * attempt, and once for a proven burn whose record keeps no request. It builds a request from the
  * finalization data on record, else from the burn's recovery events. It asks nothing while a
- * request can still run or one is in flight, asks again for one whose tx a prune dropped, leaves a released burn alone and one the allowance
- * does not cover waiting, and reads a fixed number of things a pass, taking the burns in turn.
+ * request can still run or a batch may still land, asks again for one whose batch failed or a prune
+ * dropped, leaves a released burn alone and one the allowance does not cover waiting, and reads a
+ * fixed number of things a pass, taking the burns in turn. The Operations store and the reorg pass
+ * are real.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { createPace } from "@obsidion/core/cadence"
 import { MAX_SPONSORED_CALLS, type WithdrawalFinalizationReader } from "@obsidion/sdk"
 import {
@@ -19,8 +22,9 @@ import {
   RELAY_EXPIRY_MARGIN_MS,
   UNRECORDED_REQUEST_WAIT_MS,
 } from "../../../src/engine/deposits/broadcastRelays"
-import type { BroadcastTxState } from "../../../src/engine/deposits/sipaBroadcasts"
 import { WalletError } from "../../../src/engine/errors"
+import { createOperations, type Operations } from "../../../src/engine/operations/operations"
+import { reorgPass } from "../../../src/engine/runtime/reorgPass"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import { fixed } from "../../../src/engine/runtime/service"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -55,6 +59,21 @@ const RECOVERED: WithdrawalFinalizationData = { ...FINALIZATION_DATA, randomness
 const encoded = (data: WithdrawalFinalizationData) =>
   `0x${encodeFinalizationData(data).toString("hex")}` as Hex
 
+/** The Operation and the tx of the `n`th batch planned. */
+const batchId = (n: number) => `batch${n}`
+const batchHash = (n: number) => `0x${(0xba7c0000 + n).toString(16).padStart(64, "0")}` as Hex
+
+/** What the node answers for a tx. */
+const RECEIPTS = {
+  pending: { status: TxStatus.PENDING },
+  included: {
+    status: TxStatus.PROPOSED,
+    blockNumber: 7,
+    executionResult: TxExecutionResult.SUCCESS,
+  },
+  dropped: { status: TxStatus.DROPPED },
+} as const
+
 /** A burn whose own tx requested its release, at `DEADLINE`. */
 const requested = (n: number, over: Partial<WithdrawalRecord> = {}) =>
   provenBurn(n, { relay: { requestId: requestId(n), deadline: DEADLINE, attempt: 0 }, ...over })
@@ -75,19 +94,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The account's withdrawals over the shared database. */
-const open = () => createWithdrawals({ db: openDatabase(backend), now: () => clock })
-
-/** One page: its store and Task over the shared database, the chain it reads and the sponsor that plans its batches. */
-async function page(records: readonly ReturnType<typeof provenBurn>[]) {
+/** The account's withdrawals and Operations over the shared database. */
+function open() {
   const db = openDatabase(backend)
-  const store = createWithdrawals({ db, now: () => clock })
+  const deps = { db, now: () => clock }
+  return { db, store: createWithdrawals(deps), operations: createOperations(deps) }
+}
+
+/** The request of burn `n`, and where the batch that made it stands. */
+async function requestOf({ store, operations }: ReturnType<typeof open>, n: number) {
+  const relay = (await store.get(`w${n}`))?.relay
+  const batch = relay?.operationId ? await operations.get(relay.operationId) : undefined
+  return { ...relay, state: batch?.state, txHash: batch?.txHash }
+}
+
+/** One page: its stores and Task over the shared database, the chain it reads and the sponsor that plans its batches. */
+async function page(records: readonly ReturnType<typeof provenBurn>[]) {
+  const stores = open()
+  const { db, store, operations } = stores
   await store.ready
   for (const record of records) await store.create(record)
 
   const chain = {
     /** Every tx the sponsor sent, and what became of it. */
-    txs: new Map<string, BroadcastTxState>(),
+    txs: new Map<string, keyof typeof RECEIPTS>(),
     /** The withdrawals L1 reads as released, on the live portal and on another. */
     spent: new Set<Hex>(),
     spentElsewhere: new Set<Hex>(),
@@ -98,7 +128,6 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     rails: 0,
     deployments: [] as Address[],
     spent: [] as Hex[],
-    txStates: [] as string[],
     /** The burn txs whose recovery events were read. */
     recovered: [] as string[],
   }
@@ -108,8 +137,8 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     /** The finalization data each burn's request was last built from, as a record keeps it. */
     data: new Map<string, Hex>(),
     sent: [] as string[],
-    /** Whether a fresh page read the request as sent when `onTxHash` resolved, per send. */
-    durable: [] as boolean[],
+    /** What a fresh page read of the first burn's request when `onTxHash` resolved, per send. */
+    durable: [] as Awaited<ReturnType<typeof requestOf>>[],
     /** The records whose requests the allowance does not cover. */
     uncovered: new Set<string>(),
     /** Why the rail makes no batch, if it does not. */
@@ -130,6 +159,7 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     needs: { wallet: fixed("wallet", {}) },
     db,
     store,
+    operations,
     rails: async () => {
       reads.rails++
       return state.rails
@@ -148,10 +178,6 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
       reads.recovered.push(record.l2TxHash)
       return chain.recovered.get(record.l2TxHash)
     },
-    txState: async (_services, hash) => {
-      reads.txStates.push(hash)
-      return chain.txs.get(hash) ?? "dropped"
-    },
     busy: () => state.busy,
     plan: async (_services, burns: readonly OwedRelease[]) => {
       sponsor.planned.push(
@@ -163,21 +189,31 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
       const covered = burns.filter(({ record }) => !sponsor.uncovered.has(record.localId))
       if (covered.length === 0) return undefined
       const batch = sponsor.planned.length
-      const batchHash = `0xbatch${batch}`
+      const operationId = batchId(batch)
+      const hash = batchHash(batch)
       return {
+        operationId,
         burns: covered,
         requests: covered.map((_, i) => ({
           requestId: requestId(batch * 100 + i),
           deadline: BigInt(DEADLINE) + 86_400n * BigInt(batch),
           maxCost: 1n,
         })),
+        // The wait for the tx ends before the chain includes it, so the chain settles the Operation.
         send: async (onTxHash) => {
-          await sponsor.whileProven()
-          await onTxHash(batchHash)
-          const fresh = await open().get(covered[0]!.record.localId)
-          sponsor.durable.push(fresh?.sentRelay?.txHash === batchHash)
-          chain.txs.set(batchHash, "pending")
-          sponsor.sent.push(batchHash)
+          const input = { operationId, flow: "withdraw", summary: "", background: true }
+          await operations.begin(input)
+          try {
+            await sponsor.whileProven()
+            await onTxHash(hash)
+          } catch (err) {
+            await operations.apply(operationId, { type: "failed", at: clock })
+            throw err
+          }
+          sponsor.durable.push(await requestOf(open(), Number(covered[0]!.record.localId.slice(1))))
+          chain.txs.set(hash, "pending")
+          sponsor.sent.push(hash)
+          operations.release(operationId)
         },
       }
     },
@@ -195,46 +231,65 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
   })
   runtimes.push(runtime)
   const record = async (n: number) => (await store.get(`w${n}`))!
+  const request = (n: number) => requestOf(stores, n)
   const pass = () => runtime.wake(requests)
-  return { store, chain, reads, sponsor, state, record, backoffs, pass }
+  const node = {
+    getTxReceipt: async (hash: unknown) => RECEIPTS[chain.txs.get(String(hash)) ?? "dropped"],
+  }
+  const reorg = reorgPass({ operationStorage: operations, now: () => clock })
+  /** The chain answers `state` for a batch's tx, and the session settles its Operation from it. */
+  const settle = async (batch: number, state: keyof typeof RECEIPTS) => {
+    chain.txs.set(batchHash(batch), state)
+    await operations.resolveSent(node as Parameters<Operations["resolveSent"]>[0])
+  }
+  /** A prune drops a batch's tx, and the reorg pass sees it. */
+  const prune = async (batch: number) => {
+    chain.txs.set(batchHash(batch), "dropped")
+    await reorg({ node, networkId: "0xnet" })
+  }
+  return { ...stores, chain, reads, sponsor, state, record, request, backoffs, pass, settle, prune }
 }
 
 describe("releaseRequests", () => {
-  it("asks once for an expired request, as the next attempt, and takes it as the burn's once its tx is final", async () => {
+  it("asks once for an expired request, as the next attempt, and nothing more once its batch lands", async () => {
     const p = await page([requested(1)])
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 1 }]])
-    expect(p.sponsor.sent).toEqual(["0xbatch1"])
+    expect(p.sponsor.sent).toEqual([batchHash(1)])
     // Built from the data its record keeps: no recovery event is read.
     expect(p.sponsor.data.get("w1")).toBe(FINALIZATION_REQUEST)
     expect(p.reads.recovered).toEqual([])
-    // The burn's own request stays on record until the later one can no longer drop.
-    expect(await p.record(1)).toMatchObject({
-      relay: { requestId: requestId(1), attempt: 0 },
-      sentRelay: { requestId: requestId(100), attempt: 1, txHash: "0xbatch1" },
+    const request = { requestId: requestId(100), deadline: DEADLINE + 86_400, attempt: 1 }
+    expect(await p.request(1)).toEqual({
+      ...request,
+      operationId: batchId(1),
+      state: "sent",
+      txHash: batchHash(1),
     })
 
     // While its tx is pending, a pass asks nothing more.
+    await p.settle(1, "pending")
     await p.pass()
     expect(p.sponsor.planned).toHaveLength(1)
 
-    p.chain.txs.set("0xbatch1", "finalized")
-    await p.pass()
-    const landed = await p.record(1)
-    expect(landed.relay).toEqual({
-      requestId: requestId(100),
-      deadline: DEADLINE + 86_400,
-      attempt: 1,
-    })
-    expect(landed.sentRelay).toBeUndefined()
+    await p.settle(1, "included")
+    expect(await p.request(1)).toMatchObject({ ...request, state: "settled" })
     // The request that landed can still run.
+    await p.pass()
     expect(p.sponsor.planned).toHaveLength(1)
   })
 
-  it("saves a request as sent before the node takes its tx", async () => {
-    const p = await page([requested(1)])
+  it("saves a batch's hash and all its requests in one write, before the node takes its tx", async () => {
+    const p = await page([requested(1), requested(2)])
+    const commits: string[][] = []
+    p.db.onCommit((ops) =>
+      commits.push(ops.flatMap(([key, value]) => (value?.includes(batchId(1)) ? [key] : []))),
+    )
     await p.pass()
-    expect(p.sponsor.durable).toEqual([true])
+    // The Operation begins on its own; its hash and the two requests commit together.
+    expect(commits.map((keys) => keys.length)).toEqual([1, 3])
+    const saved = { requestId: requestId(100), state: "sent", txHash: batchHash(1) }
+    expect(p.sponsor.durable).toMatchObject([saved])
   })
 
   it("asks nothing, and reads nothing, while every request can still run", async () => {
@@ -243,7 +298,7 @@ describe("releaseRequests", () => {
     const p = await page([requested(1), requested(2, { relay: second })])
     await p.pass()
     expect(p.sponsor.planned).toEqual([])
-    expect(p.reads).toEqual({ rails: 0, deployments: [], spent: [], txStates: [], recovered: [] })
+    expect(p.reads).toEqual({ rails: 0, deployments: [], spent: [], recovered: [] })
   })
 
   it("asks a proven burn no tx requested for its first request, once a relayer has had its time", async () => {
@@ -255,7 +310,7 @@ describe("releaseRequests", () => {
     clock = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 0 }]])
-    expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 0, txHash: "0xbatch1" })
+    expect(await p.request(1)).toMatchObject({ attempt: 0, txHash: batchHash(1) })
   })
 
   it("asks a rebuilt burn's first request from its recovery events, once this device has seen it proven for a relayer's time", async () => {
@@ -271,79 +326,131 @@ describe("releaseRequests", () => {
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 0 }]])
     expect(p.sponsor.data.get("w1")).toBe(encoded(RECOVERED))
-    expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 0, txHash: "0xbatch1" })
+    expect(await p.request(1)).toMatchObject({ attempt: 0, txHash: batchHash(1) })
   })
 
   it("asks nothing for a rebuilt burn while the recovery events do not hold it, and asks for the rest", async () => {
     const p = await page([provenBurn(1, REBUILT), requested(2)])
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w2", attempt: 1 }]])
-    expect((await p.record(1)).sentRelay).toBeUndefined()
+    expect((await p.record(1)).relay).toBeUndefined()
 
     // The PXE has synced the burn by a later pass.
-    p.chain.txs.set("0xbatch1", "finalized")
+    await p.settle(1, "included")
     p.chain.recovered.set(txHash(1), RECOVERED)
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 0 }])
   })
 
-  it("asks again as the same attempt once its tx dropped", async () => {
+  it("asks again as the same attempt once its batch failed", async () => {
     const p = await page([requested(1)])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "dropped")
+    await p.settle(1, "dropped")
     await p.pass()
     expect(p.sponsor.planned).toEqual([
       [{ localId: "w1", attempt: 1 }],
       [{ localId: "w1", attempt: 1 }],
     ])
-    expect((await p.record(1)).sentRelay).toMatchObject({ attempt: 1, txHash: "0xbatch2" })
+    expect(await p.request(1)).toMatchObject({
+      requestId: requestId(200),
+      attempt: 1,
+      state: "sent",
+      txHash: batchHash(2),
+    })
   })
 
   it("asks again as the same attempt once a prune drops the tx it was included in", async () => {
     const p = await page([requested(1)])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "included")
+    await p.settle(1, "included")
     await p.pass()
     expect(p.sponsor.planned).toHaveLength(1)
 
-    p.chain.txs.set("0xbatch1", "dropped")
+    // The pruned tx may be included again until the chain says it dropped.
+    await p.prune(1)
+    expect(await p.request(1)).toMatchObject({ attempt: 1, state: "sent" })
+    await p.pass()
+    expect(p.sponsor.planned).toHaveLength(1)
+
+    await p.settle(1, "dropped")
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
   })
 
-  it("asks for another burn while an included request waits to be final", async () => {
+  it("asks for another burn only once the batch in flight is included, final or not", async () => {
     const p = await page([requested(1), requested(2, { relay: undefined, phaseEnteredAt: clock })])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "included")
     clock += UNRECORDED_REQUEST_WAIT_MS
+    await p.settle(1, "pending")
+    await p.pass()
+    expect(p.sponsor.planned).toHaveLength(1)
+
+    await p.settle(1, "included")
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w2", attempt: 0 }])
-    expect((await p.record(1)).sentRelay).toMatchObject({ txHash: "0xbatch1" })
+    expect(await p.request(1)).toMatchObject({ txHash: batchHash(1) })
   })
 
   it("asks again for an included request that expired before its tx was final", async () => {
     const p = await page([requested(1)])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "included")
+    await p.settle(1, "included")
     clock = EXPIRED + 86_400_000
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 2 }])
+  })
+
+  it("starts no second batch while one is being proven", async () => {
+    const p = await page([requested(1), requested(2, { relay: undefined, phaseEnteredAt: clock })])
+    let proven!: () => void
+    p.sponsor.whileProven = () => new Promise((resolve) => (proven = resolve))
+    const first = p.pass()
+    await vi.waitFor(() => expect(proven).toBeDefined())
+    expect((await p.operations.get(batchId(1)))?.state).toBe("local")
+    clock += UNRECORDED_REQUEST_WAIT_MS
+    const second = p.pass()
+    proven()
+    await Promise.all([first, second])
+    expect(p.sponsor.planned).toHaveLength(1)
+  })
+
+  it("asks nothing after a reload while the batch in flight may still land, or cannot be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await (await page([requested(1)])).pass()
+    // The batch's request has expired by now, though its tx may still land.
+    clock = EXPIRED + 86_400_000
+    const range = backend.range
+    backend.range = (prefix, opts) =>
+      prefix.includes("operations")
+        ? Promise.reject(new WalletError("unknown", "read failed"))
+        : range(prefix, opts)
+    const unread = await page([])
+    await unread.pass()
+    expect(unread.sponsor.planned).toEqual([])
+
+    backend.range = range
+    const p = await page([])
+    await p.pass()
+    expect(p.sponsor.planned).toEqual([])
+    await p.settle(1, "included")
+    await p.pass()
+    expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 2 }]])
   })
 
   it("saves the requests the allowance covers, and leaves the other burns waiting for it", async () => {
     const p = await page([1, 2, 3, 4].map((n) => requested(n)))
     for (const id of ["w2", "w4"]) p.sponsor.uncovered.add(id)
     await p.pass()
-    expect(p.sponsor.sent).toEqual(["0xbatch1"])
-    expect((await p.record(1)).sentRelay).toMatchObject({ requestId: requestId(100), attempt: 1 })
-    expect((await p.record(3)).sentRelay).toMatchObject({ requestId: requestId(101), attempt: 1 })
-    for (const n of [2, 4]) expect((await p.record(n)).sentRelay).toBeUndefined()
+    expect(p.sponsor.sent).toEqual([batchHash(1)])
+    expect(await p.request(1)).toMatchObject({ requestId: requestId(100), attempt: 1 })
+    expect(await p.request(3)).toMatchObject({ requestId: requestId(101), attempt: 1 })
+    for (const n of [2, 4]) expect((await p.record(n)).relay).toEqual(requested(n).relay)
 
     p.sponsor.uncovered.clear()
-    p.chain.txs.set("0xbatch1", "finalized")
+    await p.settle(1, "included")
     await p.pass()
     expect(p.sponsor.planned[1]!.map(({ localId }) => localId)).toEqual(["w2", "w4"])
-    expect(p.sponsor.sent).toEqual(["0xbatch1", "0xbatch2"])
+    expect(p.sponsor.sent).toEqual([batchHash(1), batchHash(2)])
   })
 
   it("takes the burns in turn, so those the allowance never covers hold up no other", async () => {
@@ -354,24 +461,39 @@ describe("releaseRequests", () => {
     await p.pass()
     expect(p.sponsor.sent).toEqual([])
     await p.pass()
-    expect(p.sponsor.sent).toEqual(["0xbatch3"])
-    expect((await p.record(all.length)).sentRelay).toMatchObject({ txHash: "0xbatch3" })
+    expect(p.sponsor.sent).toEqual([batchHash(3)])
+    expect(await p.request(all.length)).toMatchObject({ txHash: batchHash(3) })
   })
 
-  it("sends no batch once one of its records moved on while it was proven", async () => {
+  it.each([
+    ["a reorg took one of its burns back", { phase: "l2_mined" }],
+    [
+      "the user released one of its burns",
+      { phase: "finalizing_l1", finalizeTxHash: `0x${"f1".repeat(32)}` },
+    ],
+  ] as const)("sends no batch once %s while it was proven", async (_, fields) => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const p = await page([requested(1), requested(2)])
-    // A reorg took the second burn back.
-    p.sponsor.whileProven = () =>
-      p.store.apply("w2", { type: "patch", fields: { phase: "l2_mined" } }).then(() => {})
+    p.sponsor.whileProven = () => p.store.apply("w2", { type: "patch", fields }).then(() => {})
     await p.pass()
     expect(p.sponsor.sent).toEqual([])
-    for (const n of [1, 2]) expect((await p.record(n)).sentRelay).toBeUndefined()
+    // Neither the hash nor the first burn's request was saved.
+    expect((await p.operations.get(batchId(1)))?.txHash).toBeUndefined()
+    for (const n of [1, 2]) expect((await p.record(n)).relay).toEqual(requested(n).relay)
 
     p.sponsor.whileProven = async () => {}
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
-    expect(p.sponsor.sent).toEqual(["0xbatch2"])
+    expect(p.sponsor.sent).toEqual([batchHash(2)])
+  })
+
+  it("sends no batch whose Operation cannot take its hash", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const p = await page([requested(1)])
+    p.sponsor.whileProven = () => p.operations.remove(batchId(1))
+    await p.pass()
+    expect(p.sponsor.sent).toEqual([])
+    expect((await p.record(1)).relay).toEqual(requested(1).relay)
   })
 
   it("fails the pass while the rail refuses the batch, for the Runtime to retry on its backoff", async () => {
@@ -388,7 +510,7 @@ describe("releaseRequests", () => {
     p.chain.spent.add((await p.record(1)).withdrawalId!)
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w2", attempt: 1 }]])
-    expect((await p.record(1)).sentRelay).toBeUndefined()
+    expect((await p.record(1)).relay).toEqual(requested(1).relay)
   })
 
   it("reads a burn of another portal as released on that portal's reader", async () => {
@@ -412,15 +534,15 @@ describe("releaseRequests", () => {
     expect(p.sponsor.planned).toEqual([])
   })
 
-  it("asks nothing while a proof runs, but still settles the request in flight", async () => {
+  it("asks nothing while a proof runs, whatever became of the batch in flight", async () => {
     const p = await page([requested(1), requested(2, { relay: undefined, phaseEnteredAt: clock })])
     await p.pass()
-    p.chain.txs.set("0xbatch1", "finalized")
     // The second burn is owed its first request by now.
     clock += UNRECORDED_REQUEST_WAIT_MS
     p.state.busy = true
+    await p.settle(1, "included")
     await p.pass()
-    expect((await p.record(1)).relay?.attempt).toBe(1)
+    expect(await p.request(1)).toMatchObject({ attempt: 1, state: "settled" })
     expect(p.sponsor.planned).toHaveLength(1)
 
     p.state.busy = false
@@ -460,14 +582,14 @@ describe("releaseRequests", () => {
     expect([...p.reads.deployments].sort()).toEqual([PORTAL, OTHER_PORTAL, UNSERVED_PORTAL].sort())
     expect(p.reads.spent).toHaveLength(MAX_SPONSORED_CALLS)
     expect(p.reads.recovered).toEqual([txHash(6), txHash(7)])
-    expect(p.reads.txStates).toEqual([])
 
-    // One read of the batch in flight, whatever it holds.
+    // Nothing is read while the batch may still land, whatever it holds.
+    const read = structuredClone(p.reads)
     await p.pass()
-    expect(p.reads.txStates).toEqual(["0xbatch1"])
+    expect(p.reads).toEqual(read)
     expect(p.sponsor.planned).toHaveLength(1)
 
-    p.chain.txs.set("0xbatch1", "finalized")
+    await p.settle(1, "included")
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([8, 9].map((n) => ({ localId: `w${n}`, attempt: 1 })))
     expect(p.reads.recovered).toEqual([6, 7, 8].map(txHash))

@@ -10,6 +10,7 @@ import {
   buildClaimSubscribePayload,
   buildSponsoredRelays,
   computeWithdrawalId,
+  nextOperationId,
   recoverBurnWithdrawals,
   type ClaimSponsorContext,
   type ContractService,
@@ -22,11 +23,14 @@ import {
   coveredRelays,
   noteSubscribed,
   releaseRelay,
+  trackSubmission,
   type OwedRelease,
-  type Prover,
+  type Page,
   type ReleaseBatch,
   type SponsorParts,
 } from "@obsidion/front-core/headless"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import { burnOwner } from "./burnOwner"
 
 /** The services a batch is built and sent with. */
@@ -60,13 +64,16 @@ export async function recoveredFinalizationData(
   )?.finalizationData
 }
 
+/** The session a batch is sent in: what pays for it, and its Operations. */
+export type ReleaseSession = SponsorParts & RunSession & { page: Pick<Page, "platform"> }
+
 /**
  * The batch that requests the releases of the `burns` that the allowance covers: only the FPC's
- * relay calls, charged their sum. Undefined where it covers none, and while the account is not
- * registered: it has no rail to request on.
+ * relay calls, charged their sum, sent as a background Operation of its own. Undefined where it
+ * covers none, and while the account is not registered: it has no rail to request on.
  */
 export async function planReleaseRequests(
-  session: SponsorParts & { page: { prover: Pick<Prover, "runBackground"> } },
+  session: ReleaseSession,
   { wallet, account, contractService }: ReleaseRequester,
   burns: readonly OwedRelease[],
 ): Promise<ReleaseBatch | undefined> {
@@ -93,7 +100,9 @@ export async function planReleaseRequests(
   const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   const user = account.getAddress()
   const payer = sponsor.payer ?? user
+  const operationId = nextOperationId("withdraw")
   return {
+    operationId,
     burns: requested.kept.map((i) => burns[i]!),
     requests: requested.requests,
     async send(onTxHash) {
@@ -108,15 +117,34 @@ export async function planReleaseRequests(
       const payload = subscribe
         ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
         : await buildClaimSponsorPayload(common)
-      // NO_FROM: the entrypoint's allowance is the eligibility. Resolves once mined.
-      await page.prover.runBackground(() =>
-        wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: user,
-          additionalScopes: payer.equals(user) ? [user] : [payer, user],
-          onTxHash,
-        }),
+      const mined = await runBackgroundOperation(
+        session,
+        flowCancelled(page.platform),
+        { operationId, flow: "withdraw", summary: "Release request" },
+        async (op) => {
+          const submission = trackSubmission(page.prover.progress, operationId)
+          try {
+            // NO_FROM: the entrypoint's allowance is the eligibility. Resolves once mined.
+            await wallet.sendTx(payload, {
+              from: NO_FROM,
+              sendMessagesAs: user,
+              additionalScopes: payer.equals(user) ? [user] : [payer, user],
+              operationId,
+              onTxHash,
+            })
+            return true
+          } catch (err) {
+            // A batch that may still land is the chain's to settle: failed, it would be sent again.
+            const inFlight = await submission.survived(wallet.node)
+            if (!inFlight) throw err
+            op.leaveToChain(inFlight)
+            return false
+          } finally {
+            submission.stop()
+          }
+        },
       )
+      if (!mined) return
       if (subscribe) noteSubscribed({ session, account }, sponsor)
       session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
     },
