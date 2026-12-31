@@ -51,12 +51,17 @@ describe("claimReceiptChain", () => {
     chainName: "Base",
     fillTxHash: "0xfill",
   } as unknown as WithdrawalRecord["bridgeOut"]
-  const hashes = { l1TxHash: "0xl1", recoveryTxHash: "0xrec", swapExecuteTxHash: "0xswap" } as const
+  const hashes = { l1TxHash: "0xl1", recoveryTxHash: "0xrec", finalizeTxHash: "0xown" } as const
 
   it.each([
     ["a filled bridge-out", { phase: "done", bridgeOut, ...hashes }, bridgeOut, "0xfill"],
-    ["a swap", { phase: "done", ...hashes }, undefined, "0xswap"],
-    ["a stalled bridge-out", { phase: "recoverable", bridgeOut, ...hashes }, undefined, "0xl1"],
+    ["a release", { phase: "done", ...hashes }, undefined, "0xl1"],
+    [
+      "a release only this browser sent",
+      { phase: "done", finalizeTxHash: "0xown" },
+      undefined,
+      "0xown",
+    ],
     ["a recovery", { phase: "recovered", ...hashes }, undefined, "0xrec"],
     ["an unhashed refund", { phase: "recovered", l1TxHash: "0xl1" }, undefined, "0xl1"],
   ] as const)("names where %s left the funds, and its transaction", (_, extra, chain, hash) => {

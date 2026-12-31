@@ -26,7 +26,7 @@ import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/m
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { ethUsdFeedOf, type EthUsdSource } from "../tip/tipQuote.js"
-import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 
 /** The executor's adapters the unwrap calls. */
 export const EXECUTOR_UNWRAP_ADAPTERS = ["weth"] as const

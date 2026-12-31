@@ -247,8 +247,8 @@ jobs:
               or data linking a stealth address or private balance to a user.
             - In Noir contracts, values returned by unconstrained functions or
               oracle calls must be constrained before use.
-            - Fee-sponsoring surfaces (the FPCs, gasless onboarding, relayer
-              subsidies) are abuse targets; flag loosened eligibility or
+            - Fee-sponsoring surfaces (the FPCs, gasless onboarding, the
+              migration subsidy) are abuse targets; flag loosened eligibility or
               validation checks.
             - Token amounts are bigint or field values. Flag floating-point
               arithmetic or locale-sensitive parsing on amounts.

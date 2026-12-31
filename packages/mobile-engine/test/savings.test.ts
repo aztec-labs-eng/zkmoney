@@ -8,9 +8,14 @@ import type {
   SavingsLineFigures,
   SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
-import { memoryStore, moveNowEta, savingsMoveEta } from "@obsidion/front-core/headless"
+import {
+  createMilestones,
+  memoryStore,
+  moveNowEta,
+  savingsMoveEta,
+} from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
@@ -258,7 +263,7 @@ function figures(
 
 /** When the Session opened: a read at or before it was stored by an earlier session. */
 const OPENED = 10
-const SYNCED = { firstBalance: true, sessionStart: OPENED }
+const SYNCED = { firstBalance: true, syncing: false, sessionStart: OPENED }
 
 /** The account's lines, each with shares read at `readAt`, this session by default. */
 const line = (
@@ -355,13 +360,27 @@ describe("selectSavingsView", () => {
       firstBalance: true,
       has: { shown: true, complete: true, balance: STORED_FIGURE },
     },
-  ])("$name", ({ savings, firstBalance, has, lacks = [] }) => {
-    const view = selectSavingsView(
-      savings,
-      NOTHING_ON_ITS_WAY,
-      { firstBalance, sessionStart: OPENED },
-      WORDS,
-    )
+    {
+      name: "shows the shares found so far while the boot sync runs, incomplete",
+      savings: held,
+      firstBalance: true,
+      syncing: true,
+      has: { complete: false, balance: STORED_FIGURE },
+    },
+    {
+      name: "leaves out a zero while the boot sync runs, after a move is replayed",
+      savings: line([{ ...figures(SKY), ledger: { ...ledger, counted: 1 } }]),
+      firstBalance: true,
+      syncing: true,
+      has: {
+        complete: false,
+        lines: [expect.not.objectContaining({ balance: expect.anything() })],
+      },
+      lacks: ["balance", "earned"],
+    },
+  ])("$name", ({ savings, firstBalance, syncing = false, has, lacks = [] }) => {
+    const read = { ...SYNCED, firstBalance, syncing }
+    const view = selectSavingsView(savings, NOTHING_ON_ITS_WAY, read, WORDS)
     expect(view).toMatchObject(has)
     for (const key of lacks) expect(view).not.toHaveProperty(key)
   })
@@ -502,11 +521,12 @@ describe("selectSavingsView", () => {
         { ...readAt(OPENED), sharesReadAt: new Map([[SKY, OPENED + 1]]) },
         UNLISTED,
       ],
-    ])("keeps loading while %s", (_, savings, unlisted) => {
+      ["the boot sync runs", readAt(OPENED + 1), UNLISTED, true],
+    ])("keeps loading while %s", (_, savings, unlisted, syncing = false) => {
       const view = selectSavingsView(
         savings,
         NOTHING_ON_ITS_WAY,
-        SYNCED,
+        { ...SYNCED, syncing },
         WORDS,
         undefined,
         unlisted,
@@ -533,7 +553,7 @@ describe("openSavings", () => {
     })
     const clock = memoryStore(NOW)
     const { view, close } = openSavings(
-      { after: async () => true },
+      { after: async () => true, sync: memoryStore({ syncing: false, progress: null }).readonly },
       memoryStore(line([figures(SKY, { shares: E18 })])).readonly,
       memoryStore({ main: 0n, ...NOTHING_ON_ITS_WAY }).readonly,
       WORDS,
@@ -550,5 +570,38 @@ describe("openSavings", () => {
     expect(view.get().moveEta).toBe(etaPhrase(moveNowEta(TIMING, LATER)!.seconds))
     expect(view.get().moveEta).not.toBe(now)
     close()
+  })
+
+  it("keeps loading after a log-in on wiped data until the moves replayed", async () => {
+    const milestones = createMilestones({
+      catchUp: { status: memoryStore(true).readonly, begin: () => () => {} },
+      sinceLoad: () => 0,
+    })
+    const savings = memoryStore(line([figures(SKY)]))
+    const { view, close } = openSavings(
+      milestones,
+      savings.readonly,
+      memoryStore({ main: 0n, ...NOTHING_ON_ITS_WAY }).readonly,
+      WORDS,
+      memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending", refreshing: false }).readonly,
+      memoryStore(NOW).readonly,
+      OPENED,
+      memoryStore<readonly string[] | undefined>(undefined).readonly,
+    )
+    milestones.mark("oldVersionsRead")
+    milestones.mark("firstBalance")
+    milestones.mark("depositsReplayed")
+    await vi.waitFor(() => expect(view.get().shown).toBe(true))
+    expect(view.get().complete).toBe(false)
+    expect(view.get()).not.toHaveProperty("balance")
+
+    savings.set(line([figures(SKY, { shares: 100n * E18 })]))
+    milestones.mark("movesReplayed")
+    expect(view.get()).toMatchObject({
+      complete: true,
+      balance: { atomic: (100n * E18).toString() },
+    })
+    close()
+    milestones.stop()
   })
 })

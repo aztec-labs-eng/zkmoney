@@ -12,15 +12,8 @@ import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constan
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
-import {
-  encodeSwapEscrowExecute,
-  predictSwapEscrow,
-  STABLECOIN_TOKENS,
-  type SwapEscrowReader,
-  type WithdrawalFinalizationReader,
-} from "@obsidion/sdk"
+import { STABLECOIN_TOKENS, type WithdrawalFinalizationReader } from "@obsidion/sdk"
 
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { openDatabase } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -39,13 +32,9 @@ import {
 } from "../../../src/engine/withdrawals/withdrawalTracker"
 import {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
-  SWAP_STUCK_THRESHOLD_MS,
-  canRecoverSwap,
-  canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
 } from "../../../src/core/services/bridge/withdrawalPhases"
-import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import type {
   WithdrawalDeployment,
   WithdrawalRecord,
@@ -101,48 +90,6 @@ function makeReader(
     isSpent: vi.fn(async () => false),
     resolveL1TxHash: vi.fn(async () => undefined),
     ...overrides,
-  }
-}
-
-const FACTORY = `0x${"fa".repeat(20)}` as Address
-/** What the swap record below commits its escrow to: a legacy layout, as it names none. */
-const SWAP_COMMITMENT = {
-  layout: "legacy",
-  args: {
-    route: 0,
-    recipient: RECIPIENT,
-    recoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
-    relayerTip: 5n * 10n ** 18n,
-    nonce: ("0x" + "77".repeat(32)) as Hex,
-  },
-} as const
-const ESCROW = predictSwapEscrow(FACTORY, SWAP_COMMITMENT)
-const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
-/** A log of `txHash` at the window's first position. */
-const logged = (txHash: Hex) => ({ txHash, blockNumber: 1n, logIndex: 0 })
-
-/** A funded escrow whose swap fills: the state right after the release. */
-function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrowReader {
-  return {
-    daiBalance: vi.fn(async () => 95n * 10n ** 18n),
-    tokenBalance: vi.fn(async () => 0n),
-    isDeployed: vi.fn(async () => false),
-    deploySimulates: vi.fn(async () => true),
-    executedLog: vi.fn(async () => undefined),
-    recoveredLog: vi.fn(async () => undefined),
-    logsIn: vi.fn(async () => ({})),
-    ...overrides,
-  }
-}
-
-function swapFields(): Partial<WithdrawalRecord> {
-  return {
-    swapOutput: "USDC",
-    swapEscrow: ESCROW,
-    swapEscrowFactory: FACTORY,
-    swapNonce: ("0x" + "77".repeat(32)) as Hex,
-    swapRecoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
-    swapRelayerTip: "5000000000000000000",
   }
 }
 
@@ -628,28 +575,7 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("delayed presentation (derived, non-terminal)", () => {
-    it("offers a delayed USDC payout's recovery, not its finalize, and a link's only from its stored request", () => {
-      const now = 10_000_000_000
-      const payout = {
-        ...submittingRecord("w1"),
-        phase: "finalizing_l1" as const,
-        l2TxHash: L2TX_1,
-        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
-        stablecoinPayout: { output: "USDC" as const, minOut: "1", nonce: WID_1 },
-      }
-      expect(withdrawalExit(payout, now)).toEqual({ kind: "swap", reason: "unswappable" })
-      expect(canSelfFinalizeWithdrawal(payout, now)).toBe(false)
-      expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
-      expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
-      expect(
-        withdrawalExit(
-          { ...payout, source: "paylink", finalizationRequest: `0x${"ab".repeat(80)}` },
-          now,
-        ),
-      ).toEqual({ kind: "swap", reason: "unswappable" })
-    })
-
-    it("offers a delayed withdrawal on the multi-step executor the swap exits, not the finalize", () => {
+    it("offers a delayed withdrawal on the multi-step executor its route's exits, not the finalize", () => {
       const now = 10_000_000_000
       const late = {
         ...submittingRecord("w1"),
@@ -666,21 +592,28 @@ describe("withdrawal tracker (chain-watching)", () => {
         acrossFee: "0",
         nonce: WID_1,
         relayerTip: "0",
+        executor,
+        refundTo: executor,
       }
       const executorRecords = [
         { executorSwap: { executor, nonce: WID_1, minOut: "1", wethAdapter: executor } },
-        { bridgeOut: { ...bridgeOut, executor, refundTo: executor } },
+        { bridgeOut },
         { stablecoinPayout: { executor, output: "USDC" as const, minOut: "1", nonce: WID_1 } },
       ]
       for (const fields of executorRecords) {
         const record = { ...late, ...fields }
-        expect(withdrawalExit(record, now)).toEqual({ kind: "swap", reason: "stuck" })
+        expect(withdrawalExit(record, now)).toBe("route")
+        expect(canSelfFinalizeWithdrawal(record, now)).toBe(false)
         expect(withdrawalExit({ ...record, phaseEnteredAt: now }, now)).toBeUndefined()
         expect(withdrawalExit({ ...record, recoveryTxHash: L2TX_1 }, now)).toBeUndefined()
         expect(withdrawalExit({ ...record, finalizeTxHash: L2TX_1 }, now)).toBeUndefined()
+        // A link's burn is released only from its stored request.
+        const link = { ...record, source: "paylink" as const }
+        expect(withdrawalExit(link, now)).toBeUndefined()
+        const finalizationRequest = `0x${"ab".repeat(80)}` as const
+        expect(withdrawalExit({ ...link, finalizationRequest }, now)).toBe("route")
       }
-      const onEscrow = { ...late, bridgeOut: { ...bridgeOut, recoveryCommitment: WID_1 } }
-      expect(withdrawalExit(onEscrow, now)).toEqual({ kind: "finalize" })
+      expect(withdrawalExit(late, now)).toBe("finalize")
     })
 
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {
@@ -798,17 +731,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
     })
 
-    const SKY_MOVE = {
-      skyMove: {
-        direction: "in",
-        factory: RECIPIENT,
-        recipientCommitment: WID_1,
-        recoveryCommitment: WID_1,
-        relayerTip: "0",
-        nonce: L2TX_2,
-      },
-    } as const
-    const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: L2TX_2 } }
+    const VAULT_MOVE = { vaultMove: { nonce: L2TX_2 } }
     const HOUR = 3_600_000
     const DAY = MAX_TX_LIFETIME_MS
     const dropped = { status: TxStatus.DROPPED }
@@ -816,15 +739,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
     it.each([
       [
-        "a Sky move's, dropped before its expiry, stays in flight",
-        SKY_MOVE,
-        HOUR,
-        60_000,
-        dropped,
-        "submitting",
-      ],
-      [
-        "a vault move's, dropped before its expiry, stays in flight",
+        "a move's, dropped before its expiry, stays in flight",
         VAULT_MOVE,
         HOUR,
         60_000,
@@ -833,7 +748,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       ],
       [
         "a move's, dropped past its expiry, fails",
-        SKY_MOVE,
+        VAULT_MOVE,
         HOUR,
         HOUR + CLOCK_SKEW_MARGIN_MS + 1,
         dropped,
@@ -841,7 +756,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       ],
       [
         "a move's saved with no expiry, dropped within a day, stays in flight",
-        SKY_MOVE,
+        VAULT_MOVE,
         undefined,
         DAY + CLOCK_SKEW_MARGIN_MS,
         dropped,
@@ -849,7 +764,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       ],
       [
         "a move's saved with no expiry, dropped past a day, fails",
-        SKY_MOVE,
+        VAULT_MOVE,
         undefined,
         DAY + CLOCK_SKEW_MARGIN_MS + 1,
         dropped,
@@ -857,7 +772,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       ],
       [
         "a move's whose inclusion reverted fails at once",
-        SKY_MOVE,
+        VAULT_MOVE,
         HOUR,
         60_000,
         reverted,
@@ -1161,260 +1076,8 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
     })
   })
-  describe("swap leg", () => {
-    /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
-    async function releasedSwap(
-      store: Withdrawals,
-      reader: SwapEscrowReader,
-      fields: Partial<WithdrawalRecord> = swapFields(),
-    ) {
-      await store.create({ ...submittingRecord("w1"), ...fields })
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
-        swapEscrowReader: reader,
-      })
-      await tracker.syncOnce() // derive + proven → finalizing_l1
-      await tracker.syncOnce() // released
-      return tracker
-    }
-
-    it("a release funds the escrow: the record parks at swapping, and a fillable deploy keeps it there", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader()
-      const tracker = await releasedSwap(store, reader)
-
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-      expect((await store.get("w1"))?.phaseEnteredAt).toBeGreaterThan(0)
-      expect(reader.deploySimulates).toHaveBeenCalledWith(
-        FACTORY,
-        encodeSwapEscrowExecute(SWAP_COMMITMENT),
-        RECIPIENT,
-      )
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-    })
-
-    it("without an escrow reader a swap record settles done at the release, like a direct one", async () => {
-      const store = await seedStore()
-      await store.create({ ...submittingRecord("w1"), ...swapFields() })
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
-      })
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-    })
-
-    it("a Sky move's burn settles done at its release and offers no exit of its own, which its move owns", async () => {
-      const sky = {
-        recipientCommitment: `0x${"2c".repeat(32)}` as Hex,
-        recoveryCommitment: `0x${"0d".repeat(32)}` as Hex,
-        nonce: `0x${"01".repeat(32)}` as Hex,
-      }
-      const escrow = predictSkyEscrowAddressLocally(FACTORY, {
-        ...sky,
-        route: SkyRoute.Unstake,
-        relayerTip: 3n,
-      })
-      const store = await seedStore()
-      await releasedSwap(store, makeEscrowReader(), {
-        recipient: escrow,
-        skyMove: { ...sky, direction: "out", factory: FACTORY, relayerTip: "3" },
-      })
-
-      const burn = (await store.get("w1"))!
-      // The record rebuilds its escrow, so only its phase keeps the swap exit from it.
-      expect(escrowLeg(burn)).toMatchObject({ kind: "sky", escrow })
-      expect(burn.phase).toBe("done")
-      expect(withdrawalExit(burn, Date.now() + 10 * SWAP_STUCK_THRESHOLD_MS)).toBeUndefined()
-    })
-
-    it("an emptied, deployed escrow means the swap ran: done, with the executed tx", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader()
-      const tracker = await releasedSwap(store, reader)
-
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockResolvedValue(logged(EXEC_TX))
-      await tracker.syncOnce()
-
-      const done = (await store.get("w1"))!
-      expect(done.phase).toBe("done")
-      expect(done.swapExecuteTxHash).toBe(EXEC_TX)
-      expect(done.endTime).toBeGreaterThan(0)
-      expect(reader.executedLog).toHaveBeenCalledWith(FACTORY, ESCROW, undefined)
-    })
-
-    it("an empty escrow with no code is a release not yet visible: the tick defers", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ daiBalance: vi.fn(async () => 0n) })
-      await releasedSwap(store, reader)
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-      expect(reader.deploySimulates).not.toHaveBeenCalled()
-    })
-
-    it("a funded escrow whose deploy reverts is recoverable", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      await releasedSwap(store, reader)
-      expect((await store.get("w1"))?.phase).toBe("recoverable")
-    })
-
-    it("a recoverable escrow whose deploy fills again goes back to swapping", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-      expect((await store.get("w1"))?.phase).toBe("recoverable")
-      ;(reader.deploySimulates as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-    })
-
-    it("a recoverable escrow emptied by a recovery is recovered, from the escrow's log", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.recoveredLog as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ...logged(EXEC_TX),
-        target: RECIPIENT,
-        token: "0x6b175474e89094c44da98b954eedeac495271d0f",
-        amount: 1n,
-      })
-      await tracker.syncOnce()
-      const recovered = (await store.get("w1"))!
-      expect(recovered.phase).toBe("recovered")
-      expect(recovered.recoveryTxHash).toBe(EXEC_TX)
-      expect(recovered.recoveryTarget).toBe(RECIPIENT)
-      expect(recovered.endTime).toBeGreaterThan(0)
-      expect(reader.recoveredLog).toHaveBeenCalledWith(ESCROW, { after: undefined })
-    })
-
-    it("a recoverable escrow emptied with no log of either kind settles done", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-      expect((await store.get("w1"))?.swapExecuteTxHash).toBeUndefined()
-    })
-
-    it("a failed executed-log read defers the verdict to the next tick", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rpc down"))
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("recoverable")
-      expect(warnSpy).toHaveBeenCalled()
-      ;(reader.executedLog as ReturnType<typeof vi.fn>).mockResolvedValue(logged(EXEC_TX))
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-      expect((await store.get("w1"))?.swapExecuteTxHash).toBe(EXEC_TX)
-    })
-
-    it("a record without a recovery commitment cannot be simulated: it waits on a relayer", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const incomplete = swapFields()
-      delete incomplete.swapRecoveryCommitment
-      await releasedSwap(store, reader, incomplete)
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-      expect(reader.deploySimulates).not.toHaveBeenCalled()
-    })
-
-    it("a reader failure leaves the phase untouched and retries next tick", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader()
-      const tracker = await releasedSwap(store, reader)
-
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rpc down"))
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("swapping")
-      expect(warnSpy).toHaveBeenCalled()
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-    })
-
-    it("terminal recovered records are not ticked", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-      await store.apply(L2TX_1, {
-        type: "patch",
-        fields: { phase: "recovered", recoveryTxHash: EXEC_TX },
-      })
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockClear()
-      await tracker.syncOnce()
-      expect(reader.daiBalance).not.toHaveBeenCalled()
-    })
-  })
-
-  describe("canSelfExecuteSwap / canRecoverSwap", () => {
-    const now = 1_700_000_000_000
-    const swapping = (): WithdrawalRecord => ({
-      ...submittingRecord("w1"),
-      ...swapFields(),
-      l2TxHash: L2TX_1,
-      phase: "swapping",
-      phaseEnteredAt: now - SWAP_STUCK_THRESHOLD_MS,
-    })
-
-    it("offers the self-run once a swapping record has waited out the relayer's budget", () => {
-      expect(canSelfExecuteSwap(swapping(), now)).toBe(true)
-      expect(canSelfExecuteSwap({ ...swapping(), phaseEnteredAt: now - 1000 }, now)).toBe(false)
-    })
-
-    it("withholds the self-run while one is in flight, and from records that cannot rebuild args", () => {
-      expect(canSelfExecuteSwap({ ...swapping(), swapExecuteTxHash: EXEC_TX }, now)).toBe(false)
-      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryCommitment: undefined }, now)).toBe(
-        false,
-      )
-      expect(canSelfExecuteSwap({ ...swapping(), phase: "finalizing_l1" }, now)).toBe(false)
-    })
-
-    it("offers recovery on a parked recoverable record with args", () => {
-      expect(canRecoverSwap({ ...swapping(), phase: "recoverable" })).toBe(true)
-      expect(canRecoverSwap({ ...swapping(), phase: "recoverable", swapNonce: undefined })).toBe(
-        false,
-      )
-      expect(canRecoverSwap(swapping())).toBe(false)
-    })
-
-    it("a swapping record is delayed on the same derivation as the other post-mine phases", () => {
-      expect(isWithdrawalDelayed(swapping(), now, SWAP_STUCK_THRESHOLD_MS)).toBe(true)
-      expect(isWithdrawalDelayed({ ...swapping(), phase: "recoverable" }, now, 0)).toBe(false)
-    })
-  })
 })
 
-// The stamp is the burn's `onTxHash`, which the wallet awaits before the node takes the burn.
 describe("trackWithdrawalSubmission's hash stamp", () => {
   it("resolves once the hash persisted", async () => {
     const backend = memoryBackend()

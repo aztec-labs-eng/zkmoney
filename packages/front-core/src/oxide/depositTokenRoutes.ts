@@ -11,7 +11,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
-import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "@obsidion/core/oxide"
+import { VAULT_PROJECT, VAULT_ROLES } from "@obsidion/core/oxide"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
 export interface DepositTokenRoute {
@@ -59,7 +59,7 @@ export function depositTokenRoutes(
 export interface ProductRow {
   row: OxideTableRow
   feature: OxideFeature
-  /** The role the feature binds the row's bridge in, e.g. Sky's `sUsds`. */
+  /** The role the feature binds the row's bridge in, e.g. a vault's `position`. */
   role: string
 }
 
@@ -73,7 +73,6 @@ export interface DepositRows {
 
 /** The role a known feature binds Main's bridge in. */
 const MAIN_ROLES: Readonly<Record<string, string>> = {
-  [SKY_PROJECT]: SKY_ROLES.base,
   [VAULT_PROJECT]: VAULT_ROLES.base,
 }
 
@@ -96,8 +95,8 @@ function productBinding(
  * Splits the table's rows into Main's and products'. With `mainPortals`, the profile's list, Main's rows are those
  * of its portals and the fee token's, and no row is a product's, so a new row is offered nowhere until the profile
  * names it.
- * Without it, a row is a product's when a feature binds its bridge in a role other than Main's (Sky binds DAI as
- * `dai`), unless it is the fee token's row, and every other row is Main's.
+ * Without it, a row is a product's when a feature binds its bridge in a role other than Main's (a vault binds
+ * DAI as `main`), unless it is the fee token's row, and every other row is Main's.
  */
 export function depositRows(
   table: OxideDeploymentTable,

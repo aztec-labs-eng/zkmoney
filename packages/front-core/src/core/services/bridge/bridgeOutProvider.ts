@@ -2,11 +2,11 @@ import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { BridgeInStatus } from "../crossChain/types"
 
-/** What the tracker reads of a bridge-out's deposit, once its escrow ran. */
+/** What the tracker reads of a bridge-out's deposit, once its release made it. */
 export interface BridgeOutTracking {
   id: BridgeOutProviderId
-  /** The bridge's report on the deposit the escrow's run made, by that run's L1 tx. */
-  status(executeTxHash: Hex): Promise<BridgeInStatus | undefined>
+  /** The bridge's report on the deposit the release made, by the release's L1 tx. */
+  status(l1TxHash: Hex): Promise<BridgeInStatus | undefined>
   /** What a fill on `chainId` paid `recipient`, in output-token units; undefined when unread. */
   fill(chainId: number, fillTxHash: Hex, recipient: Address): Promise<bigint | undefined>
 }
