@@ -3,7 +3,7 @@
 import { expect, it } from "vitest"
 import { createPublicClient, custom } from "viem"
 import { createPace } from "@obsidion/core/cadence"
-import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
+import { deploymentHoldings, holdingCatalog } from "@obsidion/core/oxide"
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import { holdingPrices, memoryStore, queries } from "@obsidion/front-core"
 import { createL1RpcHandler } from "../../src/dev/fakeL1Rpc"
@@ -30,12 +30,11 @@ const prices = () => {
   )
 }
 
-it("lists one Sky holding by default and prices it with a rate", async () => {
-  const deployment = pinnedHoldings(savingsDeployment())
+it("lists one Sky holding and prices it with a rate", async () => {
+  const deployment = deploymentHoldings(savingsDeployment().deployment)
   expect(deployment.rejected).toEqual([])
-  const [holding, ...others] = holdingCatalog(deployment, undefined).holdings
+  const [holding, ...others] = holdingCatalog(deployment, savingsListed("funded")).holdings
   expect(others).toEqual([])
-  expect(holding?.rail).toBe("skyEscrow")
 
   const price = await prices()(holding!).read()
   expect(price.sharePrice).toBeGreaterThan(10n ** BigInt(price.shareDecimals))
@@ -44,11 +43,11 @@ it("lists one Sky holding by default and prices it with a rate", async () => {
   expect(price).toMatchObject({ shareSymbol: "sUSDS", assetSymbol: "USDS" })
 })
 
-it("lists a USDC vault on the executor beside Sky, priced in its asset's six decimals", async () => {
-  const deployment = pinnedHoldings(savingsDeployment("vaults"))
+it("lists a USDC vault beside Sky, priced in its asset's six decimals", async () => {
+  const deployment = deploymentHoldings(savingsDeployment("vaults").deployment)
   expect(deployment.rejected).toEqual([])
   const { holdings } = holdingCatalog(deployment, savingsListed("vaults"))
-  expect(holdings.map((h) => h.rail)).toEqual(["skyEscrow", "executor"])
+  expect(holdings).toHaveLength(2)
 
   const price = await prices()(holdings[1]!).read()
   expect(price).toMatchObject({
@@ -66,7 +65,7 @@ it.each(["in", "out"] as const)(
   "quotes a move %s of each listed vault at that vault's own price and decimals",
   async (direction) => {
     const { holdings } = holdingCatalog(
-      pinnedHoldings(savingsDeployment("vaults")),
+      deploymentHoldings(savingsDeployment("vaults").deployment),
       savingsListed("vaults"),
     )
     const read = prices()
@@ -87,16 +86,15 @@ it.each(["in", "out"] as const)(
   },
 )
 
-it("offers Sky and the vault each other only on an executor with the Sky converter adapter", () => {
+it("offers Sky and the vault each other", () => {
   const [sky, vault] = holdingCatalog(
-    pinnedHoldings(savingsDeployment("skySwitch")),
-    savingsListed("skySwitch"),
+    deploymentHoldings(savingsDeployment("vaults").deployment),
+    savingsListed("vaults"),
   ).holdings.map((h) => h.id)
-  expect(savingsVaultSwapTargets("skySwitch")).toEqual(
+  expect(savingsVaultSwapTargets("vaults")).toEqual(
     new Map([
       [vault, [sky]],
       [sky, [vault]],
     ]),
   )
-  expect(savingsVaultSwapTargets("vaults")).toEqual(new Map([[vault, []]]))
 })

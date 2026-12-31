@@ -27,7 +27,6 @@ const PHASE_PRECEDENCE: readonly WithdrawalPhase[] = [
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
   "bridging",
   "recovered",
   "done",
@@ -77,7 +76,6 @@ export const GAS_LEG_UNDERWAY: ReadonlySet<WithdrawalPhase> = new Set<Withdrawal
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
   "done",
 ])
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {
+  deploymentHoldings,
   holdingCatalog,
-  pinnedHoldings,
   pinnedOxideDeployment,
   type DeploymentHoldings,
 } from "@obsidion/core/oxide"
@@ -9,7 +9,6 @@ import {
   boundRails,
   derived,
   memoryStore,
-  recoverableRails,
   service,
   vaultSwapTargets,
   type BalanceEntry,
@@ -19,76 +18,54 @@ import {
   type RecordSet,
 } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
-import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"
 import { liveMoveRails, moveRails } from "../../../src/flows/savings/movesSession"
 
 type Routes = Parameters<typeof moveRails>[2]
 
+const SKY = "fea-sky-v6b"
+const VAULT = "fea-vault-psm-v6b"
+
 /** Ports that count how many executor ports were built. */
 const countingRoutes = () => {
   const built = { executorPorts: 0 }
-  const routes: Routes = {
-    sky: () => ({ rail: "skyEscrow" } as ReturnType<Routes["sky"]>),
-    executor: () => {
-      built.executorPorts += 1
-      return { rail: "executor" } as ReturnType<Routes["executor"]>
-    },
+  const routes: Routes = () => {
+    built.executorPorts += 1
+    return {} as ReturnType<Routes>
   }
   return { routes, built }
 }
 
-/** Each bound rail, with its holdings and the ones that take a move in. */
+/** Each bound rail's holdings, and the ones that take a move in. */
 const shown = (rails: readonly BoundRail[]) =>
   rails.map((rail: BoundRail) =>
     rail((r) => ({
-      rail: r.routes.rail,
       holdings: r.holdings.map((h) => h.id),
       listed: r.holdings.filter((h) => r.listed.has(h.id)).map((h) => h.id),
     })),
   )
 
-/** The rails `listed` binds over `deployment` for an account that holds no vault. */
-const bind = (deployment: DeploymentHoldings, listed: readonly string[] | undefined) => {
-  const { routes, built } = countingRoutes()
-  const { holdings } = holdingCatalog(deployment, listed)
-  const rails = shown(moveRails(deployment.holdings, holdings, routes, false)).map(
-    ({ rail, holdings }) => ({ rail, holdings }),
-  )
-  return { rails, executorPorts: built.executorPorts }
-}
-
-const pinned = (manifest: unknown, portal: string) =>
-  pinnedHoldings(pinnedOxideDeployment(manifest, { portal }))
-
 /**
- * Staging's second deployment with a `Psm` vault on its own bridge; `skyConverter` adds the Sky
- * converter adapter to its executor. `named` has the profile name the vault as a savings portal
- * `psm` in place of the manifest's feature.
+ * Staging's second deployment with the Sky converter adapter on its executor and a `Psm` vault on a
+ * bridge of its own. The profile names Sky, and the vault too when `named`, in place of the
+ * manifest's feature.
  */
-function withVault(skyConverter = false, named = false): DeploymentHoldings {
+function withVaults(named = false): DeploymentHoldings {
   const entry = staging.deployments[1]!
+  const multistep = entry.features["fea-multistep-v6c"]!
+  const adapter = { skyConverterAdapter: "0x0000000000000000000000000000000000000ad3" }
   const vault = {
     project: "position",
     bridges: { main: "brg-tst-v6b", position: "brg-shr-v6b" },
     contracts: {},
     variables: { conversion: "Psm" },
   }
-  const multistep = entry.features["fea-multistep-v6c"]!
-  const adapter = { skyConverterAdapter: "0x0000000000000000000000000000000000000ad3" }
   const features = {
     ...entry.features,
-    ...(named ? {} : { "fea-vault-psm-v6b": vault }),
-    ...(skyConverter
-      ? {
-          "fea-multistep-v6c": {
-            ...multistep,
-            contracts: { ...multistep.contracts, ...adapter },
-          },
-        }
-      : {}),
+    ...(named ? {} : { [VAULT]: vault }),
+    "fea-multistep-v6c": { ...multistep, contracts: { ...multistep.contracts, ...adapter } },
   }
-  const tst = entry.bridges[1]!
+  const [susds, tst] = [entry.bridges[0]!, entry.bridges[1]!]
   const [token, portal] = [
     "0x00000000000000000000000000000000000005a1",
     "0x00000000000000000000000000000000000005a2",
@@ -110,96 +87,54 @@ function withVault(skyConverter = false, named = false): DeploymentHoldings {
       { ...entry, bridges: [...entry.bridges, shares], features },
     ],
   }
-  const savings = [{ id: "psm", portal: shares.portal, base: tst.portal, conversion: "Psm" }]
-  return pinnedHoldings(
-    pinnedOxideDeployment(manifest, { portal: tst.portal }),
-    named ? savings : undefined,
-  )
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: tst.portal })
+  return deploymentHoldings(deployment, [
+    { id: SKY, portal: susds.portal, base: tst.portal, conversion: "DaiUsds" },
+    ...(named ? [{ id: "psm", portal, base: tst.portal, conversion: "Psm" }] : []),
+  ])
 }
 
 describe("moveRails", () => {
-  const committed = [staging, prod].flatMap((manifest) =>
-    manifest.deployments.map((entry) => pinned(manifest, entry.bridges[0]!.portal)),
-  )
-
-  it("binds only the Sky rail on every committed staging and production deployment", () => {
-    for (const deployment of committed) {
-      const sky = deployment.holdings.map((h) => h.id)
-      for (const listed of [undefined, [], sky]) {
-        expect(bind(deployment, listed)).toEqual({
-          rails: [{ rail: "skyEscrow", holdings: sky }],
-          executorPorts: 0,
-        })
-      }
-    }
-  })
-
-  const SKY_ONLY = [{ rail: "skyEscrow", holdings: ["fea-sky-v6b"] }]
   it.each([
-    ["a vault, with only Sky listed", false, ["fea-sky-v6b"], SKY_ONLY],
-    [
-      "a vault, with the vault listed",
-      false,
-      ["fea-vault-psm-v6b"],
-      [{ rail: "executor", holdings: ["fea-vault-psm-v6b"] }, ...SKY_ONLY],
-    ],
-    [
-      "Sky's view, with only Sky listed",
-      true,
-      ["fea-sky-v6b"],
-      [{ rail: "executor", holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"] }, ...SKY_ONLY],
-    ],
-  ])("binds the executor rail only for a listed holding on it: %s", (_, view, listed, rails) => {
-    expect(bind(withVault(view), listed)).toEqual({
-      rails,
-      executorPorts: rails.length - 1,
-    })
-  })
-
-  it("moves Sky's holding on the executor when its executor has the Sky converter adapter", () => {
-    const deployment = withVault(true)
-    const { routes } = countingRoutes()
-    const { holdings } = holdingCatalog(deployment, ["fea-sky-v6b", "fea-vault-psm-v6b"])
+    ["Sky alone listed", [SKY]],
+    ["the vault alone listed", [VAULT]],
+    ["both listed", [VAULT, SKY]],
+  ])("binds one rail over every holding, and only a listed one takes a move in: %s", (_, ids) => {
+    const deployment = withVaults()
+    const { routes, built } = countingRoutes()
+    const { holdings } = holdingCatalog(deployment, ids)
     expect(shown(moveRails(deployment.holdings, holdings, routes, false))).toEqual([
-      {
-        rail: "executor",
-        holdings: ["fea-vault-psm-v6b", "fea-sky-v6b"],
-        listed: ["fea-vault-psm-v6b", "fea-sky-v6b"],
-      },
-      { rail: "skyEscrow", holdings: ["fea-sky-v6b"], listed: ["fea-sky-v6b"] },
+      { holdings: [VAULT, SKY], listed: ids },
     ])
+    expect(built.executorPorts).toBe(1)
   })
 
   it("offers Sky and a vault as each other's swap targets, whether the manifest or the profile names the vault", () => {
-    const routes: Routes = {
-      sky: () => ({ rail: "skyEscrow" } as ReturnType<Routes["sky"]>),
-      executor: () => ({ rail: "executor", vaultSwap: {} } as ReturnType<Routes["executor"]>),
-    }
     for (const [named, vault] of [
-      [false, "fea-vault-psm-v6b"],
+      [false, VAULT],
       [true, "psm"],
     ] as const) {
-      const deployment = withVault(true, named)
-      const { holdings } = holdingCatalog(deployment, ["fea-sky-v6b", vault])
+      const deployment = withVaults(named)
+      const { holdings } = holdingCatalog(deployment, [SKY, vault])
+      const { routes } = countingRoutes()
       const targets = vaultSwapTargets(moveRails(deployment.holdings, holdings, routes, false))
-      expect(targets.get("fea-sky-v6b")).toEqual([vault])
-      expect(targets.get(vault)).toEqual(["fea-sky-v6b"])
+      expect(targets.get(SKY)).toEqual([vault])
+      expect(targets.get(vault)).toEqual([SKY])
     }
   })
 })
 
+const SCOPE = "sandbox:0xacc"
+const loaded = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
+
 describe("liveMoveRails", () => {
-  const SCOPE = "sandbox:0xacc"
-  const VAULT = "fea-vault-psm-v6b"
-  const SKY = "fea-sky-v6b"
-  const deployment = withVault()
+  const deployment = withVaults()
   const shareToken = deployment.holdings.find((h) => h.id === VAULT)!.l2Token
   const move = (phase: MoveRecord["phase"]) =>
-    ({ id: "m1", holdingId: VAULT, rail: "executor", direction: "in", phase } as MoveRecord)
-  const loaded = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
+    ({ id: "m1", holdingId: VAULT, direction: "in", phase } as MoveRecord)
 
-  /** The profile lists only Sky; the account's moves and share balances are stores. */
-  const live = (moves: MoveRecord[], shares: bigint) => {
+  /** The profile lists no holding; the account's moves and share balances are stores. */
+  const live = (moves: MoveRecord[], shares: bigint, { holdings } = deployment) => {
     const { routes, built } = countingRoutes()
     const movesStore = memoryStore(loaded(moves))
     const entry: BalanceEntry = {
@@ -209,9 +144,8 @@ describe("liveMoveRails", () => {
       updatedAt: 1,
     } as BalanceEntry
     const balances = memoryStore(loaded([entry]))
-    const { holdings: listed } = holdingCatalog(deployment, [SKY])
     const sighted = memoryStore(false)
-    const rails = liveMoveRails(deployment.holdings, listed, routes, {
+    const rails = liveMoveRails(holdings, [], routes, {
       moves: movesStore.readonly,
       balances: balances.readonly,
       sighted: sighted.readonly,
@@ -220,24 +154,15 @@ describe("liveMoveRails", () => {
     return { rails, built, movesStore, balances, sighted }
   }
 
-  const SKY_ONLY = [{ rail: "skyEscrow", holdings: [SKY], listed: [SKY] }]
-  // An unlisted vault's funds can leave, and a move in is refused (`move.exitOnly`).
-  const EXIT_ONLY = [{ rail: "executor", holdings: [VAULT], listed: [] }, ...SKY_ONLY]
+  // An unlisted holding's funds can leave, and a move in is refused (`move.exitOnly`).
+  const EXIT_ONLY = [{ holdings: [VAULT, SKY], listed: [] }]
 
-  it("binds an unlisted vault's rail, exit-only, while the account has an unfinished move on it", () => {
+  it("binds an unlisted vault's rail, exit-only, while the account has an unfinished move", () => {
     const { rails, built, movesStore } = live([move("burned")], 0n)
     expect(shown(rails.get())).toEqual(EXIT_ONLY)
     expect(built.executorPorts).toBe(1)
     movesStore.set(loaded([move("claimed")]))
-    expect(shown(rails.get())).toEqual(SKY_ONLY)
-  })
-
-  it("binds an unlisted vault's rail while a swap out of Sky into it is unfinished", () => {
-    const out = { ...move("burned"), holdingId: SKY, intoHoldingId: VAULT } as MoveRecord
-    const { rails, movesStore } = live([out], 0n)
-    expect(shown(rails.get())).toEqual(EXIT_ONLY)
-    movesStore.set(loaded([{ ...out, phase: "claimed" } as MoveRecord]))
-    expect(shown(rails.get())).toEqual(SKY_ONLY)
+    expect(rails.get()).toEqual([])
   })
 
   it("binds an unlisted vault's rail, exit-only, while the account holds its shares", () => {
@@ -248,33 +173,26 @@ describe("liveMoveRails", () => {
 
   it("binds an unlisted vault's rail, exit-only, once the rescan sights a burn the moves engine may own", () => {
     const { rails, built, sighted } = live([], 0n)
-    expect(shown(rails.get())).toEqual(SKY_ONLY)
+    expect(rails.get()).toEqual([])
     sighted.set(true)
     expect(shown(rails.get())).toEqual(EXIT_ONLY)
     expect(built.executorPorts).toBe(1)
   })
 
-  it("binds no executor rail for a sighting on a deployment with no vault", () => {
-    const { routes, built } = countingRoutes()
-    const sky = pinned(staging, staging.deployments[0]!.bridges[0]!.portal)
-    const none = memoryStore(loaded<never>([]))
-    const rails = liveMoveRails(sky.holdings, holdingCatalog(sky, undefined).holdings, routes, {
-      moves: none.readonly,
-      balances: none.readonly,
-      sighted: memoryStore(true).readonly,
-      scope: SCOPE,
-    })
-    expect(shown(rails.get()).map((bound) => bound.rail)).toEqual(["skyEscrow"])
+  it("binds no rail for a sighting on a deployment with no vault", () => {
+    const { rails, built, sighted } = live([], 0n, { holdings: [], rejected: [] })
+    sighted.set(true)
+    expect(rails.get()).toEqual([])
     expect(built.executorPorts).toBe(0)
   })
 
-  it("binds no executor rail and builds no executor port for an account with neither", () => {
+  it("binds no rail and builds no executor port for an account with neither", () => {
     const { rails, built, balances } = live([move("claimed")], 0n)
-    expect(shown(rails.get())).toEqual(SKY_ONLY)
+    expect(rails.get()).toEqual([])
     // Shares on another account's scope are not this account's.
     const other = { scope: "sandbox:0xother", token: shareToken, atomic: 5n, updatedAt: 1 }
     balances.set(loaded([other as BalanceEntry]))
-    expect(shown(rails.get())).toEqual(SKY_ONLY)
+    expect(rails.get()).toEqual([])
     expect(built.executorPorts).toBe(0)
   })
 
@@ -287,42 +205,22 @@ describe("liveMoveRails", () => {
     expect(rails.get()).toBe(first)
     expect(built.executorPorts).toBe(1)
   })
-})
 
-describe("boundRails", () => {
-  const SCOPE = "sandbox:0xacc"
-  const deployment = withVault()
-  const shareToken = deployment.holdings.find((h) => h.id === "fea-vault-psm-v6b")!.l2Token
-  const loaded = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
-
-  it("offers an unlisted vault's recovery once its shares arrive after the ports are built", async () => {
-    const recover = async () => ({ to: shareToken, data: "0x" as const })
-    const routes: Routes = {
-      sky: () => ({ rail: "skyEscrow", recover } as unknown as ReturnType<Routes["sky"]>),
-      executor: () => ({ rail: "executor", recover } as unknown as ReturnType<Routes["executor"]>),
-    }
-    const moves = memoryStore(loaded<MoveRecord>([]))
-    const balances = memoryStore(loaded<BalanceEntry>([]))
-    const { holdings: listed } = holdingCatalog(deployment, ["fea-sky-v6b"])
-    const account = {
-      moves: moves.readonly,
-      balances: balances.readonly,
-      sighted: memoryStore(false).readonly,
-    }
-    const rails = liveMoveRails(deployment.holdings, listed, routes, { ...account, scope: SCOPE })
+  it("reaches a reader of the bound rails once shares arrive after the ports are built", async () => {
+    const { rails, balances } = live([], 0n)
     const ports = service("movePorts", { from: [], retry: "manual" }, async () => ({
       rails,
       account: {} as MovesAccount,
     }))
     await ports.ready()
-    const recoverable = derived([boundRails(ports)], recoverableRails)
-    const seen: ReadonlySet<string>[] = []
-    recoverable.subscribe(() => seen.push(recoverable.get()))
-    expect([...recoverable.get()]).toEqual(["skyEscrow"])
+    const bound = derived([boundRails(ports)], (rails) => rails.length > 0)
+    const seen: boolean[] = []
+    bound.subscribe(() => seen.push(bound.get()))
+    expect(bound.get()).toBe(false)
     const entry = { scope: SCOPE, token: shareToken, atomic: 5n, updatedAt: 1 } as BalanceEntry
     balances.set(loaded([entry]))
-    expect([...recoverable.get()]).toEqual(["executor", "skyEscrow"])
+    expect(bound.get()).toBe(true)
     await Promise.resolve()
-    expect(seen.map((rails) => [...rails])).toEqual([["executor", "skyEscrow"]])
+    expect(seen).toEqual([true])
   })
 })

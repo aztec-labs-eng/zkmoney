@@ -35,7 +35,7 @@ import { coversFastTip, selectFasterBlocked, selectSpeedTip } from "../../withdr
 import { defaultGas } from "../../withdraw/gasShare"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
-/** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
+/** How the burn leaves: straight to the recipient, through a swap, or across a bridge. */
 export type WithdrawRoute =
   | { kind: "direct"; quote: FreshQuote }
   | { kind: "swap"; quote: FreshQuote }
@@ -151,7 +151,7 @@ export interface WithdrawBalance {
 /** USDC and USDT on Ethereum. */
 const STABLE_DECIMALS = 6
 export const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
-/** Over a bridge's fixed fees, DAI enough for a quote that prices its escrow tip and Across fee. */
+/** Over a bridge's fixed fees, DAI enough for a quote that prices its release tip and Across fee. */
 const FLOOR_PROBE = 100n * 10n ** BigInt(DEFAULT_DECIMALS)
 
 /** The key a bridge answer is kept under: its chain, token and amount, whatever the tip. */
@@ -297,7 +297,7 @@ export type WithdrawAsks = ReturnType<typeof withdrawAsks>
 /**
  * The bridge ask for From, over the balance too, so its fee shows beside the shortfall; under the
  * bridge's fixed fees (the main quote's floor) no amount can bridge, so a probe above them prices
- * the escrow tip instead.
+ * the release tip instead.
  */
 export function bridgeAsk(
   asks: WithdrawAsks,
