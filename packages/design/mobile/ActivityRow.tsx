@@ -1,5 +1,4 @@
 import { Pressable, View } from "react-native"
-import { CoinIcon } from "./CoinIcon"
 import { CornerBadge, type CornerState } from "./Disc"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
@@ -29,8 +28,6 @@ export interface ActivityRowProps {
   tone?: ActivityTone
   /** The tile's glyph. */
   icon: IconName
-  /** The symbol of the coin that fills the tile in the glyph's place, such as a vault's. */
-  coin?: string
   /** The mark on the tile's corner, and what it says to a screen reader. */
   badge?: { state: CornerState; label: string }
   /** Buttons under the row, such as Share. */
@@ -48,7 +45,6 @@ export function ActivityRow({
   amount,
   tone = "out",
   icon,
-  coin,
   badge,
   actions = [],
   onPress,
@@ -59,13 +55,9 @@ export function ActivityRow({
   const top = (
     <>
       <View>
-        {coin ? (
-          <CoinIcon symbol={coin} size={size.rowMark} />
-        ) : (
-          <View style={styles.mark}>
-            <Icon name={icon} size={size.rowGlyph} color={color.textPrimary} />
-          </View>
-        )}
+        <View style={styles.mark}>
+          <Icon name={icon} size={size.rowGlyph} color={color.textPrimary} />
+        </View>
         {badge && <CornerBadge {...badge} size={size.rowBadge} ring="tile" />}
       </View>
       <View style={styles.who}>

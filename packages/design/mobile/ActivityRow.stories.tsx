@@ -58,7 +58,6 @@ export const SavingsMove: Story = {
     counterparty: "USDC vault",
     detail: "Moved from Wallet",
     amount: "$2,259.50",
-    coin: "USDC",
   },
 }
 
@@ -68,7 +67,6 @@ export const Delayed: Story = {
     timestamp: "",
     detail: "Delayed",
     amount: "$40.00",
-    coin: "USDS",
     badge: { state: "waiting", label: "Delayed" },
   },
 }
@@ -78,7 +76,6 @@ export const NeedsRecovery: Story = {
     counterparty: "USDS vault",
     detail: "Needs recovery",
     amount: "$40.00",
-    coin: "USDS",
     badge: { state: "recovery", label: "Needs recovery" },
   },
 }

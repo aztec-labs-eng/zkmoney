@@ -56,7 +56,6 @@ test("a row says what the page words, its time by the hour under its day and wit
     amount: "$10.00",
     tone: "out",
     icon: "arrow-up-right",
-    coin: "USDS",
   }
   const shown = {
     counterparty: words.title,
@@ -65,7 +64,6 @@ test("a row says what the page words, its time by the hour under its day and wit
     amount: words.amount,
     tone: words.tone,
     icon: words.icon,
-    coin: words.coin,
   }
   assert.deepEqual(rowView(item, words, now, false), shown)
   assert.deepEqual(rowView(item, words, now, true), { ...shown, timestamp: rowDate(item.ts, now) })
