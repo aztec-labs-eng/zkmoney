@@ -6,8 +6,6 @@ export default {
   releasingTo: "Releasing to {chain}",
   waiting: {
     finalization: "Waiting for your finalization",
-    swap: "Waiting for your swap",
-    recovery: "Waiting for your recovery",
   },
   recipientAlias: {
     registration: "Registration address",
@@ -30,7 +28,6 @@ export default {
     network: "Network",
     l1Tx: "Ethereum Tx",
     finalizationTx: "Finalization Tx",
-    swapTx: "Swap Tx",
     // Proposed: a bridge-out's delivery on its destination chain, such as "Base Tx".
     chainTx: "{chain} Tx",
     recoveredTo: "Recovered to",

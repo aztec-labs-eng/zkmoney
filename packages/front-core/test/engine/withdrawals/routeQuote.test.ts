@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A route's fee: the direct route off the executor alone, the floor it sets, and when it settles. */
 import { describe, expect, it } from "vitest"
-import { formatUnits, type Address } from "viem"
+import { formatUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   directQuote,
@@ -85,50 +85,31 @@ describe("settledFloor", () => {
 })
 
 describe("simulateSwapForTuple", () => {
-  const PORTAL = `0x${"70".repeat(20)}` as Address
   const tuple = {
-    portal: PORTAL,
+    portal: `0x${"70".repeat(20)}`,
     token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
   }
 
-  it("refuses an ETH payout where the executor has no swap adapters", async () => {
-    const page = {
-      chain: {
-        // A bridge-out's adapters, but no Uniswap V3 or WETH one.
-        multiStepExecutor: async () => ({
-          id: "fea-multistep",
-          address: `0x${"e0".repeat(20)}`,
-          adapters: { makerPsm: `0x${"a1".repeat(20)}`, across: `0x${"a3".repeat(20)}` },
-        }),
-      },
-    }
-    await expect(
-      simulateSwapForTuple(
-        { output: "ETH", amountAtomic: 100n * 10n ** 18n },
-        tuple as never,
-        page as never,
-      ),
-    ).rejects.toMatchObject({ code: "config.invalid" })
-  })
-
-  it("prices a payout on the stablecoin executor where the multi-step one lacks the route's adapters", async () => {
-    const page = {
-      chain: {
-        multiStepExecutor: async () => ({
-          id: "fea-multistep",
-          address: `0x${"e0".repeat(20)}`,
-          adapters: { makerPsm: `0x${"a1".repeat(20)}` },
-        }),
-        withdrawalExecutorAt: (address: Address) => ({
-          read: async () => ({ address, kind: "plain", portal: PORTAL, fee: FEE }),
-        }),
-      },
-    }
-    // USDT converts through Curve, which this executor has no adapter for.
-    expect(await simulateSwapForTuple({ output: "USDT" }, tuple as never, page as never)).toEqual({
-      fee: fee(0n),
-    })
-  })
+  // A bridge-out's adapters, but no Uniswap V3, WETH or Curve one.
+  it.each(["ETH", "USDT"] as const)(
+    "refuses a payout in %s where the executor lacks its adapters",
+    async (output) => {
+      const page = {
+        chain: {
+          multiStepExecutor: async () => ({
+            id: "fea-multistep",
+            address: `0x${"e0".repeat(20)}`,
+            adapters: { makerPsm: `0x${"a1".repeat(20)}`, across: `0x${"a3".repeat(20)}` },
+          }),
+        },
+      }
+      await expect(
+        simulateSwapForTuple(
+          { output, amountAtomic: 100n * 10n ** 18n },
+          tuple as never,
+          page as never,
+        ),
+      ).rejects.toMatchObject({ code: "config.invalid" })
+    },
+  )
 })

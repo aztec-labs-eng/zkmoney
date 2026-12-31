@@ -8,6 +8,7 @@ import { PortalLink } from "@oxide/oxide-lib/types.js"
 import type { Hex } from "viem"
 import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { EXECUTOR_PROJECT } from "@obsidion/core/oxide"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
 import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
@@ -145,7 +146,15 @@ async function deploySourcePortal(
     portal: d.tokenPortal,
     token: d.testToken,
     l2Token: token.address.toString(),
-    plainWithdrawalExecutor: d.plainWithdrawalExecutor,
+    features: [
+      {
+        id: "fea-multistep-harness",
+        project: EXECUTOR_PROJECT,
+        bridges: {},
+        contracts: { multiStepExecutor: d.multiStepExecutor },
+        variables: {},
+      },
+    ],
     rollupVersion: String(rollupVersion),
   } as OxideEnvTuple
   return {

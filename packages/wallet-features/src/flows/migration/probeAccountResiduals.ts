@@ -25,6 +25,7 @@ import {
   PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   type SourceChainKeys,
+  isSkyHolding,
 } from "@obsidion/front-core/headless"
 import {
   detectHistoricDeployments,
@@ -237,7 +238,7 @@ export async function probeAccountResiduals(
     throw new WalletError("config.unread", "The oxide manifest could not be read", { cause: error })
   })
   const products = holdings.holdings
-    .filter((h) => h.rail === "skyEscrow")
+    .filter(isSkyHolding)
     .map((h) => ({ tuple: h.held.tuple, symbol: "sUSDS" }))
   const detected = await detectHistoricDeployments({
     ...config.oxideProfile,

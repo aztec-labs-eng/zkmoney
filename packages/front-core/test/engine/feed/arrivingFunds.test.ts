@@ -48,7 +48,6 @@ const move = (patch: Partial<MoveRecord>): MoveRecord =>
   ({
     id: "w1",
     holdingId: "fea-sky",
-    rail: "executor",
     direction: "in",
     withdrawalLocalId: "w1",
     amount: 800n * E18,
@@ -69,14 +68,14 @@ const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
 
 const deposited = (amount: bigint) => ({ inboxIndex: 1n, amount, at: 1_000 })
 
-/** A move's burn: 800 DAI, its release tip, and the escrow's tip. */
+/** A move's burn: 800 DAI and its release tip. */
 const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
   ({
     localId: "w1",
     amount: "800",
     rawAmount: (800n * E18).toString(),
     relayerTip: (E18 / 10n).toString(),
-    skyMove: { direction: "in", relayerTip: (E18 / 2n).toString() },
+    vaultMove: { nonce: "0x01" },
     tokenSymbol: "DAI",
     phase,
     startTime: 1_000,
@@ -325,7 +324,7 @@ describe("arrivingFunds", () => {
     expect(at({ "fea-other": 900 })).toBe(10n * E18)
   })
 
-  it("clears a claimed move into the only holding listed, a vault on the executor", () => {
+  it("clears a claimed move into a vault of a 6-decimal asset", () => {
     const usdc = 10n * 10n ** 6n
     const claimed = move({
       holdingId: "fea-vault",

@@ -4,8 +4,7 @@
 # new implementation is a new factory and new SIPA addresses. Each factory pins the forwarding table, so a new table
 # is also a new factory. An earlier factory stays on chain, so its SIPAs still sweep. The controller does not take a
 # factory, so a new registration factory keeps the controller: the owner allows each factory of the whitelist before
-# the NameRegistry points at the controller. The accounts module owns the NameRegistry and the account factory. The
-# name-row module owns the deposit subsidy of each row.
+# the NameRegistry points at the controller. The accounts module owns the NameRegistry and the account factory.
 
 mixer = var.mixer
 
@@ -208,20 +207,6 @@ resource "check" "setResolverResult" {
   getter = "resolver"
   before = var.previousResolver
   equals = contracts.resolver.address
-}
-
-# Outputs
-
-output "depositSIPAFactory" {
-  value = contracts.depositSIPAFactory.address
-}
-
-output "registrationSIPAFactory" {
-  value = contracts.registrationSIPAFactory.address
-}
-
-output "addPasskeySIPAFactory" {
-  value = contracts.addPasskeySIPAFactory.address
 }
 
 # Each constructor or method below stores the address and does not call it.

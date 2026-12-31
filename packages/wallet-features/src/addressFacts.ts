@@ -162,7 +162,7 @@ export function selectAddressFactsRead(
 export type FreshAddressVerdict =
   | "fresh" // zero nonce, zero balance, no code, no local history
   | "history" // nonce or balance on L1
-  | "contract" // the escrow pays ETH with a plain call, so a contract that rejects ETH strands it
+  | "contract" // the executor pays ETH with a plain call, so a contract that rejects ETH strands it
   | "withdrew-before" // a withdrawal record or a saved-recipient L1 contact names it
   | "linked-deposit" // a deposit record or deposit-attested L1 contact: it funded the account
   | "unknown" // a read did not answer
