@@ -4,7 +4,7 @@
 set -euo pipefail
 TARGET="${1:?target required}"
 PACKAGE_PATH="${2:?package path required}"
-case "$TARGET" in staging | prod) ;; *) exit 1 ;; esac
+case "$TARGET" in dev | staging | prod) ;; *) exit 1 ;; esac
 DIST="${PACKAGE_PATH%/}/dist"
 SITE="${3:-$(basename "${PACKAGE_PATH%/}")}"
 [ -f "$DIST/index.html" ] || { echo "Missing build for $PACKAGE_PATH" >&2; exit 1; }

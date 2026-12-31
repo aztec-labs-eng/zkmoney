@@ -156,7 +156,7 @@ command, such as `ISOLATE=1` and its resources, which `scripts/test-all.sh` drop
 `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
+(`graph-check`, `debt-check`, `tf-check`, `flow-docs`, `stand-ins-only`). `debt-check` checks the refactor's
 debt rules over what HEAD adds since its merge base with the target branch (CI3's `TARGET_BRANCH`,
 else `main`), or since HEAD's parent on that branch. CI3's clone holds one commit, so the check
 fetches the branch and deepens both histories until they meet. Its result depends on that branch,

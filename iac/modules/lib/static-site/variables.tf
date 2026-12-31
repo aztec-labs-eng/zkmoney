@@ -47,6 +47,12 @@ variable "viewer_request_function_code" {
   default     = null
 }
 
+variable "viewer_request_function_kvs_arn" {
+  description = "Optional CloudFront key-value store the viewer-request function reads."
+  type        = string
+  default     = null
+}
+
 variable "not_found_page" {
   description = "Optional bucket path served with HTTP 404 when a key is missing or denied."
   type        = string

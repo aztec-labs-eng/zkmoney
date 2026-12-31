@@ -8,7 +8,7 @@ The package is a standalone pnpm project outside the workspace, with its own loc
 cd packages/flow-docs
 corepack pnpm install
 corepack pnpm dev      # dev server on :5178; restart it after a flow changes
-corepack pnpm build    # static site in docs/.vitepress/dist
+corepack pnpm build    # static site in dist
 corepack pnpm check    # only checks that every reference resolves; needs no install
 ```
 
@@ -24,7 +24,7 @@ corepack pnpm check    # only checks that every reference resolves; needs no ins
 - A case names its `tests`, or says in `noTest` why it needs none. A test's `row` names one case of an `it.each` table in place of `title`.
 - `code` and `docs` are repository paths. `path#symbol` links to the symbol's declaration.
 
-The build fails when a title, path, symbol or screen no longer exists. The Test coverage page lists every UI E2E test, so a new spec that no flow links shows up there. The Headless tests page collects every flow's verdict.
+CI and the build fail when a title, path, symbol or screen no longer exists. The Test coverage page lists every UI E2E test, so a new spec that no flow links shows up there. The Headless tests page collects every flow's verdict.
 
 ## Update the wallet screens
 
@@ -35,3 +35,7 @@ corepack pnpm screens deposit    # one flow; no name captures all of them
 ```
 
 This needs a bootstrapped checkout and the web wallet's Playwright Chromium. See the [UI capture guide](../web-wallet/scripts/ui-capture/README.md).
+
+## Hosting
+
+[flows.dev.zk.money](https://flows.dev.zk.money) serves the site behind a password. The `Deploy Flow Docs` workflow publishes it after each merge to `main` that changes this package or the UI E2E tests. [Websites](../../iac/websites/README.md#flow-docs) describes the hosting and how to set the password.

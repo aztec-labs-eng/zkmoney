@@ -28,7 +28,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI roles, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
-| [`websites`](websites/README.md) | Marketing at the zone apex and `www` (short-link function, distribution, certificate, alias records, site bucket), and production `auth.zk.money` hosting and its CNAME | `<tier bucket>` / `iac/envs/<env>/websites/terraform.tfstate` | workstation; CI validates |
+| [`websites`](websites/README.md) | Marketing at the zone apex and `www` (short-link function, distribution, certificate, alias records, site bucket), production `auth.zk.money` hosting and its CNAME, and the internal flow docs on dev | `<tier bucket>` / `iac/envs/<env>/websites/terraform.tfstate` | workstation; CI validates |
 | [`oxide-periphery`](oxide-periphery/README.md) | Oxide periphery infrastructure for one wallet target. The first apply creates the Etherplan backend and records bucket before switch-over. | `<tier bucket>` / `iac/envs/<target>/oxide-periphery/terraform.tfstate` | workstation |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
@@ -47,12 +47,12 @@ The wallet's GitHub OIDC roles, including Oxide periphery deploys and static-sit
 
    | Root | SSO profile | Roles updated |
    | --- | --- | --- |
-   | `accounts/dev` | `zkmoney-dev` | App deploy, playground deploy, feature-config publish, Oxide periphery deploy (dev, devnext) |
+   | `accounts/dev` | `zkmoney-dev` | App deploy, playground deploy, feature-config publish, Oxide periphery deploy (dev, devnext), static-site publish |
    | `accounts/staging` | `zkmoney-staging` | App deploy, infra plan, preview, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
    | `accounts/prod` | `zkmoney-prod` | App deploy, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
    | `zkmoney-app` as staging | `zkmoney-staging` | Prod-backed wallet preview publish |
 
-   The account roots own the periphery and static-site role policies. Include `module.oxide_periphery_deploy` and, in staging/prod, `module.static_sites` when targeting those account plans/applies.
+   The account roots own the periphery and static-site role policies. Include `module.oxide_periphery_deploy` and `module.static_sites` when targeting those account plans/applies.
 
    For the staging app root's preview role, run `iac/scripts/tf.sh staging zkmoney-app init`, then plan/apply with `-target=module.web_wallet_prod_preview_publish`.
 

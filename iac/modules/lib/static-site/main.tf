@@ -50,11 +50,12 @@ resource "aws_cloudfront_cache_policy" "this" {
 }
 
 resource "aws_cloudfront_function" "viewer_request" {
-  count   = var.viewer_request_function_code == null ? 0 : 1
-  name    = var.bucket_name
-  runtime = "cloudfront-js-2.0"
-  publish = true
-  code    = var.viewer_request_function_code
+  count                        = var.viewer_request_function_code == null ? 0 : 1
+  name                         = var.bucket_name
+  runtime                      = "cloudfront-js-2.0"
+  publish                      = true
+  code                         = var.viewer_request_function_code
+  key_value_store_associations = var.viewer_request_function_kvs_arn == null ? null : [var.viewer_request_function_kvs_arn]
 }
 
 resource "aws_cloudfront_distribution" "this" {

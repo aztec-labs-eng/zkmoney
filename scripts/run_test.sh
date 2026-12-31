@@ -4,6 +4,7 @@
 #   scripts/run_test.sh <package> <package script> [args]      a package.json script, e.g. typecheck
 #   scripts/run_test.sh graph-check     the dependency graph, and the tests of the .github and .claude scripts and iac functions
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
+#   scripts/run_test.sh flow-docs       that every test, code path and screen the flow docs name exists
 #   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, and every package
 #                                       runner holds to it
 #   scripts/run_test.sh debt-check      the refactor's debt rules over what HEAD adds since its merge base with main
@@ -34,6 +35,9 @@ case "$1" in
     data=$(mktemp -d)
     trap 'rm -r "$data"' EXIT
     PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$data .github/scripts/tf-check.sh
+    ;;
+  flow-docs)
+    exec node packages/flow-docs/scripts/generate.mjs --check
     ;;
   debt-check)
     node --test 'scripts/*.test.mjs'

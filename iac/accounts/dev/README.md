@@ -19,6 +19,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 | `github-actions-admin-plyg` | AdministratorAccess, 2 h sessions | `environment:playground` | `AWS_DEPLOY_ROLE_PLYG` secret in `playground` |
 | `github-actions-feature-config-dev` | Publish `features/v6/current.json`, read two config-store facts, invalidate dev distributions | `environment:cdn-dev` | `AWS_ROLE_ARN` secret in `cdn-dev` |
 | `github-actions-preview-dev` | Publish and delete `previews/*` in `obsidion-dev-web-wallet`, read four wallet facts | `environment:preview-deployments` | `AWS_PREVIEW_ROLE_ARN_DEV` variable in `preview-deployments` |
+| `github-actions-static-sites-dev` | Publish the flow docs, read their hosting facts, invalidate dev distributions | `environment:sites-dev` | `AWS_ROLE_ARN` variable in `sites-dev` |
 | `github-actions-oxide-periphery-dev`, `github-actions-oxide-periphery-devnext` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-dev`, `environment:oxide-periphery-devnext` | `AWS_DEPLOYMENT_ROLE_ARN` variable in each ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 
 ## Apply
@@ -30,8 +31,8 @@ Keep plans and applies targeted while the `ci_cache` resources in dev state are 
 ```sh
 cd iac/accounts/dev
 AWS_PROFILE=zkmoney-dev terraform init -lockfile=readonly
-AWS_PROFILE=zkmoney-dev terraform plan -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy -target=module.preview
-AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy -target=module.preview
+AWS_PROFILE=zkmoney-dev terraform plan -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy -target=module.preview -target=module.static_sites
+AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.deploy -target=module.plyg_deploy_role -target=module.playground -target=aws_iam_policy.admin_boundary -target=aws_iam_policy.deploy_boundary -target=module.feature_config_publish -target=module.oxide_periphery_deploy -target=module.preview -target=module.static_sites
 ```
 
 ## After apply
@@ -44,6 +45,7 @@ AWS_PROFILE=zkmoney-dev terraform apply -target=module.admin -target=module.depl
 | `plyg_name_servers` | The `plyg` NS record in the `zk.money` zone |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-dev` |
 | `preview_role_arn` | Variable `AWS_PREVIEW_ROLE_ARN_DEV` in GitHub environment `preview-deployments` |
+| `static_sites_role_arn` | Variable `AWS_ROLE_ARN` in GitHub environment `sites-dev`. Restrict the environment to `main` first |
 | `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environments `oxide-periphery-dev` and `oxide-periphery-devnext` |
 
 > [!NOTE]

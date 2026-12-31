@@ -19,6 +19,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `zk.money`, `www.zk.money` | `dev.zk.money` | `staging.zk.money` | Marketing site (not on dev), short links, and the app association files | Private S3, plus the apex's CloudFront Function; hosting and alias records in `iac/websites` | none |
 | `download.zk.money`, `docs.zk.money` | none | `download.staging.zk.money`, `docs.staging.zk.money` | Desktop download page and product docs | Private S3; hosting and CNAMEs in `iac/websites`, files published separately | none |
 | `auth.zk.money` | none | none | Production WebAuthn related-origins document | Private S3; hosting and CNAME in `iac/websites`, files published separately | none |
+| none | `flows.dev.zk.money` | none | Internal flow docs, behind a password | Private S3, plus a CloudFront Function; hosting and CNAME in `iac/websites`, files published separately | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
 | `*.zk.money` | none | none | Tag redirect to `wallet.zk.money/pay/<tag>`; `launch.` and `invite.` redirect to the wallet, carrying an invite as `?invite=`. `utm_*` parameters ride every redirect | CloudFront Function only | none |
 | none | `wallet-pr-<n>.dev.zk.money` | `wallet-pr-<n>.staging.zk.money` | Wallet PR previews on the tier's backend | S3 `previews/` | none |

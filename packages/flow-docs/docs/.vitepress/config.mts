@@ -4,6 +4,7 @@ import { sidebar } from "./generated.json"
 export default defineConfig({
   title: "zk.money flows",
   description: "How the main zk.money flows work, end to end, and the tests that cover them.",
+  outDir: "../dist",
   head: [["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }]],
   themeConfig: {
     logo: { light: "/logo.svg", dark: "/logo-dark.svg" },
