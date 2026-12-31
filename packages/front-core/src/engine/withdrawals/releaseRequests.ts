@@ -7,7 +7,6 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { withdrawalGasLimit } from "@obsidion/l1-contracts/relay_gas.js"
 import {
-  MAX_SPONSORED_CALLS,
   relayClock,
   relayExpired,
   withdrawalReleaseRelay,
@@ -23,7 +22,7 @@ import { getAddress, isAddressEqual, type Address, type Hex, type PublicClient }
 import type { WithdrawalRecord, WithdrawalRelay } from "../../core/services/bridge/types"
 import { canBuildRelease } from "../../core/services/bridge/withdrawalPhases"
 import { UNRECORDED_REQUEST_WAIT_MS } from "../deposits/broadcastRelays"
-import { WalletError } from "../errors"
+import { bestEffort, WalletError } from "../errors"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../moves/moveState"
 import {
   operationIndex,
@@ -41,6 +40,9 @@ import type { Withdrawals } from "./withdrawals"
 
 /** How often the burns are checked for a request they are owed. */
 export const RELEASE_REQUESTS_MS = 60_000
+
+/** The most owed burns a pass looks at. */
+export const OWED_BURNS_PER_PASS = 5
 
 /** What decides whether a burn's release is owed a request. */
 export interface ReleaseFacts {
@@ -60,7 +62,7 @@ export interface ReleaseFacts {
   hasFinalizationData: boolean
 }
 
-/** Whether a batch may still land, so its requests may still come to run. */
+/** Whether a batch may still land, so its request may still come to run. */
 const mayLand = (batch: OperationState | undefined) => batch === "local" || batch === "sent"
 
 /**
@@ -125,6 +127,9 @@ export interface OwedRelease {
 /** An owed burn before its finalization data is read. */
 type OwedBurn = Omit<OwedRelease, "finalizationData">
 
+/** Whether the batch of the burn's latest request failed, so the same attempt is owed again. */
+const batchFailed = ({ record, attempt }: OwedBurn) => record.relay?.attempt === attempt
+
 /**
  * Where a burn that left `portal` is released; undefined for a portal the page's deployment does
  * not list, or one whose bridge names no release contracts.
@@ -159,14 +164,12 @@ export function releaseRelay(burn: OwedRelease): PlannedRelay {
   )
 }
 
-/** A sponsored batch that requests releases, priced and ready to send. */
+/** A sponsored batch that requests one burn's release and holds nothing else, ready to send. */
 export interface ReleaseBatch {
   /** The background Operation it is sent as. */
   operationId: string
-  /** The burns it requests: those the allowance covers together. */
-  burns: readonly OwedRelease[]
-  /** The request of each burn, in the burns' order. */
-  requests: readonly RequestedRelay[]
+  burn: OwedRelease
+  request: RequestedRelay
   /**
    * Proves and sends the batch as its Operation, behind the user's own transactions. Resolves once
    * it is mined, or once the wait for that ends and the chain is left to settle the Operation.
@@ -178,7 +181,7 @@ export interface ReleaseBatch {
 export interface ReleaseRequestsDeps<N extends Needs> {
   /** The services a pass runs over: the wallet, and whatever `plan` builds its batch with. */
   needs: N
-  /** The session's database: a batch's hash and its requests are saved in one write. */
+  /** The session's database: a batch's hash and its request are saved in one write. */
   db: Pick<Database, "write">
   store: Pick<Withdrawals, "ready" | "list" | "apply">
   /** The session's Operations, which hold each batch's fate. */
@@ -203,33 +206,40 @@ export interface ReleaseRequestsDeps<N extends Needs> {
   /** True while the user's own transaction, or another background proof, runs. */
   busy(): boolean
   /**
-   * The batch that requests the releases of `burns` on the account's registered rail, priced at the
-   * L1 fees read now. Undefined while the account has no such rail or its allowance covers none of
-   * them. Throws `sponsorship.feesTooHigh` at fees above the rail's caps, which refuse every
-   * request alike.
+   * The batch that requests the release of the first of `burns` that the allowance covers, on the
+   * account's registered rail and priced at the L1 fees read now. Undefined while the account has
+   * no such rail or its allowance covers none of them. Throws `sponsorship.feesTooHigh` at fees
+   * above the rail's caps, which refuse every request alike.
    */
   plan(services: Ready<N>, burns: readonly OwedRelease[]): Promise<ReleaseBatch | undefined>
   now(): number
 }
 
 /**
- * Requests the release of each burn that {@link releaseOwed} says is owed one, at most
- * `MAX_SPONSORED_CALLS` a pass in one sponsored batch, oldest first. One the allowance does not
- * cover waits, and holds up no other. Each batch is a background Operation, saved as sent with its
- * requests before the node takes its tx. The Operation says from there whether the requests landed,
- * and a prune that drops the batch fails it, so they are owed again. No batch is sent while one may
- * still land.
+ * Requests the release of each burn that {@link releaseOwed} says is owed one. A request is public,
+ * and two in one batch would link the user's withdrawals (PI-2), so a pass sends one at most, in a
+ * batch of its own. A burn it cannot request holds up the others only if its last batch failed.
+ * Each batch is a background Operation, saved as sent with its request before the node takes its
+ * tx. The Operation says from there whether the request landed, and a prune that drops the batch
+ * fails it, so the request is owed again. No batch is sent while one may still land.
  */
 export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps<N>): Task {
   const { store, operations, db, now } = deps
   const records = () => store.list.get().records
-  /** The pass that last looked at each burn. One looks first at those not looked at the longest. */
-  const lookedAt = new Map<string, number>()
-  let passes = 0
+  /** The number of each burn's last turn. The burn that waited the longest for one goes first. */
+  const turns = new Map<string, number>()
+  let turn = 0
+  const takeTurn = ({ record }: OwedBurn) => turns.set(record.localId, ++turn)
+  /**
+   * A burn's place in line, the lowest first. One whose batch failed goes first, and alone: after
+   * a drop the next batch spends the same allowance note, and that nullifier would link another
+   * burn to this one (PI-2).
+   */
+  const placeOf = (burn: OwedBurn) => (batchFailed(burn) ? -1 : turns.get(burn.record.localId) ?? 0)
 
   /**
-   * The burns owed a request at `at`, each with where it is released, oldest first. None while a
-   * batch may still land.
+   * The burns owed a request at `at` that a pass looks at, in line, each with where it is released.
+   * None while a batch may still land.
    */
   const owedBurns = async (at: number, signal: AbortSignal): Promise<OwedBurn[]> => {
     const batches = operationIndex(operations.view.get().records)
@@ -258,19 +268,20 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
         { signal },
       ),
     )
-    const burns = owed
+    const line = owed
       .flatMap((burn): OwedBurn[] => {
         const deployment = deployments.get(portalOf(burn.record))
         return deployment ? [{ ...burn, deployment }] : []
       })
       .sort(
-        ({ record: a }, { record: b }) =>
-          (lookedAt.get(a.localId) ?? 0) - (lookedAt.get(b.localId) ?? 0) ||
-          a.startTime - b.startTime,
+        (a, b) =>
+          placeOf(a) - placeOf(b) ||
+          (a.record.relay?.deadline ?? 0) - (b.record.relay?.deadline ?? 0) ||
+          a.record.startTime - b.record.startTime,
       )
-      .slice(0, MAX_SPONSORED_CALLS)
-    passes += 1
-    for (const { record } of burns) lookedAt.set(record.localId, passes)
+    const burns = line.slice(0, line.some(batchFailed) ? 1 : OWED_BURNS_PER_PASS)
+    // Before the reads, so a pass that fails holds up no other burn.
+    for (const burn of burns) takeTurn(burn)
     // A relayer may have released a burn since the tracker read it.
     const spent = await within(
       Promise.all(
@@ -289,50 +300,55 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
     return burns.filter((_, i) => !spent[i])
   }
 
-  /** Each burn with its finalization data: its record's, else its owner's recovery events'. */
+  /** The burns whose finalization data can be read: from the record, else from recovery events. */
   const withData = async (
     services: Ready<N>,
     burns: readonly OwedBurn[],
     signal: AbortSignal,
   ): Promise<OwedRelease[]> => {
-    const data = await within(
+    const read = async (burn: OwedBurn): Promise<OwedRelease | undefined> => {
+      const { finalizationRequest } = burn.record
+      const finalizationData = finalizationRequest
+        ? decodeFinalizationData(Buffer.from(finalizationRequest.slice(2), "hex"))
+        : await deps.recoveredData(services, burn)
+      return finalizationData && { ...burn, finalizationData }
+    }
+    const found = await within(
       Promise.all(
-        burns.map((burn) => {
-          const { finalizationRequest } = burn.record
-          return finalizationRequest
-            ? decodeFinalizationData(Buffer.from(finalizationRequest.slice(2), "hex"))
-            : deps.recoveredData(services, burn)
-        }),
+        burns.map((burn) =>
+          bestEffort(
+            "withdrawal.stepUnfinished",
+            read(burn).catch((cause: unknown) => {
+              throw new WalletError("withdrawal.stepUnfinished", burn.record.l2TxHash, { cause })
+            }),
+          ),
+        ),
       ),
       "release data",
       { signal },
     )
-    return burns.flatMap((burn, i) => {
-      const finalizationData = data[i]
-      return finalizationData ? [{ ...burn, finalizationData }] : []
-    })
+    return found.filter((burn) => burn !== undefined)
   }
 
-  /** Saves `txHash` on the batch's Operation and each request on its record, or none of them. */
-  const saveSent = ({ operationId, burns, requests }: ReleaseBatch, txHash: string) =>
+  /** Saves `txHash` on the batch's Operation and the request on its burn's record, or neither. */
+  const saveSent = ({ operationId, burn, request }: ReleaseBatch, txHash: string) =>
     db.write(async (w) => {
       if (!(await operations.apply(operationId, { type: "sent", txHash }, w)))
         throw new WalletError("invariant", `release batch: no operation ${operationId} to send`)
-      for (const [i, { record, attempt }] of burns.entries()) {
-        const { requestId, deadline } = requests[i]!
-        const saved = await store.apply(
-          record.localId,
-          {
-            type: "relaySent",
-            relay: { requestId, deadline: Number(deadline), attempt, operationId },
-            replaces: record.relay?.requestId,
-            reorgEpoch: record.reorgEpoch,
-          },
-          w,
-        )
-        // Released, or taken back by a reorg, while the batch was proven.
-        if (!saved) throw new WalletError("withdrawal.recordMoved", record.localId)
-      }
+      const { record, attempt } = burn
+      const { requestId, deadline } = request
+      const saved = await store.apply(
+        record.localId,
+        {
+          type: "relaySent",
+          relay: { requestId, deadline: Number(deadline), attempt, operationId },
+          replaces: record.relay?.requestId,
+          reorgEpoch: record.reorgEpoch,
+        },
+        w,
+      )
+      // Released, or taken back by a reorg, while the batch was proven.
+      if (!saved) throw new WalletError("withdrawal.recordMoved", record.localId)
     })
 
   return task("releaseRequests", {
@@ -349,7 +365,10 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
       if (deps.busy()) return
       const burns = await withData(services, await owedBurns(now(), signal), signal)
       const batch = burns.length > 0 ? await deps.plan(services, burns) : undefined
-      await batch?.send((txHash) => saveSent(batch, txHash))
+      if (!batch) return
+      // Behind the others: the send can fail, and the request can expire unrun.
+      takeTurn(batch.burn)
+      await batch.send((txHash) => saveSent(batch, txHash))
     },
   })
 }

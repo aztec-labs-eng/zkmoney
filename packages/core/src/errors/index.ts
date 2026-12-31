@@ -18,7 +18,7 @@ export type ErrorCode =
   /** The node refused a send because this tab is not the active zk.money tab; `data.state` is its state. */
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
-  /** One withdrawal's tracking step failed this pass; `detail` is its L2 hash. */
+  /** One withdrawal's tracking or release request failed this pass; `detail` is its L2 hash. */
   | "withdrawal.stepUnfinished"
   /** A burn's record moved on while its release request was proven, so the request was not sent. */
   | "withdrawal.recordMoved"

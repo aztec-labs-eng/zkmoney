@@ -13,6 +13,7 @@ import {
 import type { Address, Hex } from "viem"
 import { vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { WalletError } from "../../../src/engine/errors"
 import { createOperations, type Operations } from "../../../src/engine/operations/operations"
 import { reorgPass } from "../../../src/engine/runtime/reorgPass"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
@@ -79,12 +80,14 @@ export const world = {
   clock: EXPIRED,
   /** How far the device's clock runs ahead of L1's, in ms. */
   ahead: 0,
+  /** How many batches its pages planned. */
+  batches: 0,
 }
 const runtimes: Runtime[] = []
 
 /** Before each case: an empty database, at the first moment a request counts as expired. */
 export function resetWorld() {
-  Object.assign(world, { backend: memoryBackend(), clock: EXPIRED, ahead: 0 })
+  Object.assign(world, { backend: memoryBackend(), clock: EXPIRED, ahead: 0, batches: 0 })
 }
 
 /** After each case. */
@@ -122,6 +125,8 @@ export async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     spentElsewhere: new Set<Hex>(),
     /** The finalization data the account's recovery events hold, by burn tx. */
     recovered: new Map<string, WithdrawalFinalizationData>(),
+    /** The burn txs whose recovery events fail to read. */
+    unreadable: new Set<string>(),
   }
   const reads = {
     rails: 0,
@@ -132,19 +137,20 @@ export async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     recovered: [] as string[],
   }
   const sponsor = {
-    /** The burns of each batch asked for, with the attempt each request is. */
+    /** The burns each batch was to be planned from, with the attempt each request is. */
     planned: [] as { localId: string; attempt: number }[][],
     /** The finalization data each burn's request was last built from, as a record keeps it. */
     data: new Map<string, Hex>(),
+    /** The burn whose release each batch the node took requests. */
     sent: [] as string[],
-    /** What a fresh page read of the first burn's request when `onTxHash` resolved, per send. */
+    /** What a fresh page read of the burn's request when `onTxHash` resolved, per send. */
     durable: [] as Awaited<ReturnType<typeof requestOf>>[],
     /** The records whose requests the allowance does not cover. */
     uncovered: new Set<string>(),
     /** Why the rail makes no batch, if it does not. */
     refusal: undefined as Error | undefined,
-    /** What happens while a batch is proven. */
-    whileProven: async () => {},
+    /** What happens while the batch that requests a burn's release is proven. */
+    whileProven: async (_localId: string) => {},
   }
   const state = { busy: false, rails: true }
   const reader = (spent: ReadonlySet<Hex>) =>
@@ -182,43 +188,45 @@ export async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     }),
     recoveredData: async (_services, { record }) => {
       reads.recovered.push(record.l2TxHash)
+      if (chain.unreadable.has(record.l2TxHash)) throw new WalletError("unknown", "unreadable")
       return chain.recovered.get(record.l2TxHash)
     },
     busy: () => state.busy,
     plan: async (_services, burns: readonly OwedRelease[]) => {
+      const batch = ++world.batches
       sponsor.planned.push(
         burns.map(({ record, attempt }) => ({ localId: record.localId, attempt })),
       )
       for (const { record, finalizationData } of burns)
         sponsor.data.set(record.localId, encoded(finalizationData))
       if (sponsor.refusal) throw sponsor.refusal
-      const covered = burns.filter(({ record }) => !sponsor.uncovered.has(record.localId))
-      if (covered.length === 0) return undefined
-      const batch = sponsor.planned.length
+      const burn = burns.find(({ record }) => !sponsor.uncovered.has(record.localId))
+      if (!burn) return undefined
+      const { localId } = burn.record
       const operationId = batchId(batch)
       const hash = batchHash(batch)
       return {
         operationId,
-        burns: covered,
-        requests: covered.map((_, i) => ({
-          requestId: requestId(batch * 100 + i),
+        burn,
+        request: {
+          requestId: requestId(batch * 100),
           deadline: BigInt(DEADLINE) + 86_400n * BigInt(batch),
           maxCost: 1n,
-        })),
+        },
         // The wait for the tx ends before the chain includes it, so the chain settles the Operation.
         send: async (onTxHash) => {
           const input = { operationId, flow: "withdraw", summary: "", background: true }
           await operations.begin(input)
           try {
-            await sponsor.whileProven()
+            await sponsor.whileProven(localId)
             await onTxHash(hash)
           } catch (err) {
             await operations.apply(operationId, { type: "failed", at: world.clock })
             throw err
           }
-          sponsor.durable.push(await requestOf(open(), Number(covered[0]!.record.localId.slice(1))))
+          sponsor.durable.push(await requestOf(open(), Number(localId.slice(1))))
           chain.txs.set(hash, "pending")
-          sponsor.sent.push(hash)
+          sponsor.sent.push(localId)
           operations.release(operationId)
         },
       }
@@ -248,10 +256,30 @@ export async function page(records: readonly ReturnType<typeof provenBurn>[]) {
     chain.txs.set(batchHash(batch), state)
     await operations.resolveSent(node as Parameters<Operations["resolveSent"]>[0])
   }
+  /** Runs `count` passes, and the chain includes the batch each one sends. */
+  const passes = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      await pass()
+      await settle(world.batches, "included")
+    }
+  }
   /** A prune drops a batch's tx, and the reorg pass sees it. */
   const prune = async (batch: number) => {
     chain.txs.set(batchHash(batch), "dropped")
     await reorg({ node, networkId: "0xnet" })
   }
-  return { ...stores, chain, reads, sponsor, state, record, request, backoffs, pass, settle, prune }
+  return {
+    ...stores,
+    chain,
+    reads,
+    sponsor,
+    state,
+    record,
+    request,
+    backoffs,
+    pass,
+    passes,
+    settle,
+    prune,
+  }
 }

@@ -42,7 +42,7 @@ const ROLLUP = `0x${"70".repeat(20)}`
 export const TX_HASH = `0x${"0c".repeat(32)}`
 
 /** The latest block's timestamp on the fake node and the fake L1, in seconds: 2033, so a request dated by it is live. */
-const CHAIN_NOW = 2_000_000_000n
+export const CHAIN_NOW = 2_000_000_000n
 /** The deadline of a request made at `CHAIN_NOW`: the longest the ledger takes. */
 export const RELAY_DEADLINE = 2_000_085_800
 /** The deadline of a registered user's request made at `CHAIN_NOW`: two hours later. */

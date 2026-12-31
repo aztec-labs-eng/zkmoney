@@ -1,10 +1,11 @@
 /**
- * What the session gives the Task that requests releases: the sponsored batch on the account's
- * registered rail, and the finalization data of a burn whose record keeps none.
+ * What the session gives the Task that requests releases: a request's sponsored batch on the
+ * account's registered rail, and the finalization data of a burn whose record keeps none.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import {
+  BATCH_FEE_ROOM,
   RAIL_REGISTERED,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -19,8 +20,8 @@ import {
 } from "@obsidion/sdk"
 import {
   WalletError,
+  allowanceCovers,
   batchAllowance,
-  coveredRelays,
   noteSubscribed,
   relayQuoteReads,
   releaseRelay,
@@ -69,11 +70,11 @@ export async function recoveredFinalizationData(
 export type ReleaseSession = SponsorParts & RunSession & { page: Pick<Page, "platform"> }
 
 /**
- * The batch that requests the releases of the `burns` that the allowance covers: only the FPC's
- * relay calls, charged their sum, sent as a background Operation of its own. Undefined where it
+ * The batch that requests the release of the first of `burns` that the allowance covers: one relay
+ * call of the FPC and nothing else, sent as a background Operation of its own. Undefined where it
  * covers none, and while the account is not registered: it has no rail to request on.
  */
-export async function planReleaseRequests(
+export async function planReleaseRequest(
   session: ReleaseSession,
   { wallet, account, contractService }: ReleaseRequester,
   burns: readonly OwedRelease[],
@@ -90,30 +91,33 @@ export async function planReleaseRequests(
     return undefined
   }
   const allowance = await batchAllowance({ wallet, account }, sponsor)
-  const priced = await buildSponsoredRelays(
+  const { calls, requests } = await buildSponsoredRelays(
     wallet,
     relayQuoteReads(page.chain),
     sponsor,
     burns.map(releaseRelay),
   )
-  const requested = coveredRelays(allowance, priced)
-  if (requested.kept.length === 0) return undefined
+  const covered = requests.findIndex(({ maxCost }) =>
+    allowanceCovers(allowance, BATCH_FEE_ROOM + maxCost),
+  )
+  if (covered < 0) return undefined
+  const request = requests[covered]!
   const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   const user = account.getAddress()
   const payer = sponsor.payer ?? user
   const operationId = nextOperationId("withdraw")
   return {
     operationId,
-    burns: requested.kept.map((i) => burns[i]!),
-    requests: requested.requests,
+    burn: burns[covered]!,
+    request,
     async send(onTxHash) {
       const common = {
         fpcAddress,
         fpcArtifact,
         railId,
         user: payer,
-        innerCalls: requested.calls,
-        charge: requested.charge,
+        innerCalls: [calls[covered]!],
+        charge: request.maxCost,
       }
       const payload = subscribe
         ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })

@@ -168,7 +168,7 @@ import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithd
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
-import { planReleaseRequests, recoveredFinalizationData } from "./withdraw/releaseRequester"
+import { planReleaseRequest, recoveredFinalizationData } from "./withdraw/releaseRequester"
 import { bugReportChecks, type FixedBugReports } from "./settings/bugReportChecks"
 import {
   rescanWithdrawals,
@@ -764,7 +764,7 @@ export function sessionFront(
           l1: () => page.chain.l1Client(),
           recoveredData: recoveredFinalizationData,
           busy: () => provingBusy(page.prover.state.get()),
-          plan: (services, burns) => planReleaseRequests(session, services, burns),
+          plan: (services, burns) => planReleaseRequest(session, services, burns),
           now: page.now,
         }),
       ]),

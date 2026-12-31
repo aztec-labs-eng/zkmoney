@@ -1,15 +1,17 @@
 /**
- * What becomes of a batch the Task sends: its hash and requests are saved before the node takes it,
- * nothing more is asked while it may still land, and its burns are asked for again once it failed or
- * a prune dropped it.
+ * What becomes of a batch the Task sends: its hash and its request are saved before the node takes
+ * it, nothing more is asked while it may still land, and once it failed or a prune dropped it, its
+ * burn is asked for again before any other.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UNRECORDED_REQUEST_WAIT_MS } from "../../../src/engine/deposits/broadcastRelays"
 import { WalletError } from "../../../src/engine/errors"
-import { FINALIZATION_REQUEST, requestId } from "./releaseFixtures"
+import { FINALIZATION_REQUEST, requestId, txHash } from "./releaseFixtures"
 import {
   DEADLINE,
   EXPIRED,
+  REBUILT,
+  RECOVERED,
   batchHash,
   batchId,
   page,
@@ -27,7 +29,7 @@ describe("releaseRequests, once a batch is asked for", () => {
     const p = await page([requested(1)])
     await p.pass()
     expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 1 }]])
-    expect(p.sponsor.sent).toEqual([batchHash(1)])
+    expect(p.sponsor.sent).toEqual(["w1"])
     // Built from the data its record keeps: no recovery event is read.
     expect(p.sponsor.data.get("w1")).toBe(FINALIZATION_REQUEST)
     expect(p.reads.recovered).toEqual([])
@@ -51,15 +53,15 @@ describe("releaseRequests, once a batch is asked for", () => {
     expect(p.sponsor.planned).toHaveLength(1)
   })
 
-  it("saves a batch's hash and all its requests in one write, before the node takes its tx", async () => {
-    const p = await page([requested(1), requested(2)])
+  it("saves a batch's hash and its request in one write, before the node takes its tx", async () => {
+    const p = await page([requested(1)])
     const commits: string[][] = []
     p.db.onCommit((ops) =>
       commits.push(ops.flatMap(([key, value]) => (value?.includes(batchId(1)) ? [key] : []))),
     )
     await p.pass()
-    // The Operation begins on its own; its hash and the two requests commit together.
-    expect(commits.map((keys) => keys.length)).toEqual([1, 3])
+    // The Operation begins on its own; its hash and the request commit together.
+    expect(commits.map((keys) => keys.length)).toEqual([1, 2])
     const saved = { requestId: requestId(100), state: "sent", txHash: batchHash(1) }
     expect(p.sponsor.durable).toMatchObject([saved])
   })
@@ -97,6 +99,68 @@ describe("releaseRequests, once a batch is asked for", () => {
     await p.settle(1, "dropped")
     await p.pass()
     expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
+  })
+
+  it("asks again for a burn whose batch dropped before any other, as its next batch repeats the nullifier", async () => {
+    const p = await page([1, 2, 3].map((n) => requested(n)))
+    p.sponsor.uncovered.add("w1")
+    await p.pass()
+    await p.settle(1, "dropped")
+    p.sponsor.uncovered.clear()
+    await p.passes(2)
+    expect(p.sponsor.sent).toEqual(["w2", "w2", "w1"])
+
+    // A prune drops both: the one sent first goes first.
+    for (const batch of [2, 3]) await p.prune(batch)
+    await p.settle(3, "dropped")
+    await p.passes(3)
+    expect(p.sponsor.sent.slice(3)).toEqual(["w2", "w1", "w3"])
+  })
+
+  it.each<[string, (p: Awaited<ReturnType<typeof page>>, waits: boolean) => void]>([
+    [
+      "the allowance does not cover it",
+      ({ sponsor }, waits) =>
+        void (waits ? sponsor.uncovered.add("w1") : sponsor.uncovered.clear()),
+    ],
+    [
+      "its recovery events fail to read",
+      ({ chain }, waits) =>
+        void (waits ? chain.unreadable.add(txHash(1)) : chain.unreadable.clear()),
+    ],
+    [
+      "its next batch fails to send",
+      ({ sponsor }, waits) => {
+        sponsor.whileProven = async (localId) => {
+          if (waits && localId === "w1") throw new WalletError("unknown", "unproven")
+        }
+      },
+    ],
+  ])("asks for no other burn after a batch dropped while %s", async (_, hold) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const p = await page([requested(1, REBUILT), requested(2)])
+    p.chain.recovered.set(txHash(1), RECOVERED)
+    await p.pass()
+    await p.settle(1, "dropped")
+    hold(p, true)
+    for (let i = 0; i < 2; i++) await p.pass()
+    expect(p.sponsor.sent).toEqual(["w1"])
+
+    hold(p, false)
+    await p.passes(2)
+    expect(p.sponsor.sent).toEqual(["w1", "w1", "w2"])
+  })
+
+  it("asks again first for a burn whose batch dropped while the wallet was closed", async () => {
+    const p = await page([requested(1), requested(2)])
+    p.sponsor.uncovered.add("w1")
+    await p.pass()
+    expect(p.sponsor.sent).toEqual(["w2"])
+
+    const reloaded = await page([])
+    await reloaded.settle(1, "dropped")
+    await reloaded.pass()
+    expect(reloaded.sponsor.sent).toEqual(["w2"])
   })
 
   it("asks for another burn only once the batch in flight is included, final or not", async () => {
@@ -166,25 +230,25 @@ describe("releaseRequests, once a batch is asked for", () => {
   })
 
   it.each([
-    ["a reorg took one of its burns back", { phase: "l2_mined" }],
+    ["a reorg took its burn back", { phase: "l2_mined" }],
     [
-      "the user released one of its burns",
+      "the user released its burn",
       { phase: "finalizing_l1", finalizeTxHash: `0x${"f1".repeat(32)}` },
     ],
   ] as const)("sends no batch once %s while it was proven", async (_, fields) => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const p = await page([requested(1), requested(2)])
-    p.sponsor.whileProven = () => p.store.apply("w2", { type: "patch", fields }).then(() => {})
+    p.sponsor.whileProven = (localId) =>
+      p.store.apply(localId, { type: "patch", fields }).then(() => {})
     await p.pass()
     expect(p.sponsor.sent).toEqual([])
-    // Neither the hash nor the first burn's request was saved.
+    // Neither the hash nor the request was saved.
     expect((await p.operations.get(batchId(1)))?.txHash).toBeUndefined()
-    for (const n of [1, 2]) expect((await p.record(n)).relay).toEqual(requested(n).relay)
+    expect((await p.record(1)).relay).toEqual(requested(1).relay)
 
     p.sponsor.whileProven = async () => {}
     await p.pass()
-    expect(p.sponsor.planned[1]).toEqual([{ localId: "w1", attempt: 1 }])
-    expect(p.sponsor.sent).toEqual([batchHash(2)])
+    expect(p.sponsor.sent).toEqual(["w2"])
   })
 
   it("sends no batch whose Operation cannot take its hash", async () => {

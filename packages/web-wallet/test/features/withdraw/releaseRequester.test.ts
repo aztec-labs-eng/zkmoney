@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The release request hashes its selectors in one realm, which jsdom splits.
 /**
- * The sponsored batch that requests proven burns' releases again, read back by the ClaimFPC's own
+ * The sponsored batch that requests a proven burn's release again, read back by the ClaimFPC's own
  * ABI, the Operation it is sent as, and the finalization data read for a record that keeps none. The
  * session, its Task and the sdk are real. The wallet, the L1 client and the read of a burn's
  * recovery events are fakes.
@@ -41,7 +41,7 @@ import {
   type recoverBurnWithdrawals,
 } from "@obsidion/sdk"
 import {
-  planReleaseRequests,
+  planReleaseRequest,
   recoveredFinalizationData,
 } from "@obsidion/wallet-features/flows/withdraw/releaseRequester"
 import { concat, getAddress, sha256 } from "viem"
@@ -50,6 +50,7 @@ import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
 import {
   allowanceReads,
+  CHAIN_NOW,
   REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
@@ -59,6 +60,7 @@ import {
   relayWallet,
   sentBatch,
   TX_HASH,
+  type SentBatchInput,
 } from "../../support/relayBatches"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
@@ -100,7 +102,12 @@ const recover: typeof recoverBurnWithdrawals = async ({ owner, portal, txHash })
   owner.equals(USER) && portal === DEPLOYMENT.domain ? recoverable.get(txHash.toString()) ?? [] : []
 
 /** Burn `n`, proven and unreleased, owed a request as `attempt`. */
-const owed = (n: number, attempt: number, over: Partial<WithdrawalRecord> = {}): OwedRelease => ({
+const owed = (
+  n: number,
+  attempt: number,
+  over: Partial<WithdrawalRecord> = {},
+  finalizationData = FINALIZATION_DATA,
+): OwedRelease => ({
   record: {
     localId: `w${n}`,
     recipient: getAddress(`0x${"b0".repeat(20)}`),
@@ -116,7 +123,7 @@ const owed = (n: number, attempt: number, over: Partial<WithdrawalRecord> = {}):
   } as RequestableWithdrawal,
   attempt,
   deployment: DEPLOYMENT,
-  finalizationData: FINALIZATION_DATA,
+  finalizationData,
 })
 
 /** A signed-in session whose sponsor reads answer `rail`, and the wallet its batches are sent with. */
@@ -135,7 +142,7 @@ function open(rail: () => Promise<ClaimSponsorContext> = async () => RAIL) {
     leaveAllowance: (left: bigint) => {
       spendable = left
     },
-    plan: (burns: OwedRelease[]) => planReleaseRequests(session, services, burns),
+    plan: (burns: OwedRelease[]) => planReleaseRequest(session, services, burns),
     /** Each batch the wallet took, decoded. */
     batches: () => sent.map(sentBatch),
   }
@@ -146,79 +153,76 @@ afterEach(async () => {
   await closeTestSession()
 })
 
-describe("planReleaseRequests", () => {
-  it("requests each burn's release in one batch of relays alone, each waiting on its burn, with more gas for a later attempt", async () => {
-    const measured = owed(1, 0, { measuredRelease: "DAI" })
-    const again = owed(2, 2, { measuredRelease: "DAI" })
-    const unmeasured = owed(3, 1)
-    const burns = [measured, again, unmeasured]
-    const { plan, batches } = open()
+describe("planReleaseRequest", () => {
+  it.each([
+    [
+      "with the gas its release was measured at",
+      owed(1, 0, { measuredRelease: "DAI" }),
+      RELAY_GAS_LIMITS.WITHDRAWAL_DAI,
+    ],
+    [
+      "with half as much gas again two attempts later",
+      owed(2, 2, { measuredRelease: "DAI" }),
+      (RELAY_GAS_LIMITS.WITHDRAWAL_DAI * 3n) / 2n,
+    ],
+    [
+      "from the cap one attempt later where nothing measured its release",
+      owed(3, 1),
+      (RELAY_GAS_LIMITS.WITHDRAWAL_CAP * 5n) / 4n,
+    ],
+  ])(
+    "requests a burn's release in a batch that holds nothing else and waits on the burn, %s",
+    async (_, burn, gasLimit) => {
+      const { plan, batches } = open()
 
-    const batch = (await plan(burns))!
+      // The allowance covers both burns.
+      const batch = (await plan([burn, owed(4, 0)]))!
 
-    expect(batch.burns).toEqual(burns)
-    expect(batch.requests).toEqual(
-      burns.map(() => ({
+      expect(batch.burn).toBe(burn)
+      expect(batch.request).toEqual({
         requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
         deadline: BigInt(REGISTERED_RELAY_DEADLINE),
         maxCost: expect.any(BigInt),
-      })),
-    )
-    expect(new Set(batch.requests.map(({ requestId }) => requestId)).size).toBe(burns.length)
-    expect(batches()).toEqual([])
+      })
+      expect(batches()).toEqual([])
 
-    /** How many batches the wallet had taken when the hash was handed over. */
-    const takenAtHash: number[] = []
-    await batch.send(async (txHash) => {
-      expect(txHash).toBe(TX_HASH)
-      takenAtHash.push(batches().length)
-    })
+      /** How many batches the wallet had taken when the hash was handed over. */
+      const takenAtHash: number[] = []
+      await batch.send(async (txHash) => {
+        expect(txHash).toBe(TX_HASH)
+        takenAtHash.push(batches().length)
+      })
 
-    expect(takenAtHash).toEqual([0])
-    const [sent, ...more] = batches()
-    expect(more).toEqual([])
-    expect(sent).toMatchObject({ entrypoint: "sponsor", user: USER.toString() })
-    expect(sent!.calls.map(({ name }) => name)).toEqual(["relay", "relay", "relay"])
-    const release = await relayedCall(RAIL, releaseRelay(measured).call)
-    expect(release.to).toBe(OXIDE_WITHDRAWER.toLowerCase())
-    expect(sent!.relays).toEqual([
-      {
-        ...release,
-        gasLimit: RELAY_GAS_LIMITS.WITHDRAWAL_DAI,
-        deadline: REGISTERED_RELAY_DEADLINE,
-      },
-      // Two attempts later: half as much gas again.
-      {
-        ...release,
-        gasLimit: (RELAY_GAS_LIMITS.WITHDRAWAL_DAI * 3n) / 2n,
-        deadline: REGISTERED_RELAY_DEADLINE,
-      },
-      // One attempt later, from the limit of a release nothing measured.
-      {
-        ...release,
-        gasLimit: (RELAY_GAS_LIMITS.WITHDRAWAL_CAP * 5n) / 4n,
-        deadline: REGISTERED_RELAY_DEADLINE,
-      },
-    ])
-    // A relayer runs each once its own burn's message is proven.
-    const waitsOn = sent!.calls.map(({ args }) => args.params as Record<string, bigint>)
-    expect(waitsOn.map((params) => params.precondition_message_tx)).toEqual(
-      burns.map(({ record }) => BigInt(record.l2TxHash)),
-    )
-    expect(waitsOn.map((params) => params.precondition_message)).toEqual(
-      burns.map(() => BigInt(releaseRelay(measured).precondition!.message)),
-    )
-  })
+      expect(takenAtHash).toEqual([0])
+      const [sent, ...more] = batches()
+      expect(more).toEqual([])
+      expect(sent).toMatchObject({
+        entrypoint: "sponsor",
+        user: USER.toString(),
+        charge: batch.request.maxCost,
+      })
+      expect(sent!.calls.map(({ name }) => name)).toEqual(["relay"])
+      const { call, precondition } = releaseRelay(burn)
+      const release = await relayedCall(RAIL, call)
+      expect(release.to).toBe(OXIDE_WITHDRAWER.toLowerCase())
+      expect(sent!.relays).toEqual([{ ...release, gasLimit, deadline: REGISTERED_RELAY_DEADLINE }])
+      // A relayer runs it once the burn's own message is proven.
+      expect(sent!.calls[0]!.args.params).toMatchObject({
+        precondition_message_tx: BigInt(burn.record.l2TxHash),
+        precondition_message: BigInt(precondition!.message),
+      })
+    },
+  )
 
-  it("requests the releases the allowance covers together, and none where it covers none", async () => {
+  it("requests the first burn the allowance covers, and none where it covers none", async () => {
     const { leaveAllowance, plan, batches } = open()
     const [large, small] = [owed(1, 0), owed(2, 0, { measuredRelease: "DAI" })]
-    const [, cheaper] = (await plan([large, small]))!.requests
-    leaveAllowance(BATCH_FEE_ROOM + cheaper!.maxCost)
+    expect((await plan([large, small]))!.burn).toBe(large)
+    const { request: cheaper } = (await plan([small]))!
+    leaveAllowance(BATCH_FEE_ROOM + cheaper.maxCost)
 
     const batch = (await plan([large, small]))!
-    expect(batch.burns).toEqual([small])
-    expect(batch.requests).toHaveLength(1)
+    expect(batch.burn).toBe(small)
     await batch.send(async () => {})
     expect(batches()[0]!.relays).toMatchObject([{ gasLimit: RELAY_GAS_LIMITS.WITHDRAWAL_DAI }])
 
@@ -228,12 +232,12 @@ describe("planReleaseRequests", () => {
 
   it("never lowers a request's public price to fit what the account has left", async () => {
     const { leaveAllowance, plan } = open()
-    const [full] = (await plan([owed(1, 1)]))!.requests
+    const { maxCost } = (await plan([owed(1, 1)]))!.request
 
-    leaveAllowance(BATCH_FEE_ROOM + full!.maxCost)
-    expect((await plan([owed(1, 1)]))!.requests[0]!.maxCost).toBe(full!.maxCost)
+    leaveAllowance(BATCH_FEE_ROOM + maxCost)
+    expect((await plan([owed(1, 1)]))!.request.maxCost).toBe(maxCost)
 
-    leaveAllowance(BATCH_FEE_ROOM + full!.maxCost - 1n)
+    leaveAllowance(BATCH_FEE_ROOM + maxCost - 1n)
     expect(await plan([owed(1, 1)])).toBeUndefined()
   })
 
@@ -284,11 +288,30 @@ describe("a batch's Operation", () => {
     for (const runtime of runtimes.splice(0)) runtime.stop()
   })
 
-  /** The session's Task over one burn whose request expired, sending as `node` takes each batch. */
-  async function start(node: () => void, rail = RAIL) {
-    const chain = { receipt: PENDING as { status: TxStatus }, allowance: true }
-    const reads = { getTxReceipt: async () => chain.receipt }
+  /** Burn `n`, whose own request expired. */
+  const expired = (n: number, finalizationData = FINALIZATION_DATA) =>
+    owed(
+      n,
+      1,
+      {
+        startTime: NOW - 86_400_000 + n,
+        relay: { ...OWN_REQUEST, requestId: `0x${n.toString(16).padStart(64, "e")}` },
+      },
+      finalizationData,
+    )
+
+  /** The session's Task over burns whose requests expired, sending as `node` takes each batch. */
+  async function start(node: () => void, { rail = RAIL, burns = [expired(1)] } = {}) {
+    const chain = { receipt: PENDING as { status: TxStatus }, allowance: true, blocks: 0n }
+    const reads = {
+      getTxReceipt: async () => chain.receipt,
+      // The chain makes a block between two reads of its time.
+      getBlockData: async () => ({
+        header: { globalVariables: { timestamp: CHAIN_NOW + 72n * chain.blocks++ } },
+      }),
+    }
     const operationIds: string[] = []
+    const sent: SentBatchInput[] = []
     const pxe = allowanceReads()
     const { wallet } = relayWallet({
       executeUtility: async (call: { name: string }) =>
@@ -297,7 +320,8 @@ describe("a batch's Operation", () => {
           : pxe.executeUtility(call),
       node: { ...relayWallet().wallet.node, ...reads },
       advance: async () => {},
-      sendTx: async (_payload: unknown, options: WalletSendOptions) => {
+      sendTx: async (payload: SentBatchInput["payload"], options: WalletSendOptions) => {
+        sent.push({ payload, options: { ...options } })
         operationIds.push(options.operationId!)
         await sendLikeTheWallet(options, TX_HASH, node)
       },
@@ -306,9 +330,9 @@ describe("a batch's Operation", () => {
     assignReads(session.page.chain, l1Reads(relayL1(PORTAL).client))
     const account = { getAddress: () => USER } as unknown as ObsidionAccount
     const contractService = relayContracts as unknown as ContractService
-    const { record } = owed(1, 0, { startTime: NOW - 86_400_000, relay: OWN_REQUEST })
     await session.withdrawals.ready
-    await session.withdrawals.create({ ...record, networkId: "0xnet" })
+    for (const { record } of burns)
+      await session.withdrawals.create({ ...record, networkId: "0xnet" })
     const requests = releaseRequests({
       needs: { wallet: fixed("wallet", wallet) },
       db: session.db,
@@ -321,9 +345,10 @@ describe("a batch's Operation", () => {
       }),
       releaseDeployment: async () => DEPLOYMENT,
       l1: () => ({ getBlock: async () => ({ timestamp: BigInt(NOW / 1000) } as never) }),
-      recoveredData: async () => FINALIZATION_DATA,
+      recoveredData: async (_, { record }) =>
+        burns.find((burn) => burn.record.localId === record.localId)!.finalizationData,
       busy: () => provingBusy(session.page.prover.state.get()),
-      plan: (_, burns) => planReleaseRequests(session, { wallet, account, contractService }, burns),
+      plan: (_, burns) => planReleaseRequest(session, { wallet, account, contractService }, burns),
       now: () => NOW,
     })
     const reorgs = reorg({
@@ -359,6 +384,8 @@ describe("a batch's Operation", () => {
       },
       /** The Operation each batch was sent as. */
       operationIds,
+      /** Each batch the wallet took, decoded. */
+      batches: () => sent.map(sentBatch),
       pass: () => runtime.wake(requests),
       /** The chain answers `receipt`, and the session settles its Operations from it. */
       settle: async (receipt: { status: TxStatus }) => {
@@ -366,7 +393,7 @@ describe("a batch's Operation", () => {
         await session.operations.resolveSent(wallet.node)
       },
       operation: (at: number) => session.operations.get(operationIds[at]!),
-      relay: async () => (await session.withdrawals.get(record.localId))!.relay,
+      relay: async (n = 1) => (await session.withdrawals.get(`w${n}`))!.relay,
     }
   }
 
@@ -409,10 +436,47 @@ describe("a batch's Operation", () => {
     expect(await r.relay()).toMatchObject({ attempt: 1, operationId: r.operationIds[1] })
   })
 
+  it("links its burn to no other: each batch names one alone, with a salt, a deadline and a request id of its own", async () => {
+    const burns = [1, 2].map((n) =>
+      expired(n, { ...FINALIZATION_DATA, amount: BigInt(n) * 10n ** 18n }),
+    )
+    const r = await start(() => {}, { burns })
+    for (let i = 0; i <= burns.length; i++) await r.pass()
+
+    expect(r.batches().map(({ calls }) => calls.map(({ name }) => name))).toEqual([
+      ["relay"],
+      ["relay"],
+    ])
+    const params = r.batches().map(({ calls }) => calls[0]!.args.params as Record<string, unknown>)
+    for (const [i, burn] of burns.entries()) {
+      const { call, precondition } = releaseRelay(burn)
+      expect(r.batches()[i]!.relays).toMatchObject([await relayedCall(RAIL, call)])
+      expect(params[i]).toMatchObject({
+        precondition_message_tx: BigInt(burn.record.l2TxHash),
+        precondition_message: BigInt(precondition!.message),
+      })
+    }
+    // They share the L1 function, its gas limit and a price at the same L1 fees.
+    const [one, other] = params
+    expect(Object.keys(one!).filter((field) => one![field] === other![field])).toEqual([
+      "target",
+      "selector",
+      "args_len",
+      "gas_limit",
+      "max_aztec_per_gas",
+      "max_priority_aztec_per_gas",
+      "relay_tip",
+      "latency_tip",
+      "latency_deadline",
+    ])
+    const [first, second] = await Promise.all([r.relay(1), r.relay(2)])
+    expect(first!.requestId).not.toBe(second!.requestId)
+  })
+
   const OPENING = relaySponsor({ subscribe: { gate: GATE } })
 
   it("opens the allowance again once a prune drops the batch that opened it", async () => {
-    const r = await start(() => {}, OPENING)
+    const r = await start(() => {}, { rail: OPENING })
     await r.pass()
     expect(await r.operation(0)).toMatchObject({ state: "settled" })
     expect(await r.subscribed()).toBe(true)
@@ -421,9 +485,12 @@ describe("a batch's Operation", () => {
   })
 
   it("opens the allowance again once its batch drops before its Operation settled", async () => {
-    const r = await start(() => {
-      throw WAIT_ENDED
-    }, OPENING)
+    const r = await start(
+      () => {
+        throw WAIT_ENDED
+      },
+      { rail: OPENING },
+    )
     await r.pass()
     // The PXE holds the note of the batch in its block.
     expect(await r.subscribed()).toBe(true)
