@@ -105,9 +105,11 @@ echo "Cleaning up all codegenCache.json files..."
 find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
-# link_locator, noticeboard: only their artifacts are used; a typed wrapper would offer a deploy
-# nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/noticeboard")
+# link_locator, noticeboard, journal: only their artifacts are used; a typed wrapper would offer a
+# deploy nobody makes.
+SKIP_DIRS=(
+  "authenticators/interface" "contracts/link_locator" "contracts/noticeboard" "contracts/journal"
+)
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
