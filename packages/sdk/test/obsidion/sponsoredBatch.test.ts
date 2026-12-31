@@ -118,15 +118,30 @@ describe("the L2 fee a rail pays for", () => {
   })
 
   it.each([
-    ["the fee cap", "subscribe", 40n, undefined, /^L2 fee above the cap/],
-    ["the whole allowance", "subscribe", 100n, undefined, /^cost above the allowance/],
-    ["what is left of the allowance", "sponsor", 100n, 50n, /^allowance exhausted/],
+    ["the fee cap", "subscribe", 40n, undefined, "feesTooHigh", /^L2 fee above the cap/],
+    [
+      "the whole allowance",
+      "subscribe",
+      100n,
+      undefined,
+      "feesTooHigh",
+      /^cost above the allowance/,
+    ],
+    [
+      "what is left of the allowance",
+      "sponsor",
+      100n,
+      50n,
+      "allowanceExhausted",
+      /^allowance exhausted/,
+    ],
   ] as const)(
     "words a batch that needs more gas than %s pays for as the contract does",
-    async (_, kind, maxL2Fee, left, refusal) => {
+    async (_, kind, maxL2Fee, left, refusal, words) => {
       const { wallet, entrypoint } = await batchOn(kind, maxL2Fee, left)
       const error = await allowanceShortfall(wallet, entrypoint, outOfGas)
-      expect(error.message).toMatch(refusal)
+      expect(error.refusal).toBe(`sponsorship.${refusal}`)
+      expect(error.message).toMatch(words)
       expect(error.cause).toBe(outOfGas)
     },
   )

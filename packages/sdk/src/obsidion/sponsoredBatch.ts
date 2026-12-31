@@ -5,6 +5,7 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { Gas, type GasFees } from "@aztec-labs/stdlib/gas"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import type { SponsorshipRefusalCode } from "@obsidion/core/errors"
 import { claimFpcBatchTerms } from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 
 /** The ClaimFPC functions a sponsored batch enters through. */
@@ -74,6 +75,14 @@ export function isOutOfGas(err: unknown): boolean {
   return false
 }
 
+/** A batch that ran out of the gas its rail pays for, with the ClaimFPC's refusal of it. */
+export class SponsorShortfallError extends Error {
+  constructor(readonly refusal: SponsorshipRefusalCode, message: string, cause: unknown) {
+    super(message, { cause })
+    this.name = "SponsorShortfallError"
+  }
+}
+
 /**
  * The ClaimFPC's refusal of a batch that ran out of the gas `sponsoredFeeBudget` pays for, in the
  * words of `_pay` in claim_fpc/src/main.nr and `spend` in claim_fpc/src/allowance.nr. The contract
@@ -84,19 +93,29 @@ export async function allowanceShortfall(
   wallet: Wallet,
   entrypoint: FunctionCall,
   cause: unknown,
-): Promise<Error> {
+): Promise<SponsorShortfallError> {
   const { charge } = claimFpcBatchTerms(entrypoint)
   const funds = await batchFunds(wallet, entrypoint)
-  return new Error(shortfallRefusal(funds, charge), { cause })
+  return new SponsorShortfallError(...shortfallRefusal(funds, charge), cause)
 }
 
-function shortfallRefusal(funds: BatchFunds, charge: bigint): string {
+/** The refusal's code, and its words for a log. */
+function shortfallRefusal(funds: BatchFunds, charge: bigint): [SponsorshipRefusalCode, string] {
   if (leftForFee(funds, charge) > funds.maxL2Fee) {
-    return "L2 fee above the cap: the batch needs more gas than the rail's fee cap pays for"
+    return [
+      "sponsorship.feesTooHigh",
+      "L2 fee above the cap: the batch needs more gas than the rail's fee cap pays for",
+    ]
   }
   return funds.spendable >= funds.allowance
-    ? "cost above the allowance: the batch needs more gas than the rail's allowance pays for"
-    : "allowance exhausted: the batch needs more gas than what is left of the allowance pays for"
+    ? [
+        "sponsorship.feesTooHigh",
+        "cost above the allowance: the batch needs more gas than the rail's allowance pays for",
+      ]
+    : [
+        "sponsorship.allowanceExhausted",
+        "allowance exhausted: the batch needs more gas than what is left of the allowance pays for",
+      ]
 }
 
 /**

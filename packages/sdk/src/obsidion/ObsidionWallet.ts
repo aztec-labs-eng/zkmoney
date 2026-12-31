@@ -52,6 +52,7 @@ import {
   isOutOfGas,
   sponsorEntrypoint,
   sponsoredFeeBudget,
+  type SponsorShortfallError,
 } from "./sponsoredBatch.js"
 import { sponsorshipRefusal } from "./sponsorshipRefusal.js"
 import { AnchorGate } from "./anchorGate.js"
@@ -660,7 +661,10 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /** The ClaimFPC's refusal of a batch that ran out of the gas its rail pays for. */
-  protected allowanceShortfall(entrypoint: FunctionCall, cause: unknown): Promise<Error> {
+  protected allowanceShortfall(
+    entrypoint: FunctionCall,
+    cause: unknown,
+  ): Promise<SponsorShortfallError> {
     return allowanceShortfall(this, entrypoint, cause)
   }
 

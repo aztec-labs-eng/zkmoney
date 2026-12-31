@@ -4,7 +4,7 @@ import type { ContractService } from "@obsidion/contracts"
 import { bestEffort, WalletError, type SponsorshipRefusalCode } from "@obsidion/core/errors"
 import { RAIL_MIGRATION, RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
 import { loadClaimFpcRail } from "../services/claimFpc/claimSponsor.js"
-import { sponsorEntrypoint } from "./sponsoredBatch.js"
+import { sponsorEntrypoint, SponsorShortfallError } from "./sponsoredBatch.js"
 
 /** The rails whose flows wait for a spent allowance: the account's daily one and the upgrade's. */
 const WAITED_RAILS = [RAIL_REGISTERED, RAIL_MIGRATION]
@@ -53,9 +53,10 @@ async function ridesWaitedRail(
   return false
 }
 
-/** The refusal `error` or one of its causes words, whatever rail it came from. */
+/** The refusal `error` or one of its causes carries or words, whatever rail it came from. */
 function refusalIn(error: unknown): SponsorshipRefusalCode | undefined {
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
+    if (cause instanceof SponsorShortfallError) return cause.refusal
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) return "sponsorship.paused"
     // The relay ledger's debit, in `_request_relay`, underflows while the FPC's relay balance is

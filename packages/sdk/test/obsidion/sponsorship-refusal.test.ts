@@ -24,6 +24,7 @@ import {
   RAIL_VOUCHER,
 } from "../../src/feePaymentMethod/claimFpc/rails.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { SponsorShortfallError } from "../../src/obsidion/sponsoredBatch.js"
 import { TEST_RAIL_TERMS, testClaimFpcConfigJson } from "../utils/claimFpc/testClaimFpcConfig.js"
 
 const FPC = AztecAddress.fromNumberUnsafe(0xf9c)
@@ -82,8 +83,10 @@ class FailingWallet extends ObsidionWallet {
     return Promise.resolve(this.budget)
   }
 
-  protected override allowanceShortfall(_: FunctionCall, cause: unknown): Promise<Error> {
-    return Promise.resolve(new Error("allowance exhausted: stubbed", { cause }))
+  protected override allowanceShortfall(_: FunctionCall, cause: unknown) {
+    return Promise.resolve(
+      new SponsorShortfallError("sponsorship.allowanceExhausted", "stubbed", cause),
+    )
   }
 
   protected override simulateViaEntrypoint(): Promise<never> {
@@ -185,6 +188,12 @@ describe.each(Object.entries(tries))("a refused batch the wallet was asked to %s
         code: "sponsorship.allowanceExhausted",
         cause: { cause: outOfGas },
       })
+    })
+
+    it("stays the flow's own failure on a rail no flow waits for", async () => {
+      const voucher = await batch(2, "sponsor")
+      const refused = run(new FailingWallet(outOfGas, SHORT_BUDGET), voucher)
+      await expect(refused).rejects.toBeInstanceOf(SponsorShortfallError)
     })
 
     it("stays itself when the allowance pays for a whole tx", async () => {
