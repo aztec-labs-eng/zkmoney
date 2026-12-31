@@ -427,6 +427,16 @@ describe("activityItems", () => {
     expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
+  it("shows a deposit on its way In progress at its gross until its fee is stored, then Arriving at its net", () => {
+    const sweeping = (record: Partial<SipaDeposit> = {}): FeedItem => ({
+      ...deposit({ phase: "sweeping", tokenAddress: `0x${"da".repeat(20)}`, ...record }),
+      pending: true,
+    })
+    const [unread, priced] = activityItems([sweeping(), sweeping({ fee: DAI.toString() })], url)
+    expect(unread).toMatchObject({ label: copy.status.inProgress, amount: "$10" })
+    expect(priced).toMatchObject({ label: copy.status.arriving, amount: "+$9" })
+  })
+
   it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
     const l1Wallet = `0x${"4d".repeat(20)}`
     const [funded, unfunded] = activityItems(
