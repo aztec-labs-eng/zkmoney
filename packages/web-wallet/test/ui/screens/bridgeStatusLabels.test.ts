@@ -15,15 +15,18 @@ import {
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
-  depositAttribution,
-  depositHeadline,
   depositRowStatusLabel,
   upgradeRowStatusLabel,
-} from "../../../src/ui/parts/activityView"
+} from "@obsidion/wallet-features/flows/activity/activityRows"
+import { depositAttribution, depositHeadline } from "../../../src/ui/parts/activityView"
 import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositDetailModal"
-import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
+import {
+  backupFeeStatus,
+  backupHoldLine,
+  backupNote,
+} from "@obsidion/wallet-features/flows/backupFee"
 import { fmt } from "../../../src/lib/fmt"
-import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import modalCopy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 

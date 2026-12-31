@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { Network } from "@obsidion/sdk"
 import { PaylinkEntry } from "../../../src/ui/wallet/PaylinksScreen/PaylinksScreen"
 import type { RowItem } from "../../../src/ui/parts/activityView"
-import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean

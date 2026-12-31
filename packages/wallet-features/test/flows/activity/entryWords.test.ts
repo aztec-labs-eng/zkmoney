@@ -1,24 +1,34 @@
-// @vitest-environment node
-import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
+import rowCopy from "../../../src/activityRow.copy"
 import { describe, expect, it } from "vitest"
-import type { FeedItem, MoveItem } from "@obsidion/front-core"
+import type { FeedItem, MoveItem } from "@obsidion/front-core/headless"
 import {
-  entryLine,
+  entryLead,
+  entryRow,
   entryWords,
   moveWords,
+  type EntryWords,
   type WordsContext,
-} from "../../../src/ui/activity/ActivityFeedEntry/entryWords"
-import { fmt } from "../../../src/lib/fmt"
-import { activityStatus } from "@obsidion/wallet-features/flows/activity/activityView"
-import { shortAddr, shortL1Addr } from "../../../src/ui/parts/format"
-import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
-import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
-import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+} from "../../../src/flows/activity/entryWords"
+import { formatTimeLabel } from "../../../src/dateLabels"
+import { fmt } from "../../../src/fmt"
+import { assetFigure } from "../../../src/format"
+import { activityStatus, type ActivityStatus } from "../../../src/flows/activity/activityView"
+import { shortL1Addr } from "../../../src/flows/l1Address"
+import { shortAddr } from "../../../src/shortenAddr"
+import copy from "../../../src/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import moveCopy from "../../../src/savings/savingsMove.copy"
+import { savingsEtaCopy } from "../../../src/savings/savingsEta"
+import moveRowCopy from "../../../src/savings/SavingsMoveRow/SavingsMoveRow.copy"
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 30, hour, minute).getTime()
 const DOLLAR = 10n ** 18n
 const WALLET = "0x8d2F3a1b6c9e0d4f7a2b5c8e1d3f6a9b0c2e41c9"
 const RAINBOW = "0x5c1A9e3b7d2f4a6c8e0b1d3f5a7c9e2b4d6f7e02"
+const USDS_VAULT = fmt(copy.title.vault, { vault: "USDS" })
+const ETA = { remaining: true, seconds: 25 * 60 }
+
+/** A row's line, from what it says in order. */
+const said = (...parts: string[]) => parts.join(" · ")
 
 const item = (fields: Record<string, unknown>) =>
   ({ id: "id", ts: at(9, 12), direction: "out", pending: false, ...fields } as unknown as FeedItem)
@@ -34,9 +44,15 @@ const ctx = (eta?: { remaining: boolean; seconds: number }): WordsContext =>
       withdrawalUnit: () => undefined,
       upgradePricing: {},
     },
-    config: {},
+    upgradeAccount: () => "main",
     vaults: new Map([["usds", { name: "USDS", coin: "usds.svg" }]]),
   } as unknown as WordsContext)
+
+/** The line under the title: what it leads with, then the time where one follows. */
+const entryLine = (words: EntryWords, status: ActivityStatus, ts: number) => {
+  const { lead, timed } = entryLead(words, status)
+  return timed && lead ? said(lead, formatTimeLabel(ts)) : lead || formatTimeLabel(ts)
+}
 
 /** What a row shows: its title, the line under it, and its figure. */
 const row = (feedItem: FeedItem, context = ctx()) => {
@@ -68,7 +84,7 @@ describe("entryWords", () => {
     expect(row(tx("pending"))).toEqual(["@cyphergirl", "Sending…", "-$45.00"])
     expect(row(tx("failed", { ts: at(9, 12) }))).toEqual([
       "@cyphergirl",
-      "Failed · 09:12",
+      said(copy.status.failed, "09:12"),
       "-$45.00",
     ])
   })
@@ -86,7 +102,7 @@ describe("entryWords", () => {
       },
       delayed: false,
     })
-    expect(row(withdrawal)).toEqual(["Rainbow", `${shortL1Addr(RAINBOW)} · 16:05`, "-$300.00"])
+    expect(row(withdrawal)).toEqual(["Rainbow", said(shortL1Addr(RAINBOW), "16:05"), "-$300.00"])
     const plain = item({
       kind: "withdrawal",
       ts: at(16, 5),
@@ -166,11 +182,11 @@ describe("entryWords", () => {
         },
       })
     expect(entryWords(bridging(27n * 10n ** 13n), ctx())).toMatchObject({
-      amount: "+0.09953 ETH",
+      amount: `+${assetFigure(9_953n * 10n ** 13n, 18, "ETH")}`,
       label: rowCopy.status.arriving,
     })
     expect(entryWords(bridging(), ctx())).toMatchObject({
-      amount: "0.0998 ETH",
+      amount: assetFigure(998n * 10n ** 14n, 18, "ETH"),
       label: rowCopy.status.inProgress,
     })
   })
@@ -197,27 +213,27 @@ describe("entryWords", () => {
         offer,
       })
     const [title, line] = row(deposit(null))
-    expect([title, line]).toEqual(["Ethereum", `${shortL1Addr(WALLET)} · 09:30`])
+    expect([title, line]).toEqual(["Ethereum", said(shortL1Addr(WALLET), "09:30")])
     const words = entryWords(deposit({ action: "sweep" }), ctx())
     expect(words.sweep).toBe(true)
     expect(entryLine(words, "inProgress", at(9, 30))).toBe(
-      `${copy.status.sweepNeeded} · ${shortL1Addr(WALLET)} · 09:30`,
+      said(copy.status.sweepNeeded, shortL1Addr(WALLET), "09:30"),
     )
     expect(entryWords(deposit({ action: "recover" }), ctx()).sweep).toBeUndefined()
   })
 
   it("titles a vault move by its vault, says which way it went, and shows no sign", () => {
     expect(row(move("in", "done"))).toEqual([
-      "USDS vault",
-      "Moved from Wallet · 09:12",
+      USDS_VAULT,
+      said(copy.move.movedFromWallet, "09:12"),
       "$2,000.00",
     ])
     expect(row(move("out", "done"))[1]).toBe(
       fmt(copy.withTime, { status: copy.move.movedToWallet, time: "14:20" }),
     )
-    expect(row(move("in", "pending"), ctx({ remaining: true, seconds: 25 * 60 }))).toEqual([
-      "USDS vault",
-      "Moving from Wallet · About 25 min left",
+    expect(row(move("in", "pending"), ctx(ETA))).toEqual([
+      USDS_VAULT,
+      said(copy.move.movingFromWallet, savingsEtaCopy(ETA)),
       "$2,000.00",
     ])
     expect(row(move("in", "pending"))[1]).toBe(copy.move.movingFromWallet)
@@ -227,7 +243,7 @@ describe("entryWords", () => {
 
   it("keeps the sign on a move as the Savings account sees it", () => {
     const words = moveWords(move("in", "done") as MoveItem, "savings", ctx())
-    expect(words).toMatchObject({ title: "USDS vault", amount: "+$2,000.00" })
+    expect(words).toMatchObject({ title: USDS_VAULT, amount: "+$2,000.00" })
     expect(words.neutral).toBeUndefined()
   })
 
@@ -237,7 +253,7 @@ describe("entryWords", () => {
       ["steak", { name: "Steakhouse", coin: "steak.svg" }],
     ])
     const switchCtx = (state: string) => {
-      const base = ctx(state === "done" ? undefined : { remaining: true, seconds: 25 * 60 })
+      const base = ctx(state === "done" ? undefined : ETA)
       const price = (assetSymbol: string) => ({
         assetSymbol,
         sharePrice: DOLLAR,
@@ -276,8 +292,43 @@ describe("entryWords", () => {
     const moving = entryWords(swap("pending"), switchCtx("pending"))
     expect(moving.title).toBe(moveRowCopy.switched)
     expect(entryLine(moving, "inProgress", at(9, 12))).toBe(
-      `${moveCopy.switching} · About 25 min left`,
+      said(moveCopy.switching, savingsEtaCopy(ETA)),
     )
     expect(moveWords(swap("done"), "savings", switchCtx("done")).amount).not.toMatch(/^[+-]/)
+  })
+})
+
+describe("entryRow", () => {
+  const drawn = (feedItem: FeedItem) => {
+    const { tone, icon, coin, badge, timed } = entryRow(feedItem, entryWords(feedItem, ctx()))
+    return { tone, icon, coin, badge: badge?.state, timed }
+  }
+
+  it("colors a figure and marks its tile by where the entry stands", () => {
+    const sent = { icon: "arrow-up-right", coin: undefined }
+    expect(drawn(tx("success"))).toEqual({ ...sent, tone: "out", badge: undefined, timed: true })
+    expect(drawn(tx("pending"))).toEqual({
+      ...sent,
+      tone: "muted",
+      badge: "progress",
+      timed: false,
+    })
+    expect(drawn(tx("failed"))).toEqual({ ...sent, tone: "failed", badge: "failed", timed: true })
+    expect(drawn(tx("success", { direction: "in" }))).toMatchObject({ tone: "in" })
+  })
+
+  it("draws a move with its vault's coin, its figure in the primary color even while it runs", () => {
+    const usds = { coin: "usds.svg", tone: "out" }
+    expect(drawn(move("in", "done"))).toMatchObject({ ...usds, badge: undefined })
+    expect(drawn(move("in", "pending"))).toMatchObject({ ...usds, badge: "progress" })
+  })
+
+  it("warns on an entry that needs recovering, over the mark of a failed one", () => {
+    const stuck = item({
+      kind: "withdrawal",
+      record: { phase: "recoverable", recipient: RAINBOW, amount: "300", tokenDecimals: 18 },
+      delayed: false,
+    })
+    expect(drawn(stuck)).toMatchObject({ tone: "failed", badge: "recovery" })
   })
 })

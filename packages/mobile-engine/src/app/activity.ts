@@ -36,7 +36,7 @@ import {
   type SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"

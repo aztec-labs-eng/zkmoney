@@ -1,52 +1,35 @@
-import { ActivityFeedRow, GradientInitialAvatar, type StatusLabel } from "@obsidion/web-ds"
+import { ActivityFeedRow, GradientInitialAvatar } from "@obsidion/web-ds"
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useEnsName, useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { rowTimestamp } from "../../parts/format"
 import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import rowCopy from "../../parts/ActivityRow.copy"
-import {
-  activityStatus,
-  activityType,
-  type ActivityType,
-} from "@obsidion/wallet-features/flows/activity/activityView"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useCompactLayout } from "../../parts/usePhoneLayout"
 import {
-  entryLine,
+  entryRow,
   entryWords,
   moveWords,
   rowFigure,
   rowTitle,
   type EntryWords,
-  type WordsContext,
-} from "./entryWords"
-import copy from "./ActivityFeedEntry.copy"
-
-import type { VaultFaces } from "../../savings/vaultFaces"
+} from "@obsidion/wallet-features/flows/activity/entryWords"
+import copy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { useContactDirectory } from "../../../session/contacts"
-import { isUnclaimedLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
-
-export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
-
-const GLYPH: Record<ActivityType, string> = {
-  sent: "arrow-up-right",
-  received: "arrow-down-left",
-  deposits: "arrow-down",
-  withdrawals: "arrow-line-right",
-  moves: "arrow-up-right",
-}
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 
 /** What a feed entry reads from the wallet, handed down by the feature that renders it. */
 export interface EntrySource {
   vaults: VaultFaces
-  config: WordsContext["config"]
+  config: Parameters<typeof upgradeRunAccount>[0]
   ensNames: Parameters<typeof useEnsName>[1]
 }
 
@@ -54,17 +37,14 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
   const host = useActivityHost()
   const recipient = item.kind === "withdrawal" ? item.record.recipient : undefined
   const ensName = useEnsName(recipient, ensNames)
-  const { page } = useSession()
-  const today = localDay(useStore(page.wallClock))
   const { contacts } = useContactDirectory()
   const claims = useClaimSources(useSession(), contacts)
   const rows = host.feed.csv.transactions
   return entryWords(item, {
     host,
-    config,
+    upgradeAccount: (run) => upgradeRunAccount(config, run),
     ensName: ensName ?? undefined,
     vaults,
-    today,
     contacts,
     paidLink: (request) => paidLinkFace(request, rows, claims),
   })
@@ -86,55 +66,22 @@ const ARIA: Record<FeedItem["kind"], string> = {
   registration: rowCopy.aria.registration,
 }
 
-/** The status of a deposit, withdrawal or move that needs recovering; its tile takes the warning badge. */
-const NEEDS_RECOVERY = "Needs recovery" satisfies StatusLabel
-
-function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type: ActivityType }) {
+function Entry({ item, words }: { item: FeedItem; words: EntryWords }) {
   const { open, actions } = useRowBehavior(item)
   const compact = useCompactLayout()
-  const status = activityStatus(item)
   const inline = !compact && actions.length > 0 ? actions : undefined
-  const recovery = words.label === NEEDS_RECOVERY
+  const { title, lead, timed, amount, tone, icon, coin, badge } = entryRow(item, words)
+  const time = timed ? formatTimeLabel(item.ts) : ""
   return (
     <ActivityFeedRow
-      title={words.title}
-      subtitle={entryLine(words, status, item.ts)}
-      amount={words.amount}
-      amountTone={
-        status === "failed"
-          ? "failed"
-          : words.sweep
-          ? "in"
-          : words.neutral
-          ? "out"
-          : status === "inProgress"
-          ? "muted"
-          : words.amount.startsWith("+")
-          ? "in"
-          : "out"
-      }
-      icon={words.glyph ?? GLYPH[type]}
-      leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={40} /> : undefined}
-      badge={
-        (recovery ? "recovery" : words.badge?.state) ??
-        (status === "failed"
-          ? "failed"
-          : words.sweep
-          ? "waiting"
-          : status === "inProgress" && !isUnclaimedLink(item)
-          ? "progress"
-          : undefined)
-      }
-      badgeLabel={
-        (recovery ? NEEDS_RECOVERY : words.badge?.label) ??
-        (status === "failed"
-          ? copy.status.failed
-          : words.sweep
-          ? copy.status.sweepNeeded
-          : status === "inProgress" && !isUnclaimedLink(item)
-          ? copy.status.inProgress
-          : undefined)
-      }
+      title={title}
+      subtitle={lead && time ? fmt(copy.withTime, { status: lead, time }) : lead || time}
+      amount={amount}
+      amountTone={tone}
+      icon={icon}
+      leading={coin ? <CoinIcon token={{ icon: coin }} size={40} /> : undefined}
+      badge={badge?.state}
+      badgeLabel={badge?.label}
       actions={inline ? [] : actions}
       trailingActions={inline}
       onClick={open}
@@ -146,7 +93,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
 /** One entry of Main's feed, in the Activity page's row. */
 export function ActivityFeedEntry({ item, source }: { item: FeedItem; source: EntrySource }) {
   const words = useWords(item, source)
-  return <Entry item={item} words={words} type={activityType(item) ?? "received"} />
+  return <Entry item={item} words={words} />
 }
 
 /** One Savings move, as the Savings account sees it. */
@@ -167,7 +114,6 @@ export function SavingsFeedEntry({
     <Entry
       item={item}
       words={{ ...words, amount: unsigned ? amount.replace(/^[+-]/, "") : amount }}
-      type="moves"
     />
   )
 }

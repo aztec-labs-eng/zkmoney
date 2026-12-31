@@ -3,7 +3,7 @@ export default {
   counterparty: {
     upgrade: "Upgrade",
     deposit: "Deposit",
-    requestLink: "Requested via paylink",
+    requestLink: "Request link",
     faucetDrip: "Faucet drip",
     faucet: "Faucet",
     unknown: "Unknown",
@@ -14,7 +14,7 @@ export default {
     backupPasskeyFunding: "Backup passkey funding",
     // Proposed: a backup passkey add's fee row until its add runs.
     backupPasskeyFee: "Backup passkey fee",
-    bridgeIn: "Bridge in",
+    bridgeIn: "Deposit",
   },
   badge: {
     leftOldVersion: "Left old version",
@@ -23,13 +23,15 @@ export default {
     arrived: "Arrived",
     requested: "Requested",
     freshAddress: "Fresh address",
-    oneTransfer: "1 transfer",
-    transfers: "{count} transfers",
+    oneTransfer: "1 payment",
+    transfers: "{count} payments",
     arrivedOf: "{arrived} of {total} arrived",
     oldVersion: "Old version",
   },
   status: {
     pending: "Pending",
+    // Proposed copy, pending review: a deposit on its way in.
+    arriving: "Arriving",
     failed: "Failed",
     paid: "Paid",
     youOwe: "You owe",
@@ -40,6 +42,15 @@ export default {
     // Proposed: a backup passkey add's fee row until its add runs.
     inProgress: "In progress",
   },
+  /** A cross-chain payment's word, by where it stands. */
+  bridgeIn: {
+    signing: "Pending",
+    pending: "Pending",
+    filled: "Receiving",
+    refunded: "Refunded",
+    expired: "Expired",
+    failed: "Failed",
+  },
   stuck: "Taking longer than usual",
   // Proposed: a backup passkey fee row's line, in place of its time: the hold sent on top.
   hold: {
@@ -49,24 +60,25 @@ export default {
   amount: {
     any: "Any amount",
     detecting: "Detecting amount…",
-    unknown: "—",
+    unknown: "--",
   },
   action: {
     checkAgain: "Check again",
-    sweep: "Sweep manually",
+    sweep: "Add to balance",
+    // Proposed: a feed row's own sweep button.
+    sweepRow: "Add",
     recover: "Recover",
-    runSwap: "Run swap manually",
     finalize: "Finalize manually",
     runMove: "Run move manually",
     processManually: "Process manually",
-    reclaim: "Reclaim funds",
+    reclaim: "Reclaim money",
     cancelLink: "Cancel link",
     share: "Share",
-    copied: "Copied!",
+    copied: "Copied",
     copyLink: "Copy link",
     decline: "Decline",
-    send: "Send",
-    cancel: "Cancel",
+    pay: "Pay",
+    cancelRequest: "Cancel request",
   },
   shareText: "I sent you {amount} on zk.money",
   aria: {
@@ -79,9 +91,11 @@ export default {
     deposit: "Open deposit details",
     request: "Open request details",
     requestLink: "Open request link details",
-    transaction: "Open transaction details",
+    // Proposed.
+    split: "Open split details",
+    transaction: "Open payment details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
-    bridgeIn: "Open bridge details",
+    bridgeIn: "Open deposit details",
     registration: "Open registration deposit details",
   },
 } as const

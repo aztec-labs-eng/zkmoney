@@ -105,7 +105,7 @@ import {
   DETECTING_AMOUNT,
 } from "../../parts/activityView"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../../parts/ActivityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
