@@ -250,6 +250,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   }: ReturnType<typeof read.get>): EngineActivity => ({
     items,
     ...(received && { received }),
+    ...(feed.requestsUnavailable && { requestsUnavailable: true }),
     ...(Object.keys(ensNames).length > 0 && { ensNames }),
     complete: feed.hydrated,
   })
@@ -275,6 +276,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
           return {
             items: withSplitRows(items, next.listed),
             ...(received && { received }),
+            ...(feed.requestsUnavailable && { requestsUnavailable: true }),
             ...(Object.keys(ensNames).length > 0 && { ensNames }),
             complete: feed.hydrated,
           }

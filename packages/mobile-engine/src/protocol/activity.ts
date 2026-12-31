@@ -210,6 +210,8 @@ export interface EngineActivity {
    * payments are read, without which a paid one would list.
    */
   received?: ReceivedRequest[]
+  /** The contacts could not be read, so `received` stays absent until the page loads again. */
+  requestsUnavailable?: true
   /**
    * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
    * `address`), by lowercase address. Absent until one is read.

@@ -6,6 +6,7 @@ import {
   type BridgeInRecord,
   type ChainTime,
   type ContactRow,
+  type Contacts,
   type EnsNames,
   type FeedItem,
   type FeedSources,
@@ -875,6 +876,7 @@ describe("openActivity", () => {
       splits?: SplitRecord[]
       feed?: ReadonlyStore<FeedSources>
       seconds?: ReadonlyStore<number>
+      contacts?: Contacts
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -892,7 +894,8 @@ describe("openActivity", () => {
       network: "testnet" as never,
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
-      contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      contacts:
+        account.contacts ?? createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       readsFills: false,
       ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
@@ -914,6 +917,18 @@ describe("openActivity", () => {
     off()
     return item
   }
+
+  it("says the requests sent to the account can't be read once the contacts failed to load", () => {
+    const read = (failed: boolean) => {
+      const book = memoryStore({ records: [], loaded: !failed, failed }).readonly
+      const contacts = { view: book } as unknown as Contacts
+      return opened([], [], { contacts }).activity.list.get()
+    }
+    expect(read(true)).toMatchObject({ complete: true, requestsUnavailable: true })
+    expect(read(true)).not.toHaveProperty("received")
+    expect(read(false)).toMatchObject({ received: [] })
+    expect(read(false)).not.toHaveProperty("requestsUnavailable")
+  })
 
   it("lists the ENS name of each wallet a deposit came from, once read, by lowercase address", () => {
     const funder = `0x${"4D".repeat(20)}`

@@ -26,6 +26,7 @@ import { NonContactRequestsEntry } from "../NonContactRequests/NonContactRequest
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import { shareOwn } from "../RequestLinkSheet/RequestLinkSheet"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
+import { RequestsUnavailable } from "../RequestsUnavailable/RequestsUnavailable"
 import { copy as own } from "./OpenRequestsScreen.copy"
 import { useAnswers, type Answers } from "./useAnswers"
 
@@ -83,7 +84,9 @@ export function OpenRequestsScreen(props: Props) {
         <>
           <View style={styles.group}>
             <GroupLabel count={received?.length}>{copy.received}</GroupLabel>
-            {!received ? (
+            {activity.requestsUnavailable ? (
+              <RequestsUnavailable />
+            ) : !received ? (
               <RowGroup>
                 <ActivityRowSkeleton rows={1} />
               </RowGroup>
