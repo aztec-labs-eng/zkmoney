@@ -20,6 +20,10 @@ The portal on Ethereum that holds deposits has no owner, no admin functions and 
 
 [Exiting zk.money](/docs/exit) explains each route.
 
+[![ETHBeat's privacy chart and ratings for zk.money](/img/ethbeat-zkmoney-ratings.png)](https://ethbeat.org/privacy/projects/zkmoneyv6)
+
+Source: [ETHBeat's zk.money review](https://ethbeat.org/privacy/projects/zkmoneyv6), 14 December 2026.
+
 ## Trust scorecard
 
 <div class="trust-scorecard">
