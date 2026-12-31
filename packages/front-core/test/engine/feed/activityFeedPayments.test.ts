@@ -284,7 +284,7 @@ describe("an address paid twice", () => {
       fulfillmentTxHash: "0xclaim",
     })
     const requests = resolveRequests([link as never], { rows: [], deposits: [twice] })
-    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "7" })
+    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "7", at: FIRST_AT })
     expect(kinds(feedOf({ requests, deposits: [twice] }).items)).toEqual([
       `deposit:${SIPA}`,
       "paidLink:link",

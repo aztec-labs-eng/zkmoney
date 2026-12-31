@@ -7,8 +7,8 @@ import {
 import type { ListedItem, SplitEntry } from "../../splits/splitFeed"
 
 /**
- * When each split was last paid, by its index: when the last of its payments that `items` list
- * landed, or its payer said they paid another way.
+ * When each split was last paid, by its index: when the last of its payments landed, or its payer
+ * said they paid another way. A tagged share's deposit has no row in `items`, so its request dates it.
  */
 function lastPaidAt(items: readonly ListedItem[], requests: readonly PaymentRequest[]) {
   const byHash = new Map(
@@ -19,8 +19,10 @@ function lastPaidAt(items: readonly ListedItem[], requests: readonly PaymentRequ
   const last = new Map<number, number>()
   const keepLatest = (index: number, at: number) =>
     last.set(index, Math.max(last.get(index) ?? 0, at))
-  for (const { split, paidOutside, claimedPaid } of requests)
-    if (split && paidOutside && claimedPaid) keepLatest(split.index, claimedPaid.at)
+  for (const { split, paidOutside, claimedPaid, paidByDeposit } of requests) {
+    const at = paidOutside ? claimedPaid?.at : paidByDeposit?.at
+    if (split && at !== undefined) keepLatest(split.index, at)
+  }
   for (const item of items) {
     const index =
       item.kind === "paidLink"
