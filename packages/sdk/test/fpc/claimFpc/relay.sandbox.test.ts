@@ -29,6 +29,9 @@ import {
   priceRelay,
   readRelayQuoteInputs,
   relayDeadline,
+  relayerPrice,
+  type RelayPrice,
+  type RelayQuoteInputs,
 } from "../../../src/relay/index.js"
 import { TIMEOUT } from "../../utils/index.js"
 import { getChainTimestamp } from "../../utils/jwt/email.js"
@@ -60,6 +63,8 @@ import { BOOTSTRAP_PK, NAME_HASH, feeLimitOf, s, setupClaimFpcSuite, txHashOf } 
 const SWEEP_GAS_LIMIT = 100_000n
 /** What the FPC's relay balance starts with: a few sweeps' worth. */
 const RELAY_BALANCE = 1_000n * AZTEC
+/** The L1 base fee a request is both quoted and run at, where a test holds it. */
+const HELD_BASE_FEE = 500_000_000n
 /** The rail that relays the sweeper's `sweep` and no other L1 call. It leaves some of the relay balance. */
 const SWEEP_RAIL = "sweep-only"
 /** The rail that must leave the whole relay balance, so it can request nothing. */
@@ -90,16 +95,15 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     return BigInt(result as bigint)
   }
 
-  /** A request to sweep a fresh id at `sweeper`, priced from L1 now. */
+  /** A request to sweep a fresh id at `sweeper`, which offers `offer` at the L1 fees read now. */
   const sweepRequest = async (
     on: ClaimFpcRail = rail,
     sweeper: Address = relay.sweeper,
+    offer: (inputs: RelayQuoteInputs) => RelayPrice = (inputs) =>
+      priceRelay(inputs, { waitsForProof: false, withLatencyTip: false }),
   ): Promise<{ id: Hex; params: RelayRequestParams; relay: ClaimFpcRelayCall }> => {
     const id = toHex(randomBytes(32))
-    const price = priceRelay(await readRelayQuoteInputs(relay.quoteReads, relay.rollup), {
-      waitsForProof: false,
-      withLatencyTip: false,
-    })
+    const price = offer(await readRelayQuoteInputs(relay.quoteReads, relay.rollup))
     const params = buildRelayParams(
       {
         to: sweeper,
@@ -132,6 +136,14 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
       innerCalls,
       charge,
     })
+
+  /** Mines `count` L1 blocks, the first at `baseFee` where one is given. */
+  const mineL1 = async (count: number, baseFee?: bigint) => {
+    const cheat = (method: string, value: bigint | number) =>
+      relay.l1.request({ method, params: [toHex(value)] } as never)
+    if (baseFee !== undefined) await cheat("anvil_setNextBlockBaseFeePerGas", baseFee)
+    await cheat("anvil_mine", count)
+  }
 
   /** The user's first batch on a rail: it opens the allowance and carries `innerCalls`. */
   const subscribe = async (innerCalls: FunctionCall[], charge: bigint, on = rail) => {
@@ -174,6 +186,9 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     sweepRail = fixtureRail(fpc, SWEEP_RAIL)
     reservedRail = fixtureRail(fpc, RESERVED_RAIL)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
+    // Empty blocks take the base fee to its floor for over a tenth of L1's history, so the base fee
+    // of a claim no longer moves: the relayer keeps the one it reads first for minutes.
+    await mineL1(100)
     // The relayer skips the requests mined before its first poll.
     await relay.pollRelayer()
   }, TIMEOUT * 2)
@@ -292,6 +307,24 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
       expect(await relayBalanceOf(relay, fpc.fpcAddress)).toBe(balance + credit.amount)
     },
     TIMEOUT * 2,
+  )
+
+  it(
+    "a relayer runs a request that offers exactly what the wallet says a relayer takes",
+    async () => {
+      await mineL1(1, HELD_BASE_FEE)
+      const least = await sweepRequest(rail, relay.sweeper, (inputs) =>
+        relayerPrice(inputs, { withLatencyTip: false }),
+      )
+      await wallet.sendTx(await sponsor([least.relay.call], least.relay.charge), sendOpts())
+
+      // The relayer reads the same fees as the quote did.
+      await mineL1(1, HELD_BASE_FEE)
+      await relay.pollRelayer()
+
+      expect(await isSwept(relay, least.id)).toBe(true)
+    },
+    TIMEOUT,
   )
 
   it(
