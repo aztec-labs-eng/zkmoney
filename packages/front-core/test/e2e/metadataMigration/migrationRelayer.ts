@@ -15,7 +15,6 @@ export interface RelayerDeployment {
   accountMetadataRegistry?: string
   sipaFactory?: string
   l2Broadcaster?: string
-  plainWithdrawalExecutor?: string
   operationExecutor?: string
   /** The deployment's features by id, such as a migration executor (`deployMigrationExecutorFeature`). */
   features?: Record<string, unknown>
@@ -46,7 +45,6 @@ const entry = (d: RelayerDeployment) => ({
   sipaFactory: ZERO,
   l2Broadcaster: `0x${"00".repeat(32)}`,
   proverSubsidy: ZERO,
-  plainWithdrawalExecutor: ZERO,
   operationExecutor: ZERO,
   fpcFunder: ZERO,
   ...d,

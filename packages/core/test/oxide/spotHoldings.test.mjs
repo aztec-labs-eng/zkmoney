@@ -29,16 +29,14 @@ const bridge = (key, token, portal, byte) => ({
   l2Token: l2(byte),
 })
 
-const SKY_FEATURE = {
-  project: "sky",
-  bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
-  contracts: {
-    skyEscrowFactory: "0x00000000000000000000000000000000000000fa",
-    skyWithdrawalExecutor: "0x00000000000000000000000000000000000000e5",
-  },
+const VAULT_FEATURE = {
+  project: "position",
+  bridges: { main: "brg-dai-v6", position: "brg-susds-v6" },
+  contracts: {},
+  variables: { conversion: "DaiUsds" },
 }
 
-const deployment = (features = { "fea-sky-v6": SKY_FEATURE }) =>
+const deployment = (features = { "fea-vault-susds-v6": VAULT_FEATURE }) =>
   pinnedOxideDeployment(
     {
       schemaVersion: "5",
@@ -131,10 +129,10 @@ test("an invest portal the wallet cannot read is rejected with its reason, and h
       { ...ETH, price: { ...ETH_PRICE, coin: `base:${WETH}` } },
       `price coin base:${WETH}`,
     ],
-    ["a manifest feature's id", { ...ETH, id: "fea-sky-v6" }, "fea-sky-v6"],
+    ["a manifest feature's id", { ...ETH, id: "fea-vault-susds-v6" }, "fea-vault-susds-v6"],
     ["a savings portal's id", { ...ETH, id: STEAK.id }, STEAK.id],
     ["an earlier entry's id", { ...ETH, id: BTC.id }, BTC.id],
-    ["a Savings feature's token", { ...ETH, portal: SUSDS_PORTAL }, `portal ${SUSDS_PORTAL}`],
+    ["a vault feature's token", { ...ETH, portal: SUSDS_PORTAL }, `portal ${SUSDS_PORTAL}`],
     ["a savings portal's token", { ...ETH, portal: SHARE_PORTAL }, `portal ${SHARE_PORTAL}`],
     ["an earlier entry's token", { ...ETH, portal: WBTC_PORTAL }, `portal ${WBTC_PORTAL}`],
   ]

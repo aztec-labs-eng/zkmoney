@@ -19,7 +19,7 @@ import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { zeroHash } from "viem"
 import type { Address, Hex } from "viem"
 import { MAX_WITHDRAWAL_RECOVERY_CHUNKS } from "../../feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
-import { withdrawalRecoveryChunks } from "../withdrawal/plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "../withdrawal/walletWithdrawals.js"
 import type { MoveDirection } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
 

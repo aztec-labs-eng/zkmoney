@@ -4,11 +4,6 @@
     "feeTokenCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
     "registrationMin": "9500000000000000000",
     "registrationFee": "5000000000000000000",
-    "sweepGasCeilings": {
-      "deposit": "278000",
-      "registration": "855000",
-      "add_passkey": "0"
-    },
     "sweepFees": {
       "deposit": {
         "dai": {
@@ -39,28 +34,6 @@
           "sweepTip": "350000000000000000",
           "beneficiaryFee": "0"
         }
-      }
-    },
-    "depositConfigs": {
-      "dai": {
-        "targetRelayerProfit": "100000000000000000",
-        "maxSubsidyPerOperation": "12000000000000000000",
-        "minCreditedAmount": "1000000000000000000"
-      },
-      "steakusdc": {
-        "targetRelayerProfit": "160000000000000000",
-        "maxSubsidyPerOperation": "12000000000000000000",
-        "minCreditedAmount": "1000000000000000000"
-      },
-      "susds": {
-        "targetRelayerProfit": "100000000000000000",
-        "maxSubsidyPerOperation": "12000000000000000000",
-        "minCreditedAmount": "1000000000000000000"
-      },
-      "weth": {
-        "targetRelayerProfit": "70000000000000",
-        "maxSubsidyPerOperation": "0",
-        "minCreditedAmount": "700000000000000"
       }
     }
   }

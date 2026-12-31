@@ -44,8 +44,9 @@ import {
   ZERO_TIPS,
   type L1ClaimTips,
 } from "../../utils/paylink/paylinkL1Claim.js"
+import { HARNESS_FEE_BENEFICIARY } from "../../utils/tee/oxidePortalHarness.js"
 import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { readWithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
+import { readRetiredExecutor } from "../../../src/oxide/withdrawal/retiredExecutor.js"
 import { readPaylinkEscrowNote } from "../../../src/services/paylink/claim/paylinkVoucher.js"
 import { registerEscrow } from "../../../src/services/paylink/escrow/escrowRegistration.js"
 import { createWithdrawEventSource } from "../../../src/services/withdrawal/withdrawEventSource.js"
@@ -225,8 +226,9 @@ describe("PaylinkDirect: claim_to_l1", () => {
       wallet: holder,
       portal: sandbox.portalDomain,
       accountAddress: instance.address.toString(),
-      readExecutor: (address) =>
-        readWithdrawalExecutor(sandbox.oxideStack.publicClient, address, "plain"),
+      readExecutor: (address) => readRetiredExecutor(sandbox.oxideStack.publicClient, address),
+      multiStepExecutor: sandbox.oxideStack.l1Deployment.multiStepExecutor,
+      feeJar: HARNESS_FEE_BENEFICIARY,
     })
     const burns = await source.listWithdrawals(1, (await source.headBlock()) + 1)
     // A cash-out burns the whole note, which tells it from a signup's slice.
@@ -304,8 +306,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("rejects a zero L1 recipient without consuming the note", async () => {
     const params = await createDirectPaylink(await openWindow())
-    // A DAI payout's recovery account is its recipient.
-    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/zero recoveryAccount/)
+    await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/must not be zero/)
     expect(await isClaimed(params)).toBe(false)
 
     const { txHash } = await claimToL1(params, L1_RECIPIENT)

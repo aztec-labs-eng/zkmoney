@@ -10,7 +10,7 @@ import {
   decodeExecutorPayout,
   type ExecutorRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
-import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/walletWithdrawals.js"
 import { EXECUTOR, MAIN_PORTAL, MULTI_STEP } from "../holdings/holdingFixtures.js"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)

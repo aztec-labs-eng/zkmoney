@@ -13,7 +13,7 @@ try {
   const pinned = pinnedOxideDeployment(manifest, { portal })
   const problems = [
     ...profileHoldingsProblems(pinned.deployment, profile),
-    ...unwordedHoldings(pinned, profile).map((id) => `holding ${id} has no words in holdingCopy`),
+    ...unwordedHoldings(profile).map((id) => `holding ${id} has no words in holdingCopy`),
     ...unwordedAssets(profile).map((id) => `investing asset ${id} has no words in investCopy`),
   ]
   for (const problem of problems) process.stderr.write(`${problem}\n`)

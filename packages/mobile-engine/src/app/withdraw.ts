@@ -16,7 +16,6 @@ import {
   within,
   type Contacts,
   type EtherfiAddressVerdict,
-  type ExecutorReads,
   type L1AddressActivity,
   type Loaded,
   type MultiStepExecutorReads,
@@ -55,7 +54,7 @@ import type {
   WithdrawTo,
 } from "../protocol"
 
-type WithdrawChain = ExecutorReads & MultiStepExecutorReads & Pick<PageChainCore, "oxideTuple">
+type WithdrawChain = MultiStepExecutorReads & Pick<PageChainCore, "oxideTuple">
 
 /** The page's routes and quotes of Across, which list no chain where the profile names none. */
 export type BridgeQueries = Pick<

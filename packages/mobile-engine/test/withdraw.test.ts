@@ -39,12 +39,8 @@ const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const PLAIN = getAddress(`0x${"0e".repeat(20)}`)
 const MULTI_STEP = getAddress(`0x${"1e".repeat(20)}`)
 const FEE_JAR = getAddress(`0x${"1f".repeat(20)}`)
-const STABLECOIN = getAddress(`0x${"0f".repeat(20)}`)
 const TO: Address = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
 const TO_LOWER = TO.toLowerCase() as Address
-const EXECUTORS: Record<Address, { address: Address; fee: bigint; portal: Address }> = {
-  [STABLECOIN]: { address: STABLECOIN, fee: 25_000n, portal: PORTAL },
-}
 
 const MAINNET_DAI: Address = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const TESTNET_DAI = getAddress(`0x${"0d".repeat(20)}`)
@@ -79,15 +75,25 @@ const PROTOCOL_FEE = WITHDRAWAL_FEES.dai!
 /** A DAI deployment's reads, whose burns its `MultiStepExecutor` pays out. */
 const multiStep = {
   multiStepExecutor: async () => ({ address: MULTI_STEP, adapters: {} }),
-  withdrawalExecutorAt: () => {
-    throw new Error("read the stablecoin withdrawal executor")
-  },
 }
 const MULTI_STEP_TUPLE = { bridgeKey: "dai", feeJar: FEE_JAR, portal: PORTAL, token: TESTNET_DAI }
 
+/** The manifest's `MultiStepExecutor`, with the adapters of every swap a payout offers. */
+const SWAPPING_EXECUTOR = {
+  id: "fea-multistep",
+  project: "multistep",
+  bridges: {},
+  contracts: Object.fromEntries(
+    ["multiStepExecutor", "makerPsmAdapter", "curveAdapter", "uniswapV3Adapter", "wethAdapter"].map(
+      (name) => [name, MULTI_STEP],
+    ),
+  ),
+  variables: {},
+}
+
 /**
- * A deployment without a `MultiStepExecutor`, whose stablecoin executor pays, on `token`, and
- * `records` sent before. `activity` answers an address's L1 reads.
+ * A deployment whose `MultiStepExecutor` pays, on `token`, and `records` sent before. `activity`
+ * answers an address's L1 reads.
  */
 function deps(
   records: Partial<WithdrawalRecord>[] = [],
@@ -97,15 +103,13 @@ function deps(
 ): WithdrawQuoteDeps {
   return {
     chain: {
-      multiStepExecutor: async () => undefined,
-      withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
+      ...multiStep,
       oxideTuple: {
         read: async () => ({
+          ...MULTI_STEP_TUPLE,
           chainId: "1",
-          plainWithdrawalExecutor: PLAIN,
-          stablecoinWithdrawalExecutor: STABLECOIN,
-          portal: PORTAL,
           token,
+          features: [SWAPPING_EXECUTOR],
         }),
       },
     } as never,
@@ -147,11 +151,11 @@ describe("quoteWithdrawal", () => {
   })
 
   it.each([TO, TO_LOWER])(
-    "quotes %s at the stablecoin executor's fee plus the relayer's tip",
+    "quotes %s at the protocol fee plus the relayer's tip",
     async (address) => {
       expect(await quoteWithdrawal(deps(), { address })).toEqual({
         valid: true,
-        fee: (25_000n + WITHDRAW_RELAYER_TIP).toString(),
+        fee: (PROTOCOL_FEE + WITHDRAW_RELAYER_TIP).toString(),
         firstTime: true,
         coins: ["DAI"],
       })

@@ -51,7 +51,6 @@ export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<With
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
   "bridging",
 ])
 

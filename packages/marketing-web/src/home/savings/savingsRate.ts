@@ -1,6 +1,6 @@
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
-import { holdingCatalog, loadOxideDeployment, pinnedHoldings } from "@obsidion/core/oxide"
+import { deploymentHoldings, holdingCatalog, loadOxideDeployment } from "@obsidion/core/oxide"
 import { RATE_WINDOW_BLOCKS, highestRate, yearlyRate } from "@obsidion/core/savingsRate"
 import { createPublicClient, erc20Abi, erc4626Abi, http, type PublicClient } from "viem"
 import { tierApex } from "../../tier"
@@ -64,7 +64,7 @@ export async function readSavingsRate(
     fetchImpl,
   })
   const listed = holdingCatalog(
-    pinnedHoldings(pinned, version.portals?.savings),
+    deploymentHoldings(pinned.deployment, version.portals?.savings),
     version.holdings,
   ).holdings
   const vaults = [...new Set(listed.map(({ held }) => held.underlying as `0x${string}`))]
