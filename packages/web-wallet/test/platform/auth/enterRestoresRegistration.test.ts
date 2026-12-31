@@ -31,7 +31,8 @@ import {
   signInHooks,
 } from "../../support/freshBrowserSignIn"
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
-import { fakeExecutors, fakeReads } from "../../support/fakeReads"
+import { EXECUTOR } from "../../support/executor"
+import { fakeReads } from "../../support/fakeReads"
 import { setIdentity } from "../../support/identity"
 import { leaveTestPage, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -530,40 +531,32 @@ describe("a restored registration keeps the terms it was signed on", () => {
       },
     )
     // Its claim burns the signed schedule to the address, with nothing left to publish.
-    const executors = fakeExecutors(TUPLE.portal)
-    const tuple = { ...TUPLE, ...executors.tuple, bridgeKey: "dai", feeJar: FEE_JAR }
-    const sliceOn = (executor: object | undefined) =>
-      registrationSlice(
-        {
-          account,
-          session: {
-            registrations: result.session.registrations,
-            page: {
-              now: () => now,
-              chain: fakeReads({
-                oxideTuple: async () => tuple,
-                withdrawalExecutorAt: executors.withdrawalExecutorAt,
-                multiStepExecutor: async () => executor,
-                l1Client: () => publicClient,
-              }),
-            },
+    const slice = await registrationSlice(
+      {
+        account,
+        session: {
+          registrations: result.session.registrations,
+          page: {
+            now: () => now,
+            chain: fakeReads({
+              oxideTuple: async () => ({ ...TUPLE, bridgeKey: "dai", feeJar: FEE_JAR }),
+              multiStepExecutor: async () => EXECUTOR,
+              l1Client: () => publicClient,
+            }),
           },
-        } as never,
-        20n * 10n ** 18n,
-        true,
-        now,
-      )
-    const slice = await sliceOn(undefined)
+        },
+      } as never,
+      20n * 10n ** 18n,
+      true,
+      now,
+    )
+    // The burn pays the address through the deployment's executor.
     expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
     expect(slice?.unpublished).toBeUndefined()
-    // Where the deployment has a MultiStepExecutor, the burn pays the address through it.
-    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
-    const onExecutor = await sliceOn(executor)
-    expect(onExecutor?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
-    expect(onExecutor?.withdrawal).toMatchObject({
-      executorPayout: { deployment: { executor }, fee: WITHDRAWAL_FEES.dai },
+    expect(slice?.withdrawal).toMatchObject({
+      executorPayout: { deployment: { executor: EXECUTOR }, fee: WITHDRAWAL_FEES.dai },
     })
-    expect(onExecutor?.deployment?.executor?.toLowerCase()).toBe(executor.address)
+    expect(slice?.deployment?.executor).toBe(EXECUTOR.address)
   })
 })
 

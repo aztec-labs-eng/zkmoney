@@ -8,7 +8,7 @@ The [`run` skill](../../../.claude/skills/run/SKILL.md) is the runbook: bring-up
 
 `pnpm sandbox:up` deploys ETH as a bridge of the sandbox deployment, laid out as mainnet's. The manifest names it in two places:
 
-- `brg-weth-sandbox`, in the deployment's `bridges`. Its `token` is a WETH9: `deposit()` wraps ETH and `withdraw()` unwraps it. Its `portal` comes from the deployment's `PortalFactory` with a `TX_AMOUNT_CAP` of 3 WETH, and `l2Token` is its private token. Like every bridge it has its own `plainWithdrawalExecutor`.
+- `brg-weth-sandbox`, in the deployment's `bridges`. Its `token` is a WETH9: `deposit()` wraps ETH and `withdraw()` unwraps it. Its `portal` comes from the deployment's `PortalFactory` with a `TX_AMOUNT_CAP` of 3 WETH, and `l2Token` is its private token.
 - `fea-multistep-sandbox`, in its `features`. `contracts.multiStepExecutor` and `contracts.wethAdapter` are the executor and the adapter that unwraps this WETH. `variables.wethAddress` is the WETH and `variables.wethCodeHash` its code hash. A withdrawal as ETH names the `MultiStepExecutor` in its burn: a Portal pays any executor a burn names.
 
 The forwarding table's WETH row takes deposit SIPAs alone, with no beneficiary fee and a sweep tip of 0.0001 WETH. The relayer accepts WETH as a payout token and the resolver watches it.

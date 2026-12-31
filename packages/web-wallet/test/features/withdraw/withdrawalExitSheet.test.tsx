@@ -10,10 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import { createPace } from "@obsidion/core/cadence"
+import {
+  memoryStore,
+  passThroughScreener,
+  type QueryState,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core/react"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
-import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
+import { defaultConfig, closeTestSession, pageRoot, testScreenings } from "../../support/page"
+import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
@@ -87,12 +95,14 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   RowChevron: () => null,
   Spinner: () => null,
+  TextField: () => null,
   TopNavIconButton: () => null,
   SheetHead: ({ title }: { title?: React.ReactNode }) => <h2>{title}</h2>,
 }))
 
 const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
 const { ManualExitSheet } = await import("../../../src/ui/withdraw/ManualExitSheet")
+const { SwapExitModal } = await import("../../../src/ui/withdraw/SwapExitModal")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -116,12 +126,16 @@ function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
 }
 
+/** The executor's release simulates clean. */
+const RUNS: QueryState<boolean> = { status: "ready", value: true, refreshing: false }
+
 beforeEach(() => {
   openTestSession({
     config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
     wallet: { node: {} },
     account: { getAddress: () => ({}) },
     teeSigner: {},
+    executorRelease: () => memoryStore(RUNS).readonly,
   })
 })
 afterEach(closeTestSession)
@@ -326,30 +340,20 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
-  // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
-  // recipient is paid in their chosen asset only after a relayer runs the swap. The direct copy
-  // claimed the funds reached the named recipient, which is false in both amount and asset — and
-  // most misleading exactly here, where the user is self-finalizing because no relayer ran.
-  describe("a swap withdrawal", () => {
-    const swapRecord = {
-      ...record,
-      swapOutput: "USDC",
-      swapEscrow: `0x${"ee".repeat(20)}`,
-    } as WithdrawalRecord
-
-    beforeEach(async () => {
-      await act(async () => {
-        root.render(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />)
-      })
+  it("releases an executor's withdrawal from its own sheet", async () => {
+    const late = { ...record, recipient: CONNECTED, swapOutput: "ETH" } as WithdrawalRecord
+    await act(async () => root.unmount())
+    root = pageRoot(container)
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+          <SwapExitModal record={late} pace={createPace()} onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
     })
-
-    it("does not claim the recipient received the funds on success", async () => {
-      await act(async () => button("Finalize this withdrawal")!.click())
-      const text = container.textContent!
-      expect(text).toContain("released to the swap escrow")
-      expect(text).toMatch(/paid in USDC once a relayer runs the swap/)
-      expect(text).not.toMatch(/210 DAI released to 0x/)
-    })
+    await act(async () => button(exitCopy.runRelease)!.click())
+    expect(h.selfFinalize.mock.calls[0]![0]).toBe(late)
+    expect(container.textContent).toContain(exitCopy.title.withdrawalReleased)
   })
 
   it("finalizes a Savings move out's burn on the Savings deployment, with its co-signer", async () => {

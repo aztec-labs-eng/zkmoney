@@ -136,12 +136,7 @@ export interface DonationSource {
 export function donationSource(
   tuple: Pick<
     OxideEnvTuple,
-    | "token"
-    | "portal"
-    | "deployedAtBlock"
-    | "plainWithdrawalExecutor"
-    | "stablecoinWithdrawalExecutor"
-    | "priorWithdrawalExecutors"
+    "token" | "portal" | "deployedAtBlock" | "plainWithdrawalExecutor" | "priorWithdrawalExecutors"
   >,
   multiStepExecutor?: string,
 ): DonationSource {
@@ -149,7 +144,6 @@ export function donationSource(
   if (!tuple.deployedAtBlock) throw new Error("the deployment names no first block")
   const payers = [
     tuple.plainWithdrawalExecutor,
-    tuple.stablecoinWithdrawalExecutor,
     multiStepExecutor,
     ...(tuple.priorWithdrawalExecutors ?? []),
   ].filter((payer): payer is Address => payer !== undefined && isAddress(payer))

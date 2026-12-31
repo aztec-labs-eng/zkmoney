@@ -23,22 +23,6 @@ abstract contract EscrowRecoveryTestBase is Test {
     account.addAuthKey(OxideAccount.R1Key({qx: bytes32(qx), qy: bytes32(qy)}), "passkey:recovery");
   }
 
-  function _signRecoverERC20(address _escrow, address _target, address _token, bytes32 _nonce, uint256 _deadline)
-    internal
-    view
-    returns (bytes memory)
-  {
-    return _sign(passkey, keccak256(abi.encode(_escrow, block.chainid, _target, _token, _nonce, _deadline)));
-  }
-
-  function _signRecoverETH(address _escrow, address _target, bytes32 _nonce, uint256 _deadline)
-    internal
-    view
-    returns (bytes memory)
-  {
-    return _sign(passkey, keccak256(abi.encode(_escrow, block.chainid, _target, _nonce, _deadline)));
-  }
-
   function _sign(uint256 _passkey, bytes32 _digest) internal view returns (bytes memory) {
     return
       AccountSignatures.r1(PASSKEY_INDEX, _passkey, AccountSignatures.personalSignDigest(address(account), _digest));
