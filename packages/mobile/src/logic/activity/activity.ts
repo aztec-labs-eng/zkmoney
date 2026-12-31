@@ -167,7 +167,7 @@ export function itemMark(item: ActivityItem): { name: string } | { icon: IconNam
  */
 export function rowView(
   { ts }: Pick<ActivityItem, "ts">,
-  { title, lead, timed, amount, tone, icon, coin, person, badge: mark }: ActivityRowWords,
+  { title, lead, timed, amount, tone, icon, person, badge: mark }: ActivityRowWords,
   now: number,
   dated: boolean,
 ): Omit<ActivityRowProps, "actions" | "onPress" | "accessibilityLabel"> {
@@ -178,7 +178,6 @@ export function rowView(
     amount,
     tone,
     icon,
-    ...(coin && { coin }),
     ...(person && { person }),
     ...(mark && { badge: mark }),
   }

@@ -1,6 +1,5 @@
 import { Pressable, View } from "react-native"
 import { Avatar } from "./Avatar"
-import { CoinIcon } from "./CoinIcon"
 import { CornerBadge, type CornerState } from "./Disc"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
@@ -31,8 +30,6 @@ export interface ActivityRowProps {
   tone?: ActivityTone
   /** The tile's glyph. */
   icon: IconName
-  /** The symbol of the coin that fills the tile in the glyph's place, such as a vault's. */
-  coin?: string
   /** Whose initial fills the tile in the glyph's place, such as the contact a request is from. */
   person?: string
   /** The mark on the tile's corner, and what it says to a screen reader. */
@@ -52,7 +49,6 @@ export function ActivityRow({
   amount,
   tone = "out",
   icon,
-  coin,
   person,
   badge,
   actions = [],
@@ -64,9 +60,7 @@ export function ActivityRow({
   const top = (
     <>
       <View>
-        {coin ? (
-          <CoinIcon symbol={coin} size={size.rowMark} />
-        ) : person ? (
+        {person ? (
           <Avatar name={person} size={size.rowMark} />
         ) : (
           <View style={styles.mark}>

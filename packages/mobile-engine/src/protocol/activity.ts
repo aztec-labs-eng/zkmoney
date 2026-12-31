@@ -173,11 +173,9 @@ export interface ActivityRowWords {
   amount: string
   /** "in" a credit, "out" the primary color, "muted" while it runs, "failed" struck out. */
   tone: "in" | "out" | "muted" | "failed"
-  /** The tile's glyph, which `coin` covers where the item has one. */
+  /** The tile's glyph. */
   icon: "arrow-up-right" | "arrow-down-left" | "arrow-down" | "arrow-line-right" | "link"
-  /** The symbol of the coin that fills the tile, such as a vault's. */
-  coin?: string
-  /** Whose initial fills the tile: the contact an open request is to or from. */
+  /** Whose initial fills the tile in the glyph's place: the contact an open request is to or from. */
   person?: string
   /** The mark on the tile's corner, and what it says to a screen reader. */
   badge?: { state: "progress" | "failed" | "waiting" | "recovery"; label: string }
