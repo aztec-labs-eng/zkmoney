@@ -1,13 +1,11 @@
 /**
- * The exits from a withdrawal no relayer has finished, in the browser. An escrow (a swap or a
- * bridge-out) is run yourself (`factory.deployAndExecute`, the tip comes back to you) or recovered
- * (`recoverERC20`, to an address you name). A burn that pays the `MultiStepExecutor` is released
- * yourself, or recovered through the executor's `recover`, and its release is simulated first. A
- * swapped stablecoin payout is recovered through its own executor's `recover`. A wallet's own
+ * The exits from a withdrawal on the `MultiStepExecutor` no relayer has finished, in the browser: it
+ * is released yourself, or recovered through the executor's `recover` to an address you name, and
+ * its release is simulated first. A bridge's refund is recovered from its escrow. A wallet's own
  * recovery is signed by its Oxide account with its passkey; a link cash-out's is signed by the
- * link's recovery key. front-core's runners own the calls, the commitment check
- * and the store write; this file supplies the browser collaborators: the L1 channel shared with the
- * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
+ * link's recovery key. front-core's runners own the calls, the commitment check and the store
+ * write; this file supplies the browser collaborators: the L1 channel shared with the deposit
+ * exits, and the account, salt and passkey the recovery opens with.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { displayTokenSymbol } from "@obsidion/core/constants"
@@ -16,27 +14,21 @@ import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
   derivePaylinkRecoveryKey,
-  L1SwapEscrowReader,
-  L1WithdrawalFinalizationReader,
+  L1RecoveryEscrowReader,
   releaseSimulates,
-  type SwapEscrowRecovery,
+  type EscrowRecovery,
   type WithdrawArgs,
 } from "@obsidion/sdk"
 import {
   createOxideL1Reader,
-  deriveStablecoinPayoutRecoverySalt,
-  deriveSwapEscrowRecoverySalt,
-  escrowRecoveryNonce,
+  deriveExecutorRecoverySalt,
   executorRecoveryNonce,
   canBuildRelease,
   opensRecordRecovery,
+  refundEscrow,
   runExecutorWithdrawalRecovery,
-  runStablecoinPayoutRecovery,
-  runSwapEscrowExecute,
-  runSwapEscrowRecovery,
+  runRefundRecovery,
   oxideAccountPasskey,
-  requireTupleField,
-  resolveWithdrawalWiring,
   signAccountDigestWithPasskey,
   WalletError,
   type WithdrawalRecord,
@@ -49,21 +41,19 @@ import {
 import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
 /**
- * The front-core calls an exit makes: front-core's own, unless a suite passes its fakes. The
- * runners own the L1 calls and the store write; the reader and the passkey open a recovery.
+ * The front-core calls a recovery makes: front-core's own, unless a suite passes its fakes. The
+ * runners own the L1 calls and the store write; the reader and the passkey open the recovery.
  */
 export const SWAP_EXIT_RAILS = {
-  runSwapEscrowExecute,
-  runSwapEscrowRecovery,
-  runStablecoinPayoutRecovery,
   runExecutorWithdrawalRecovery,
+  runRefundRecovery,
   createOxideL1Reader,
   oxideAccountPasskey,
 }
 export type SwapExitRails = typeof SWAP_EXIT_RAILS
 
 export interface SwapExitOptions {
-  /** Recovery only: where the DAI goes. Defaults to the withdrawal's own recipient. */
+  /** Recovery only: where the funds go. Defaults to the withdrawal's own recipient. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting account to the app's selection. */
   from?: Hex
@@ -85,9 +75,8 @@ const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [st
 ]
 
 /**
- * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
- * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
- * `target` — so the desktop launcher's helper page is handed the paid address purely to show it.
+ * Where the transaction is signed. The recovery pays the signed `target` whoever submits it, so the
+ * desktop launcher's helper page is handed the paid address purely to show it.
  */
 async function swapExitChannel(
   record: WithdrawalRecord,
@@ -113,106 +102,6 @@ async function swapExitChannel(
   })
 }
 
-/** The escrow's reader, and the reader of where `record`'s release logged, on the portal it burned on. */
-async function escrowReaders(record: WithdrawalRecord, page: Pick<ExitPage, "chain">) {
-  const tuple = await page.chain.oxideTuple.read()
-  const dai = requireTupleField(tuple, "token") as Address
-  const l1 = page.chain.l1Client()
-  const portal = record.deployment?.portal ?? resolveWithdrawalWiring(tuple)?.portal
-  return {
-    reader: new L1SwapEscrowReader(l1, { dai }),
-    finalization: portal && new L1WithdrawalFinalizationReader(l1, { portal }),
-    dai,
-  }
-}
-
-/** Run `record`'s swap yourself. Resolves to the L1 tx hash. */
-export async function executeSwapWithdrawal(
-  record: WithdrawalRecord,
-  opts: SwapExitOptions,
-  rails: SwapExitRails = SWAP_EXIT_RAILS,
-): Promise<Hex> {
-  const { reader, finalization, dai } = await escrowReaders(record, opts.session.page)
-  const channel = await swapExitChannel(
-    record,
-    { label: "Recipient", address: record.recipient },
-    "Run your zk.money swap",
-    [record.recipient],
-    opts,
-  )
-  return await rails.runSwapEscrowExecute({
-    record,
-    channel,
-    reader,
-    finalization,
-    dai,
-    store: opts.session.withdrawals,
-  })
-}
-
-/**
- * Send what `record`'s escrow holds to `opts.destination` (the recipient by default). The account's
- * installed passkey signs, and an account still on its bootstrap key is refused; with
- * `opts.linkFragment` the link's recovery key signs. Resolves to the escrow's recovery log: its
- * tx, and what it moved.
- */
-export async function recoverSwapWithdrawal(
-  record: WithdrawalRecord,
-  opts: SwapExitOptions,
-  rails: SwapExitRails = SWAP_EXIT_RAILS,
-): Promise<SwapEscrowRecovery> {
-  const target = opts.destination ?? record.recipient
-  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
-  const nonce = escrowRecoveryNonce(record)
-  if (!nonce) throw new WalletError("withdraw.escrowUnstored", record.localId)
-  const { config, chain } = opts.session.page
-  const l1 = chain.l1Client()
-  const { account, secret, signAccount } = opts.linkFragment
-    ? linkRecoverySigner(record, opts.linkFragment, deriveSwapEscrowRecoverySalt, nonce, opts)
-    : await walletRecoverer(opts.session, l1, rails)
-  const { reader, finalization, dai } = await escrowReaders(record, opts.session.page)
-  const channel = await swapExitChannel(
-    record,
-    { label: "Recovered to", address: target },
-    "Recover your zk.money withdrawal",
-    [account],
-    opts,
-  )
-  return await rails.runSwapEscrowRecovery({
-    record,
-    channel,
-    reader,
-    finalization,
-    store: opts.session.withdrawals,
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
-    signAccount,
-    target,
-    dai,
-    chainId: config.l1ChainId,
-    chainNow: async () => (await l1.getBlock()).timestamp,
-  })
-}
-
-/**
- * Send the DAI of a delayed payout on the stablecoin withdrawal executor to `opts.destination` (the
- * recipient by default): that executor's `recover` releases the withdrawal itself. The account's
- * passkey signs, or with `opts.linkFragment` the link's recovery key.
- */
-export async function recoverStablecoinPayout(
-  record: WithdrawalRecord,
-  opts: SwapExitOptions & { session: WithdrawSession },
-  rails: SwapExitRails = SWAP_EXIT_RAILS,
-): Promise<Hex> {
-  return await recoverRelease(
-    record,
-    record.stablecoinPayout?.nonce,
-    deriveStablecoinPayoutRecoverySalt,
-    rails.runStablecoinPayoutRecovery,
-    opts,
-    rails,
-  )
-}
-
 /**
  * Send the DAI of a delayed bridge-out, withdrawal as ETH or swapped payout on the `MultiStepExecutor` to
  * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
@@ -223,44 +112,14 @@ export async function recoverExecutorWithdrawal(
   opts: SwapExitOptions & { session: WithdrawSession },
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
-  return await recoverRelease(
-    record,
-    executorRecoveryNonce(record),
-    deriveSwapEscrowRecoverySalt,
-    rails.runExecutorWithdrawalRecovery,
-    opts,
-    rails,
-  )
-}
-
-/** An executor's `recover` of `record`, with the recovery salt `salt` derives from its `nonce`. */
-async function recoverRelease(
-  record: WithdrawalRecord,
-  nonce: Hex | undefined,
-  salt: typeof deriveSwapEscrowRecoverySalt,
-  run: SwapExitRails["runStablecoinPayoutRecovery"],
-  opts: SwapExitOptions & { session: WithdrawSession },
-  rails: SwapExitRails,
-): Promise<Hex> {
-  const target = opts.destination ?? record.recipient
-  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
+  const nonce = executorRecoveryNonce(record)
   if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
-  const { config, chain } = opts.session.page
-  const l1 = chain.l1Client()
-  const { account, secret, signAccount } = opts.linkFragment
-    ? linkRecoverySigner(record, opts.linkFragment, salt, nonce, opts)
-    : await walletRecoverer(opts.session, l1, rails)
-  const channel = await swapExitChannel(
-    record,
-    { label: "Recovered to", address: target },
-    "Recover your zk.money withdrawal",
-    [account],
-    opts,
-  )
-  return await run({
-    record,
+  const signed = await openRecovery(record, nonce, opts, rails)
+  const { target } = signed
+  return await rails.runExecutorWithdrawalRecovery({
+    ...signed,
     release: async () =>
       payoutRelease(
         record,
@@ -268,14 +127,56 @@ async function recoverRelease(
         opts.session.page.chain,
         await releaseServices(opts.session, record),
       ),
-    recovery: { account, salt: salt(secret, nonce) },
+  })
+}
+
+/**
+ * Send a bridge's refund of `record` to `opts.destination` (the recipient by default), signed as
+ * {@link recoverExecutorWithdrawal} is. Resolves to its tx, and what it moved.
+ */
+export async function recoverRefund(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions,
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
+): Promise<EscrowRecovery> {
+  const nonce = refundEscrow(record)?.nonce
+  if (!nonce) throw new WalletError("withdraw.detailsUnstored", record.localId)
+  return await rails.runRefundRecovery({
+    ...(await openRecovery(record, nonce, opts, rails)),
+    reader: new L1RecoveryEscrowReader(opts.session.page.chain.l1Client()),
+  })
+}
+
+/** What a recovery of `record` is signed and sent with, its salt derived from `nonce`. */
+async function openRecovery(
+  record: WithdrawalRecord,
+  nonce: Hex,
+  opts: SwapExitOptions,
+  rails: SwapExitRails,
+) {
+  const target = opts.destination ?? record.recipient
+  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
+  const { config, chain } = opts.session.page
+  const l1 = chain.l1Client()
+  const { account, secret, signAccount } = opts.linkFragment
+    ? linkRecoverySigner(record, opts.linkFragment, nonce, opts)
+    : await walletRecoverer(opts.session, l1, rails)
+  return {
+    record,
+    recovery: { account, salt: deriveExecutorRecoverySalt(secret, nonce) },
     signAccount,
     target,
     chainId: config.l1ChainId,
     chainNow: async () => (await l1.getBlock()).timestamp,
-    channel,
+    channel: await swapExitChannel(
+      record,
+      { label: "Recovered to", address: target },
+      "Recover your zk.money withdrawal",
+      [account],
+      opts,
+    ),
     store: opts.session.withdrawals,
-  })
+  }
 }
 
 /** What a sheet knows of a late executor release; {@link executorReleaseState} reads it. */
@@ -481,12 +382,11 @@ export function linkRecoverer(secret: Fr): Recoverer {
 function linkRecoverySigner(
   record: WithdrawalRecord,
   fragment: string,
-  salt: typeof deriveSwapEscrowRecoverySalt,
   nonce: Hex,
   opts: Pick<SwapExitOptions, "session" | "from">,
 ): Recoverer {
   const link = linkRecoverer(decodePaylinkInline(fragment).secret)
-  const opens = { account: link.account, salt: salt(link.secret, nonce) }
+  const opens = { account: link.account, salt: deriveExecutorRecoverySalt(link.secret, nonce) }
   return opensRecordRecovery(record, opens)
     ? link
     : destinationRecoverySigner(record, link.secret, opts)
@@ -504,7 +404,7 @@ function destinationRecoverySigner(
   return {
     account,
     secret,
-    // ponytail: EOA personal_sign only (what the escrow checks for an address with no code); a smart-wallet
+    // ponytail: EOA personal_sign only (what the executor checks for an address with no code); a smart-wallet
     // recipient would need its own ERC-1271 signing flow.
     signAccount: async (signer, digest) => {
       const { walletClient, account: connected } = await platform.l1Wallet.clients(

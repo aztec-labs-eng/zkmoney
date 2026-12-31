@@ -38,7 +38,7 @@ The subsidy never gives an allowance to the old portal. Thus a forwarded `deposi
 
 ## Metering
 
-The subsidy meters the whole relayer transaction, as the deposit subsidy does. It adds `TX_INTRINSIC_GAS`, the calldata gas of the forwarded call, the gas that the `OperationExecutor` used before it called the subsidy (`headGas`) and `EXIT_PATH_GAS` to the gas of its own call. `EXIT_PATH_GAS` is the gas that no meter reads: the call into the subsidy, the pricing and the payment after the measurement, and the payout of the `OperationExecutor` to the relayer.
+The subsidy meters the whole relayer transaction. It adds `TX_INTRINSIC_GAS`, the calldata gas of the forwarded call, the gas that the `OperationExecutor` used before it called the subsidy (`headGas`) and `EXIT_PATH_GAS` to the gas of its own call. `EXIT_PATH_GAS` is the gas that no meter reads: the call into the subsidy, the pricing and the payment after the measurement, and the payout of the `OperationExecutor` to the relayer.
 
 ### Refunds
 
@@ -131,6 +131,8 @@ The same test file checks each ceiling (`WITHDRAWAL_GAS_CEILING`, `FROZEN_NOTES_
 The wallet can use the migration executor for refunds, but it does not use it for withdrawals. Withdrawals still forward and can get a payment, but the calibration of the withdrawal ceiling is less important.
 
 [MigrationSubsidy.farmSafety.t.sol](../../../test/periphery/migration/MigrationSubsidy.farmSafety.t.sol) checks the eligibility rules, a relay from a v5 portal that is not frozen, and the ceiling for appended calldata.
+
+[MigrationSubsidy.quote.t.sol](../../../test/periphery/migration/MigrationSubsidy.quote.t.sol) fuzzes the quote and the capped gas price against their formulas.
 
 Calibrate again when the gas of a portal operation, of the `OperationExecutor` or of the subsidy changes.
 

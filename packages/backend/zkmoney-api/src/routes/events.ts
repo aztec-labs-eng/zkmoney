@@ -811,9 +811,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
-  // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
-  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill. A
-  // refused backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
+  // RecoveryReason (DepositExitModal), `stuck` from SwapExitModal, and the registration
+  // self-sweep. Older builds' SwapExitModal also sends `unswappable`. A refused
+  // backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
   reason: enumOf(
     "registration",
     "stuck",

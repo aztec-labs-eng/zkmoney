@@ -62,7 +62,7 @@ export interface SideEffects {
 
 /** Every MessageDelivery.onchain_* note-delivery and event log is 16 fields. */
 const DELIVERY_LOG_LENGTH = SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH
-/** The recovery chunk events a plain wallet withdrawal emits: one, plus one for an escrow's memo
+/** The fewest recovery chunk events a withdrawal is priced at: one, plus one for its memo
  * (`withdrawalMemo.ts`). */
 export const WITHDRAWAL_RECOVERY_CHUNKS = 2
 /**

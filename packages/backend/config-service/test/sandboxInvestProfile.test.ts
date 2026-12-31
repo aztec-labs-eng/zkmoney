@@ -1,42 +1,25 @@
 import { describe, expect, it } from "vitest"
 import type { SandboxInvestAsset } from "../src/generateSandboxProfile.ts"
-import { L2, PORTAL, build, liveVersion, manifestDoc } from "./sandboxProfileFixtures.ts"
+import {
+  L2,
+  PORTAL,
+  SKY_PORTAL,
+  SUSDS,
+  build,
+  liveVersion,
+  skyManifest,
+} from "./sandboxProfileFixtures.ts"
 
-const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
 const WETH_PORTAL = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
-const SUSDS = "0x8888888888888888888888888888888888888888"
 const WETH = "0xBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBb"
 const SKY = "fea-sky-v4"
+const SKY_SAVINGS = { id: SKY, portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }
 
-/** One schema 5 deployment: Sky's sUSDS bridge, the WETH bridge unless `weth` is false, then the envelope's DAI bridge. */
-const manifest = ({ weth = true } = {}) => {
-  const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
-  return {
-    schemaVersion: "5",
-    deployments: [
-      {
-        ...shared,
-        features: {
-          [SKY]: {
-            project: "sky",
-            bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
-            contracts: {
-              skyEscrowFactory: "0x9999999999999999999999999999999999999999",
-              skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
-            },
-          },
-        },
-        bridges: [
-          { bridgeId: "brg-susds-v4", portal: SKY_PORTAL, token: SUSDS, l2Token: L2("b") },
-          ...(weth
-            ? [{ bridgeId: "brg-weth-v4", portal: WETH_PORTAL, token: WETH, l2Token: L2("d") }]
-            : []),
-          { bridgeId: "brg-dai-v4", portal, token, l2Token },
-        ],
-      },
-    ],
-  }
-}
+/** Sky's bridge, the WETH bridge unless `weth` is false, then DAI's. */
+const manifest = ({ weth = true } = {}) =>
+  skyManifest(
+    weth ? [{ bridgeId: "brg-weth-v4", portal: WETH_PORTAL, token: WETH, l2Token: L2("d") }] : [],
+  )
 const readSymbol = async (token: string) => (token === SUSDS ? "sUSDS" : "WETH")
 const PRICE = { kind: "defillama", coin: `ethereum:${WETH}` } as const
 const WORDS = { name: "Coin", symbol: "CN", about: "a", priceFrom: "b", risk: "c" }
@@ -49,7 +32,7 @@ describe("the sandbox's investing assets", () => {
     const version = liveVersion(await build({ manifest: manifest(), readSymbol, invest }))
     expect(version.portals).toEqual({
       main: [PORTAL],
-      savings: [{ id: SKY, portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
+      savings: [SKY_SAVINGS],
       invest: [
         {
           id: "eth",
@@ -63,11 +46,11 @@ describe("the sandbox's investing assets", () => {
     expect(version.holdings).toEqual([SKY])
   })
 
-  it("carries no portals and no asset for a deployment without the asset's bridge", async () => {
+  it("names the savings portal and no asset for a deployment without the asset's bridge", async () => {
     const version = liveVersion(
       await build({ manifest: manifest({ weth: false }), readSymbol, invest }),
     )
-    expect(version).not.toHaveProperty("portals")
+    expect(version.portals).toEqual({ main: [PORTAL], savings: [SKY_SAVINGS] })
     expect(version).not.toHaveProperty("invest")
     expect(version).not.toHaveProperty("investCopy")
     expect(version.holdings).toEqual([SKY])

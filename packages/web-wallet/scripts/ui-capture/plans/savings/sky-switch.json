@@ -1,7 +1,7 @@
 {
   "scenario": "fresh",
-  "bootstrap": "/savings?demo=fresh&flowFixture=success&savingsFixture=skySwitch",
-  "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=skySwitch",
+  "bootstrap": "/savings?demo=fresh&flowFixture=success&savingsFixture=vaults",
+  "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=vaults",
   "ready": { "testId": "savings-balance" },
   "steps": [
     { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
@@ -13,7 +13,7 @@
     { "action": "click", "role": "button", "name": "Move money", "exact": true },
     { "action": "click", "testId": "move-change-from" },
     { "action": "waitFor", "selector": "[role=listbox]" },
-    { "action": "click", "testId": "picker-fea-sky-capture" },
+    { "action": "click", "testId": "picker-fea-vault-sky-capture" },
     { "action": "fill", "label": "Amount to move", "value": "100" },
     { "action": "click", "testId": "move-change-to" },
     { "action": "waitFor", "selector": "[role=listbox]" },
@@ -38,7 +38,7 @@
     },
     {
       "action": "goto",
-      "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=skySwitch"
+      "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=vaults"
     },
     { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
     { "action": "click", "role": "button", "name": "Move money", "exact": true },
@@ -53,7 +53,7 @@
       "file": "sky-switch-to-sky-picker.png",
       "state": "Move to from the USDC vault: Wallet, then Sky"
     },
-    { "action": "click", "testId": "picker-fea-sky-capture" },
+    { "action": "click", "testId": "picker-fea-vault-sky-capture" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
     {
       "action": "screenshot",

@@ -5,7 +5,6 @@ import { join } from "node:path"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   createWithdrawals,
   executorRoutes,
@@ -42,25 +41,20 @@ const erc20Abi = parseAbi([
 ])
 
 /**
- * The contract's cases no account on a real wallet meets. Reported on LABS-145, not worked around:
- * no executor-rail salt derivation exists, so `salts` refuses that rail as the browser's account
- * does; and the wallet sends one tx at a time, holding its turn through `onTxHash`, so a second
- * burn cannot reach its handler while the first's is held.
+ * The contract's case no account on a real wallet meets. Reported on LABS-145, not worked around:
+ * the wallet sends one tx at a time, holding its turn through `onTxHash`, so a second burn cannot
+ * reach its handler while the first's is held.
  */
-const UNMET = new Set([
-  "derives the same salts for a nonce, and others for another nonce or rail",
-  "gives two burns in flight at once their own hash and withdrawal id",
-])
+const UNMET = "gives two burns in flight at once their own hash and withdrawal id"
 /** Needs the burn unreleased once its epoch is proven; the stack's relayer releases it first. */
 const RACES_RELAYER =
   "gives a burn's release arguments once its epoch is proven, and refuses them before"
 
 const served = await readServed(PROFILE_URL)
-const sky = served.holdings.holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
 const holding = savingsHoldings(served.holdings, served.listed).find(
-  (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
-)?.executorView
-if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky holding on the executor`)
+  (h) => h.conversion === "DaiUsds",
+)
+if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky holding`)
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-contract-"))
 const env = { stateDir, served }
@@ -79,11 +73,7 @@ const sandboxL1: MoveL1 = {
   mine: unused,
   deposit: unused,
   release: unused,
-  run: unused,
-  fund: unused,
-  send: unused,
   sharePrice: unused,
-  withdrawalFee: 0n,
 }
 
 /** Makes `key`'s account `shares` of the held token: a vault deposit of minted USDS. */
@@ -119,7 +109,7 @@ afterAll(async () => {
 })
 
 beforeEach(({ task, skip }) => {
-  if (UNMET.has(task.name)) skip("no account on a real wallet meets this case")
+  if (task.name === UNMET) skip("no account on a real wallet meets this case")
   if (task.name === RACES_RELAYER)
     skip(
       "the stack's relayer releases a burn once its epoch is proven, before its arguments are read",
@@ -134,8 +124,7 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
     account: () =>
       nodeAccount({
         opened: account(),
-        sky,
-        vaults: [holding],
+        holdings: [holding],
         withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
         live: memoryStore<ReadonlySet<string>>(new Set()),
         now: Date.now,

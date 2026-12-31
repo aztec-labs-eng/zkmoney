@@ -22,7 +22,6 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   LIVE_WITHDRAWAL_PHASES,
-  withdrawalRecipients,
   type BurnMove,
   type SipaDeposit,
   type WithdrawalRecord,
@@ -80,15 +79,10 @@ async function l1Inputs(deps: TransferCheckDeps) {
     deps.withdrawals(),
     deps.moves(),
   ])
-  // ponytail: the bell names a group as one, and ends a bridge-out or a swap after its release, so
-  // the job skips them.
+  // ponytail: the bell names a group as one, and ends a bridge-out after its release, so the job
+  // skips them.
   const pending = withdrawals.filter(
-    (r) =>
-      r.withdrawalId &&
-      LIVE_WITHDRAWAL_PHASES.has(r.phase) &&
-      !r.intent &&
-      !r.groupId &&
-      !withdrawalRecipients(r).viaEscrow,
+    (r) => r.withdrawalId && LIVE_WITHDRAWAL_PHASES.has(r.phase) && !r.intent && !r.groupId,
   )
   // A registration's or a new passkey's address pays something other than the balance.
   const own = deposits.filter((d) => d.recipientHash && !d.intent && !d.direct)

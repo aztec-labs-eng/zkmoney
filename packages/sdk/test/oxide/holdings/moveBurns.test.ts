@@ -9,7 +9,12 @@ import type { Address, Hex } from "viem"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import type { MoveDirection } from "../../../src/oxide/holdings/conversion.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
-import { readVaultMove, readVaultMoveBurns } from "../../../src/oxide/holdings/moveBurns.js"
+import {
+  readSkyEscrowMove,
+  readVaultMove,
+  readVaultMoveBurns,
+  recoverVaultMoveBurns,
+} from "../../../src/oxide/holdings/moveBurns.js"
 import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
@@ -91,6 +96,55 @@ describe("readVaultMove", () => {
   })
 })
 
+const ESCROW = "0x00000000000000000000000000000000000000E5" as Address
+
+/** The memo older builds wrote for a Sky move on an escrow, entry by entry, as their burns carry it. */
+const SKY_MEMO = Buffer.from(
+  [
+    "01",
+    "090100",
+    `0314${"fa".repeat(20)}`,
+    `0a20${COMMITMENT.slice(2)}`,
+    `0420${"0b".repeat(32)}`,
+    "050164",
+    `0620${NONCE.slice(2)}`,
+  ].join(""),
+  "hex",
+)
+
+/** The recovery data of an older build's Sky burn, which paid `ESCROW`, with `memo`. */
+const skyBurn = (memo = SKY_MEMO) =>
+  ({
+    finalizationData: {
+      executor: EthAddress.fromNumber(0xe1),
+      amount: 1_000n,
+      proverTip: 0n,
+      userPayload: encodePlainWithdrawalPayload({
+        recipient: EthAddress.fromString(ESCROW),
+        relayerTip: 2n,
+      }),
+    },
+    memo,
+  } as unknown as Parameters<typeof readVaultMove>[0])
+
+describe("readSkyEscrowMove", () => {
+  it("reads an older build's Sky burn: its nonce, its commitment and the escrow it paid", () => {
+    expect(readSkyEscrowMove(skyBurn())).toEqual({
+      amount: 1_000n,
+      nonce: NONCE,
+      recipientCommitment: COMMITMENT,
+      skyEscrow: ESCROW,
+    })
+  })
+
+  it("reads nothing of a burn whose memo names no Sky move, or one cut short", async () => {
+    expect(readSkyEscrowMove(await burnOf("DaiUsds", "in"))).toBeUndefined()
+    const swap = Buffer.concat([Buffer.from("01010100", "hex"), SKY_MEMO.subarray(4)])
+    for (const memo of [Buffer.alloc(0), swap, SKY_MEMO.subarray(0, -1)])
+      expect(readSkyEscrowMove(skyBurn(memo))).toBeUndefined()
+  })
+})
+
 describe("readVaultMoveBurns", () => {
   const TX = TxHash.fromField(new Fr(7n))
   const PENDING = TxHash.fromField(new Fr(8n))
@@ -122,5 +176,49 @@ describe("readVaultMoveBurns", () => {
       ],
       unread: [UNINDEXED.toString(), PENDING.toString()],
     })
+  })
+
+  it("returns an older build's Sky burn, which paid no executor", async () => {
+    const recovered = {
+      withdrawals: [{ ...skyBurn(), txHash: TX, messageHash: new Fr(1n) }],
+      failures: [],
+    } as unknown as Parameters<typeof readVaultMoveBurns>[0]
+    const node = {
+      getTxReceipt: async () => ({ blockNumber: 3 }),
+    } as unknown as Parameters<typeof readVaultMoveBurns>[1]["node"]
+    expect(await readVaultMoveBurns(recovered, { node, executors: [EXECUTOR] })).toMatchObject({
+      burns: [{ nonce: NONCE, skyEscrow: ESCROW, blockNumber: 3 }],
+      unread: [],
+    })
+  })
+})
+
+describe("recoverVaultMoveBurns", () => {
+  it("reads a token's burns up to the tip, once the PXE stores its immutables", async () => {
+    const TIP = 50
+    const burn = TxHash.fromField(new Fr(7n))
+    let stored = false
+    const token = {
+      getTokenContract: async () => {
+        await new Promise((resolve) => setTimeout(resolve))
+        stored = true
+      },
+    }
+    const wallet = {
+      node: { getBlockNumber: async () => TIP, getTxEffect: async () => undefined },
+      getPrivateEvents: async (_event: unknown, filter: { fromBlock: number; toBlock: number }) => {
+        if (!stored) throw new Error("the token's immutables are not stored")
+        const reached = filter.fromBlock <= TIP && TIP < filter.toBlock
+        return reached ? [{ event: { fields: [] }, metadata: { txHash: burn } }] : []
+      },
+    }
+    const recovered = await recoverVaultMoveBurns({
+      wallet,
+      token,
+      portal: {},
+      owner: AztecAddress.fromNumberUnsafe(1),
+      executors: [EXECUTOR],
+    } as unknown as Parameters<typeof recoverVaultMoveBurns>[0])
+    expect(recovered).toEqual({ burns: [], unread: [burn.toString()] })
   })
 })
