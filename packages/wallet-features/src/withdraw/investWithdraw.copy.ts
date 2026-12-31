@@ -38,6 +38,8 @@ export default {
   },
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
+  /** Under the typed amount: its unit, and what it is worth. Proposed copy, pending review. */
+  assetUsd: "{symbol} · ≈ {usd}",
   receives: "You receive",
   review: "Review",
   from: "From",

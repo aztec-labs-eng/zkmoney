@@ -13,6 +13,7 @@ import {
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
+  selectInvestWorth,
 } from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
 import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import {
@@ -60,7 +61,7 @@ export function useInvestWithdraw({
   const decimals = asset?.decimals ?? 0
   const symbol = asset ? assetSymbol(session.page.config.investCopy, asset.id) : ""
   const figures = investFigures(symbol, decimals, line?.price)
-  const { figure, priced } = figures
+  const { figure, usd, priced } = figures
 
   const [amount, setAmount] = useState("")
   const [side, setSide] = useState<InvestWithdrawSide>("from")
@@ -197,6 +198,7 @@ export function useInvestWithdraw({
       setMaxed(true)
     },
     atomic,
+    ...selectInvestWorth({ side, typed: typedAtomic, burn: atomic, solving, quoted, usd }),
     /** A typed To waits for the quote that names its fee. */
     solving,
     recipient,

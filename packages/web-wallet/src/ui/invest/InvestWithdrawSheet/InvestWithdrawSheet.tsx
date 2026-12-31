@@ -137,7 +137,7 @@ export function InvestWithdrawSheet({
                   value={amount}
                   onChange={(e) => w.type(decimalInput(e.target.value))}
                 />
-                <small>{symbol}</small>
+                <small>{w.fromUsd ? fmt(copy.assetUsd, { symbol, usd: w.fromUsd }) : symbol}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
