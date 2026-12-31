@@ -9,10 +9,11 @@
  * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
  * in acknowledged batches (src/posthog/). Error reports are never exported to PostHog. With
  * SENTRY_DSN set they go to Sentry instead of Postgres, scrubbed and rebuilt here (src/sentry.ts).
- * Postgres stays authoritative for everything else. One read sits beside the ingest: GET
+ * Postgres stays authoritative for everything else. Two reads sit beside the ingest: GET
  * /v1/app/minimum-version tells the mobile app the oldest build each platform may still run, from
- * SSM (src/routes/minimumVersion.ts). POST /v1/waitlist stores an email for marketing-web's waitlist
- * pages (src/routes/waitlist.ts).
+ * SSM (src/routes/minimumVersion.ts), and GET /v1/terms gives the wallets the date on each
+ * provider's terms page (src/termsDates.ts). POST /v1/waitlist stores an email for marketing-web's
+ * waitlist pages (src/routes/waitlist.ts).
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -40,8 +41,10 @@ import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createMinimumVersionRouter, resolveMinimumVersions } from "./src/routes/minimumVersion.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
+import { createTermsRouter } from "./src/routes/terms.js"
 import { createWaitlistRouter } from "./src/routes/waitlist.js"
 import { requireStorableText } from "./src/storableText.js"
+import { createTermsDatesReader } from "./src/termsDates.js"
 
 dotenv.config()
 
@@ -94,6 +97,10 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   // The mobile app's oldest allowed build per platform, which it reads at launch. Public and ungated.
   app.use("/v1/app/minimum-version", createMinimumVersionRouter(resolveMinimumVersions()))
+
+  // The date on each provider's terms page, which the wallets read before a review. Public and
+  // ungated; the pages are read on the first request and then at most hourly.
+  app.use("/v1/terms", createTermsRouter(createTermsDatesReader()))
 
   // marketing-web's waitlist pages post from the browser: public and ungated.
   app.use("/v1/waitlist", createWaitlistRouter(pool))
