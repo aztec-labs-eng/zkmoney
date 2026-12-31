@@ -10,7 +10,7 @@ import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { AccessibilityInfo, Share, View } from "react-native"
+import { AccessibilityInfo, Platform, Share, View } from "react-native"
 import {
   Button,
   Callout,
@@ -35,6 +35,7 @@ import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/a
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
+import { shareContent } from "../../logic/links/shareContent"
 import { confirmedOutcome } from "../../logic/outcome/outcome"
 import {
   arrivalAsk,
@@ -1023,10 +1024,8 @@ function Ready({
   }, [unknown])
   const onShare = async () => {
     try {
-      await Share.share({
-        message: fill(demo ? copy.demo.ready.shareText : copy.ready.shareText, { amount }),
-        url,
-      })
+      const message = fill(demo ? copy.demo.ready.shareText : copy.ready.shareText, { amount })
+      await Share.share(shareContent(message, url, Platform.OS))
     } catch {
       // The share sheet could not open: Copy paylink still works.
     }
