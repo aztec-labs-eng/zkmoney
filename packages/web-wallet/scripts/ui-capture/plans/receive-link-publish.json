@@ -1,0 +1,124 @@
+{
+  "scenario": "activity",
+  "path": "/receive?flowFixture=pending",
+  "ready": {
+    "text": "Scan or share"
+  },
+  "steps": [
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "596"
+    },
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Copy link",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "publishing.png",
+      "state": "Request link copied while this tab still creates it, the notice settled in its place"
+    },
+    {
+      "action": "goto",
+      "path": "/receive?flowFixture=success"
+    },
+    {
+      "action": "waitFor",
+      "text": "Scan or share"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "596"
+    },
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Copy link",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 3500
+    },
+    {
+      "action": "screenshot",
+      "file": "created.png",
+      "state": "Request link created"
+    },
+    {
+      "action": "goto",
+      "path": "/receive?flowFixture=post-signing-failure"
+    },
+    {
+      "action": "waitFor",
+      "text": "Scan or share"
+    },
+    {
+      "action": "fill",
+      "label": "Amount",
+      "value": "596"
+    },
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Copy link",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 3500
+    },
+    {
+      "action": "screenshot",
+      "file": "failed.png",
+      "state": "Request link not created"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Back",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label^='Notifications']",
+      "first": true
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "failed-bell.png",
+      "state": "The failure under the bell"
+    }
+  ],
+  "finalScreenshot": false,
+  "recordHoldMs": 0,
+  "timeout": 60000
+}

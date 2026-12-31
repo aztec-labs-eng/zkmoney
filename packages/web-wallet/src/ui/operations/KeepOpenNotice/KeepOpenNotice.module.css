@@ -262,6 +262,94 @@
     leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
 
+/* A request link is handed out at once, so its notice first shows in the middle of the screen over
+   the sheets' dim for 2.3 s, then glides into its place as the dim goes. */
+.tab.inline.arrive {
+  animation: arrive 3200ms both;
+}
+/* A phone's card sits 16px under the screen's top edge, so it starts that much higher. */
+.tab.inline.phone.arrive {
+  animation-name: arrive-phone;
+}
+/* Once it arrived, a new screen draws it in place. */
+.tab.inline.settled {
+  animation: none;
+}
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  pointer-events: none;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: scrim 3200ms both;
+}
+/* In the slot it shares the notice's layer, so it goes under the notice and over the page. */
+.scrim.within {
+  z-index: -1;
+}
+@keyframes scrim {
+  0% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  8% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes arrive {
+  0% {
+    opacity: 0;
+    transform: translate(var(--to-middle, 0px), calc(50vh - 50%)) scale(1.22);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  8% {
+    opacity: 1;
+    transform: translate(var(--to-middle, 0px), calc(50vh - 50%)) scale(1.3);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(var(--to-middle, 0px), calc(50vh - 50%)) scale(1.3);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+    animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+}
+@keyframes arrive-phone {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(50vh - 50% - 16px)) scale(0.96);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  8% {
+    opacity: 1;
+    transform: translateY(calc(50vh - 50% - 16px)) scale(1);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(calc(50vh - 50% - 16px)) scale(1);
+    border-radius: var(--radius-16);
+    box-shadow: inset 0 0 0 1px var(--border-hairline), 0 24px 64px rgb(0 0 0 / 0.45);
+    animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+}
 @keyframes tab-drop {
   from {
     transform: translateY(-100%);
@@ -334,6 +422,7 @@
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .tab.inline,
+  .tab.inline.arrive,
   .buddy::before,
   .buddy::after {
     animation: none;
