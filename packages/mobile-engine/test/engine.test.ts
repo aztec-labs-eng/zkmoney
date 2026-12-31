@@ -132,6 +132,7 @@ const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   asks: memoryStore([]).readonly,
   asked: memoryStore<string[] | undefined>(undefined).readonly,
   madeLink: () => undefined,
+  csvSources: () => ({} as never),
   arriving: memoryStore(NOTHING_ARRIVING).readonly,
 })
 
@@ -178,6 +179,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   savings: memoryStore(NO_SAVINGS).readonly,
   invest: memoryStore(NO_INVEST).readonly,
   readInvest: async () => {},
+  exportActivity: async (account) => ({ name: `${account}.csv`, csv: "Date" }),
   investChart: async () => ({ failed: true }),
   investMarket: async () => null,
   investDeposit: async () => {

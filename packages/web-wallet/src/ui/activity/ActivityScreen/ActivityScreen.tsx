@@ -2,11 +2,8 @@ import { useId, useMemo, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
-  activityCsv,
-  activityCsvFileName,
   transferPages,
   bestEffort,
-  savingsCsv,
   selectRequests,
   type ActivityCsvToken,
   type TransferPages,
@@ -60,6 +57,7 @@ import {
   openingFilters,
   selectActivity,
 } from "@obsidion/wallet-features/flows/activity/activityView"
+import { activityFile } from "@obsidion/wallet-features/flows/activity/activityFile"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces, useVaults } from "../../savings/vaultFaces"
 import {
@@ -131,7 +129,7 @@ export function ActivityScreen() {
 function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
   const walletSession = useSession()
-  const { transfers, reads, page: session } = walletSession
+  const { page: session } = walletSession
   const splits = useSplits(walletSession).records
   const page = useStore(pages.rows)
   const walletToken =
@@ -197,21 +195,15 @@ function Activity({ pages }: { pages: TransferPages }) {
 
   const exportCsv = () => {
     if (!walletToken) return
-    const name = activityCsvFileName(new Date(session.now()), onSavings ? "savings" : "main")
-    if (onSavings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
-    // Every row, read once for the file, and every transfer this device made.
-    const csv = transfers.all().then((rows) =>
-      activityCsv({
-        ...feed.csv,
-        transactions: [...rows, ...reads.transfers.get().records],
-        walletToken,
-        chainName,
-        readsFills: readsBridgeFills(session.config),
-      }),
-    )
+    const file = activityFile(walletSession, feed, onSavings ? "savings" : "main", {
+      walletToken,
+      chainName,
+      readsFills: readsBridgeFills(session.config),
+      now: session.now(),
+    })
     void bestEffort(
       "unknown",
-      csv.then((text) => downloadCsv(text, name)),
+      file.then(({ name, csv }) => downloadCsv(csv, name)),
     )
   }
 

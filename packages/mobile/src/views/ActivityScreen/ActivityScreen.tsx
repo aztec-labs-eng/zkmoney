@@ -17,6 +17,7 @@ import {
   ActivityRowSkeleton,
   Callout,
   GroupLabel,
+  RoundButton,
   RowGroup,
   ScreenHeader,
   size,
@@ -24,10 +25,14 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
+import { useActivityExport } from "../../hooks/useActivityExport"
 import { filteredItems, groupByDay } from "../../logic/activity/activity"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { EntryCards } from "../EntryCards/EntryCards"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { dateWords } from "../FiltersSheet/FiltersSheet"
 import { copy as own } from "./ActivityScreen.copy"
 
@@ -55,10 +60,11 @@ function filterWords(active: ActiveFilter, vaults: readonly { id: string; name: 
 }
 
 /**
- * The Activity page: the ways in to Requests and Paylinks, the filters that are on, each with a way
- * off, then everything that settled and passes them, grouped by day.
+ * The Activity page: a CSV export beside the filters, the ways in to Requests and Paylinks, the
+ * filters that are on, each with a way off, then everything that settled and passes them, by day.
  */
 export function ActivityScreen({
+  engine,
   activity,
   limit,
   filters,
@@ -70,6 +76,7 @@ export function ActivityScreen({
   onOpenList,
   onBack,
 }: {
+  engine: EngineClient
   activity?: EngineActivity
   /** How many rows to show, newest first. */
   limit: number
@@ -91,9 +98,27 @@ export function ActivityScreen({
   const items = activity?.complete
     ? filteredItems(activity, filters, filterTest(filters, now))
     : undefined
+  const { busy, problem, share } = useActivityExport(engine)
+  // As the web's, the file holds the whole account, whatever the other filters are.
+  const exports = filters.account === "savings" ? "savings" : "main"
+  const exportable =
+    !engine.demo &&
+    activity?.complete &&
+    activity.items.some(({ filed }) => exports === "main" || filed.vaults)
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={own.back} onBack={onBack}>
+        {exportable && (
+          <RoundButton
+            icon="download"
+            iconSize={16}
+            size={size.sheetButton}
+            tone="control"
+            label={copy.export}
+            disabled={busy}
+            onPress={() => void share(exports)}
+          />
+        )}
         <TextButton
           label={copy.filters}
           lead="equalizer-line"
@@ -106,6 +131,16 @@ export function ActivityScreen({
           onPress={onOpenFilters}
         />
       </ScreenHeader>
+      {problem &&
+        (problem.failure ? (
+          <FailureMessage
+            failure={problem.failure}
+            reports={engine.reports}
+            words={own.exportFailed}
+          />
+        ) : (
+          <Callout tone="bad" {...splitWords(own.exportFailed)} announce />
+        ))}
       <EntryCards activity={activity} onOpen={onOpenList} />
       {applied.length > 0 && (
         <ActiveFilters

@@ -57,6 +57,7 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineProtection,
+  ActivityFile,
   EngineRequests,
   EngineInvest,
   EngineSavings,
@@ -136,6 +137,8 @@ export interface OpenedAccount extends Payments {
    */
   refresh(): Promise<void>
   activity: AccountActivity
+  /** Main's or Savings' activity as a CSV file, as the web's Export CSV saves it. */
+  exportActivity(account: "main" | "savings"): Promise<ActivityFile>
   notifications: AccountNotifications
   contacts: AccountContacts
   /** Answers the open requests in a contact's chat. */
@@ -347,7 +350,7 @@ export interface Engine {
 }
 
 /** The bridge protocol this engine speaks, which the app checks on boot. */
-export const PROTOCOL: ProtocolVersion = 64
+export const PROTOCOL: ProtocolVersion = 65
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -1594,6 +1597,7 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
+    exportActivity: async ({ account }) => signedIn().exportActivity(account),
     readInvest: async () => {
       await signedIn().readInvest()
       return null

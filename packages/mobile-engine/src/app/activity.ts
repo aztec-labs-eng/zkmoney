@@ -22,6 +22,7 @@ import {
   type ContactRow,
   type Contacts,
   type EnsNames,
+  type Feed,
   type FeedItem,
   type FeedSources,
   type LinkOrigins,
@@ -166,6 +167,8 @@ export interface AccountActivity {
   asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
+  /** What the CSV export reads of the feed. */
+  csvSources(): Pick<Feed, "csv" | "savingsCsv">
   /** What each balance is owed but does not hold yet, such as a move's money on its way to Savings. */
   arriving: ReadonlyStore<Arriving>
 }
@@ -418,6 +421,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       const item = selected.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
     },
+    csvSources: () => selected.get().feed,
     arriving: derived([selected], ({ feed }) => feed.arriving, sameArriving),
   }
 }

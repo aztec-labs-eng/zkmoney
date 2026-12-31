@@ -3,7 +3,7 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
-import type { Network } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, type Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
@@ -51,6 +51,7 @@ import {
   declineRequestById,
   remindRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { activityFile } from "@obsidion/wallet-features/flows/activity/activityFile"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
@@ -469,6 +470,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const units = derived([ctx.page.chain.spotHoldings], (assets) =>
       selectAssetUnits(assets, ctx.page.config.investCopy),
     )
+    // Until the features document is read, the page can't tell a bridge's fill from a transfer.
+    const readsFills = readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread
+    const chainName = (chainId: number) =>
+      acrossBridge(ctx.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? ""
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
@@ -480,8 +485,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       links: ctx.page.platform.links,
       contacts: book,
-      // Until the features document is read, the page can't tell a bridge's fill from a transfer.
-      readsFills: readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread,
+      readsFills,
       ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
       seconds: ctx.page.seconds,
@@ -494,8 +498,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       investing: derived([ctx.page.chain.spotHoldings], selectInvestingAssets),
       vaults: vaultFaces(session.savingsLine, ctx.page.config.holdingCopy),
       claims: splitClaims(session),
-      chainName: (chainId) =>
-        acrossBridge(ctx.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
+      chainName,
       previousAccount: session.savedPreviousAccount.address,
     })
     const savings = openSavings(
@@ -568,6 +571,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ]),
       seconds: ctx.page.seconds,
       activity,
+      exportActivity: (account) =>
+        activityFile(session, activity.csvSources(), account, {
+          walletToken: { symbol: WALLET_TOKEN_SYMBOL, decimals },
+          chainName,
+          readsFills,
+          now: ctx.page.now(),
+        }),
       notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString(), page.backgroundWork),
