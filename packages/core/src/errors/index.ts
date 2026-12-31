@@ -308,11 +308,12 @@ export type ErrorCode =
   | "price.unavailable"
   /** The screening service gave no attestation; `detail` holds its HTTP status. */
   | "screening.unavailable"
-  /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
+  /** A bridge-out under the least burn that pays its route; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   /** A bridge-out's fresh quote lands less than the one the person reviewed. */
   | "withdraw.bridgeRepriced"
-  | "withdraw.escrowRan"
+  /** A bridge's refund is already out of its escrow; `detail` names the escrow. */
+  | "withdraw.refundRecovered"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"
   /** A gas share would go to an address with code, which can refuse the ETH. */
@@ -325,8 +326,6 @@ export type ErrorCode =
   | "withdraw.notesHeld"
   /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
   | "withdraw.detailsUnstored"
-  /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
-  | "withdraw.escrowUnstored"
   /** A withdrawal's update found no stored record; `detail` names the record. */
   | "withdraw.recordMissing"
   /** A frozen exit is refused while another runs: a second one would resend its unconfirmed batch. */
@@ -394,8 +393,6 @@ export type ErrorCode =
   | "withdraw.calibrationUnread"
   /** An old version's refund gas could not be estimated, so the screens show no figure. */
   | "withdraw.gasUnestimated"
-  /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
-  | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -696,17 +693,17 @@ export type ErrorCode =
   | "holding.duplicateExecutor"
   /** A holding's yearly rate could not be read; its figures show without one. */
   | "holding.rateUnread"
-  /** No port serves the holding's rail, or no holding has the id; `detail` names which. */
+  /** No port serves the holding, or no holding has the id; `detail` names which. */
   | "holding.noRoute"
-  /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
+  /** The move cannot be recovered: its front cannot, its release is not late, or its route already ran. */
   | "move.noRecovery"
   /** A move's burn is not proven on L1 yet, so neither its release nor its recovery can be built. */
   | "move.notProven"
   /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
   | "move.exitOnly"
-  /** The two holdings are not on one rail that swaps between its holdings; Sky's does not. */
+  /** No port serves both holdings. */
   | "move.noVaultSwap"
-  /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
+  /** A move route's executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
   /** A move's route makes its burn's recovery data longer than a withdrawal is budgeted for. */
   | "move.routeTooLong"
@@ -717,12 +714,8 @@ export type ErrorCode =
    * in the burned token.
    */
   | "move.tipsExceedAmount"
-  /** The recovery keys do not open the move's escrow. */
-  | "move.recoveryKeysMismatch"
-  /** The move's escrow holds none of the token a recovery returns: unpaid yet, or emptied. */
-  | "move.escrowEmpty"
-  /** The move's escrow holds nothing to run: it has run. */
-  | "move.escrowRan"
+  /** The move's release was already sent, so there is nothing to run. */
+  | "move.released"
   /** Less would land than the move's review showed; nothing was sent. */
   | "move.quoteChanged"
   /** A move out burns more shares than the network takes in one withdrawal. */

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
 import * as artifacts from "@obsidion/l1-contracts/artifacts.js"
-import { holdingCatalog, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { deploymentHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { etherplanSource, featureContracts, publishBuild } from "../scripts/lib/etherplan.js"
 import {
   MULTI_STEP_KEY,
@@ -146,11 +146,6 @@ describe("Etherplan", () => {
 })
 
 describe("a deployment with a vault", () => {
-  const SKY = {
-    project: "sky",
-    bridges: { sUsds: "susds", dai: "dai" },
-    contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: A("61") },
-  }
   const MULTI_STEP = {
     project: MULTI_STEP_KEY,
     bridges: {},
@@ -166,10 +161,7 @@ describe("a deployment with a vault", () => {
     token: A(`${n}d`),
     portal: A(`${n}1`),
     l2Token: L2(n),
-    depositSubsidy: A(`${n}2`),
-    withdrawalSubsidy: A(`${n}3`),
     proverSubsidy: A(`${n}4`),
-    plainWithdrawalExecutor: A(`${n}5`),
   })
   const outputs: OxideSandboxOutputs = {
     bridgeKey: "dai",
@@ -177,7 +169,6 @@ describe("a deployment with a vault", () => {
     registry: L1("3"),
     accountMetadataRegistry: L1("f"),
     accountFactory: L1("4"),
-    paymaster: L1("5"),
     depositSIPAFactory: L1("6"),
     registrationSIPAFactory: L1("6"),
     addPasskeySIPAFactory: L1("6"),
@@ -186,17 +177,13 @@ describe("a deployment with a vault", () => {
     portal: L1("1"),
     forwardingTable: L1("b"),
     feeToken: L1("2"),
-    depositSubsidy: L1("9"),
-    withdrawalSubsidy: L1("b"),
     proverSubsidy: L1("a"),
-    plainWithdrawalExecutor: L1("7"),
     operationExecutor: L1("1"),
     l2Token: L2("1"),
     l2Broadcaster: L2("b"),
     rollupVersion: "7",
     bridges: [bridge("susds", "5"), bridge("svdai", "8")],
     features: {
-      sky: SKY,
       [MULTI_STEP_KEY]: MULTI_STEP,
       [vaultFeatureKey("svdai")]: vaultFeature({ base: "dai", held: "svdai", conversion: "None" }),
     },
@@ -218,19 +205,18 @@ describe("a deployment with a vault", () => {
   }
   const doc = sandboxManifest([sandboxDeployment(outputs, meta)])
 
-  it("reads as a vault on the executor, beside Sky, which alone a profile without a list shows", () => {
-    const { deployment, pinned } = pinnedOxideDeployment(doc, { portal: L1("1") })
-    const holdings = pinnedHoldings({ deployment, pinned })
-    expect(holdings.rejected).toEqual([])
-    expect(holdings.holdings.find(({ id }) => id === "fea-vault-svdai-sandbox")).toMatchObject({
-      rail: "executor",
-      conversion: "None",
-      base: { id: "brg-dai-sandbox" },
-      held: { id: "brg-svdai-sandbox" },
-      executor: { id: "fea-multistep-sandbox", address: A("70") },
-    })
-    expect(holdingCatalog(holdings, undefined).holdings.map(({ id }) => id)).toEqual([
-      "fea-sky-sandbox",
+  it("reads as a vault on the executor", () => {
+    const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
+    const { holdings, rejected } = deploymentHoldings(deployment)
+    expect(rejected).toEqual([])
+    expect(holdings).toMatchObject([
+      {
+        id: "fea-vault-svdai-sandbox",
+        conversion: "None",
+        base: { id: "brg-dai-sandbox" },
+        held: { id: "brg-svdai-sandbox" },
+        executor: { id: "fea-multistep-sandbox", address: A("70") },
+      },
     ])
   })
 

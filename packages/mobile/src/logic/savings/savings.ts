@@ -5,8 +5,8 @@ import { dollars, type Figure } from "../amount/amount.ts"
 export type SavingsMove = Extract<ActivityItem, { kind: "savingsMove" }>
 
 /**
- * What Savings holds, which can still change until this session reads every vault's shares. Absent
- * until every vault's shares and price are known.
+ * What Savings holds, which can still change until the boot sync ends and this session reads every
+ * vault's shares. Absent until every vault's shares and price are known.
  */
 export function savingsFigure(savings: EngineSavings | undefined): Figure | undefined {
   const balance = savings?.balance
@@ -14,8 +14,8 @@ export function savingsFigure(savings: EngineSavings | undefined): Figure | unde
 }
 
 /**
- * Whether a move between the wallet and Savings can be priced: Savings lists a vault, and this
- * session read every vault's shares and a price.
+ * Whether a move between the wallet and Savings can be priced: Savings lists a vault, the boot sync
+ * ended, and this session read every vault's shares and a price.
  */
 export const savingsMovable = (savings: EngineSavings | undefined): boolean =>
   !!savings?.complete && savings.lines.length > 0

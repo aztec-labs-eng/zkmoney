@@ -41,6 +41,7 @@ import {
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
+import { selectFigure } from "@obsidion/wallet-features/balanceFigure"
 import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
@@ -189,12 +190,14 @@ export const unlistedHoldings = (
  * shares are read after `sessionStart`, which the first balance read does not do: Savings' shares
  * join the reads after it. With `unlisted` ({@link unlistedHoldings}), it is also complete at $0
  * once this session reads the account's shares of each and it holds none, so the app shows Savings
- * empty instead of loading. `moveEta` is how long a move confirmed now takes, in the web's words.
+ * empty instead of loading. While `syncing`, the boot sync can still claim shares a fresh device
+ * lacks, so Savings is incomplete and a zero is left out, as wallet-features' `selectFigure` has
+ * it. `moveEta` is how long a move confirmed now takes, in the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
-  read: { firstBalance: boolean; sessionStart: number },
+  read: { firstBalance: boolean; syncing: boolean; sessionStart: number },
   words: Readonly<Record<string, HoldingWords>>,
   moveEta?: string,
   unlisted?: readonly string[],
@@ -207,12 +210,15 @@ export function selectSavingsView(
     line.lines.length === 0 &&
     unlisted.every((id) => (line.sharesReadAt.get(id) ?? 0) > read.sessionStart)
   const total = none ? 0n : value
-  const balance = dollars(total === undefined ? undefined : total + arriving.savings)
+  const readThisSession = (line.hydrated && sharesReadSince(line, read.sessionStart)) || none
+  const known = (atomic: bigint | undefined) =>
+    dollars(selectFigure(atomic, { syncing: read.syncing, readThisSession }).value)
+  const balance = known(total === undefined ? undefined : total + arriving.savings)
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
-  const earnedSoFar = dollars(earned)
+  const earnedSoFar = known(earned)
   return {
     shown: selectSavingsShown(line, read.firstBalance || sharesStored(line)),
-    complete: (line.hydrated && sharesReadSince(line, read.sessionStart)) || none,
+    complete: !read.syncing && readThisSession,
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
@@ -221,7 +227,7 @@ export function selectSavingsView(
     ...(moveEta !== undefined && { moveEta }),
     lines: selectHoldingRows(line, words, arriving.vaultSwapping).map((row) => {
       const name = row.words?.rateName ?? row.symbol
-      const worth = dollars(row.value)
+      const worth = known(row.value)
       return {
         id: row.id,
         ...(name !== undefined && { name }),
@@ -277,12 +283,12 @@ function selectMoveEta(timing: QueryState<SavingsMoveTiming>, now: number): stri
 
 /**
  * The Savings view's Store. With no shares stored it holds back `shown` until the account's first
- * balance is read, and it holds back `complete` until this session, from `sessionStart`, reads
- * every line's shares. `moveTiming` and `clock` time a move confirmed now, which each vault's Move
- * back names.
+ * balance is read, and it holds back `complete` until the boot sync ends and this session, from
+ * `sessionStart`, reads every line's shares. `moveTiming` and `clock` time a move confirmed now,
+ * which each vault's Move back names.
  */
 export function openSavings(
-  milestones: Pick<Milestones, "after">,
+  milestones: Pick<Milestones, "after" | "sync">,
   line: ReadonlyStore<SavingsLine>,
   arriving: ReadonlyStore<Arriving>,
   words: Readonly<Record<string, HoldingWords>>,
@@ -296,12 +302,20 @@ export function openSavings(
   void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
     if (read) firstBalance.set(true)
   })
+  const bootSyncing = derived([milestones.sync], (sync) => sync.syncing)
   const moveEta = derived([moveTiming, clock] as const, selectMoveEta)
   return {
     view: derived(
-      [line, arriving, firstBalance.readonly, moveEta, unlisted] as const,
-      (savings, coming, read, eta, ids) =>
-        selectSavingsView(savings, coming, { firstBalance: read, sessionStart }, words, eta, ids),
+      [line, arriving, firstBalance.readonly, bootSyncing, moveEta, unlisted] as const,
+      (savings, coming, first, syncing, eta, ids) =>
+        selectSavingsView(
+          savings,
+          coming,
+          { firstBalance: first, syncing, sessionStart },
+          words,
+          eta,
+          ids,
+        ),
     ),
     close: () => closed.abort(),
   }

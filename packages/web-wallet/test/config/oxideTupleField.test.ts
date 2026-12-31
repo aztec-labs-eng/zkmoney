@@ -16,9 +16,7 @@ describe("requireTupleField", () => {
   })
 
   it("names the missing field, so a thin manifest is diagnosable", () => {
-    expect(() => requireTupleField(tuple({}), "swapEscrowFactoryV2")).toThrow(
-      /lacks swapEscrowFactoryV2/,
-    )
+    expect(() => requireTupleField(tuple({}), "accountFactory")).toThrow(/lacks accountFactory/)
   })
 
   it("treats a blank field as absent — it is just as unusable", () => {
