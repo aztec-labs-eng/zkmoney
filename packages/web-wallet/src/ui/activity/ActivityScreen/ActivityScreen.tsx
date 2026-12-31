@@ -70,6 +70,7 @@ import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
 import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
+import entryTilesCopy from "@obsidion/wallet-features/activity/EntryTiles/EntryTiles.copy"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
@@ -219,7 +220,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       case "vault":
         return vaultNames.get(active.value)?.name ?? active.value
       case "paylinks":
-        return copy.paylinks.title
+        return entryTilesCopy.paylinks.title
       case "asset":
         return session.config.investCopy[active.value]?.name ?? active.value
       case "type":
@@ -298,14 +299,17 @@ function Activity({ pages }: { pages: TransferPages }) {
         </Modal>
       )}
       <EntryTiles>
-        <MenuList ariaLabel={copy.requests.title}>
+        <MenuList ariaLabel={entryTilesCopy.requests.title}>
           <MenuListRow
             icon="arrows-down-up"
-            title={copy.requests.title}
-            subtitle={copy.requests.subtitle}
+            title={entryTilesCopy.requests.title}
+            subtitle={entryTilesCopy.requests.subtitle}
             value={
               open > 0 ? (
-                <CountBadge count={open} label={fmt(copy.requestsCount, { count: open })} />
+                <CountBadge
+                  count={open}
+                  label={fmt(entryTilesCopy.requestsCount, { count: open })}
+                />
               ) : undefined
             }
             onClick={() => navigate(REQUESTS_PATH)}
@@ -314,16 +318,16 @@ function Activity({ pages }: { pages: TransferPages }) {
             wrap
           />
         </MenuList>
-        <MenuList ariaLabel={copy.paylinks.title}>
+        <MenuList ariaLabel={entryTilesCopy.paylinks.title}>
           <MenuListRow
             icon="link"
-            title={copy.paylinks.title}
-            subtitle={copy.paylinks.subtitle}
+            title={entryTilesCopy.paylinks.title}
+            subtitle={entryTilesCopy.paylinks.subtitle}
             value={
               unclaimed > 0 ? (
                 <CountBadge
                   count={unclaimed}
-                  label={fmt(copy.paylinksCount, { count: unclaimed })}
+                  label={fmt(entryTilesCopy.paylinksCount, { count: unclaimed })}
                 />
               ) : undefined
             }

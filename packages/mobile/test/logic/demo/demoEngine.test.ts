@@ -301,6 +301,8 @@ test("a demo paylink's cancel answers once it lands, with its money back and the
   const cancelled = account().activity!.items.find((i) => i.id === link.id)
   assert.ok(cancelled?.kind === "paylink" && cancelled.label === "Cancelled")
   assert.ok(!cancelled.cancellable && !cancelled.url)
+  assert.equal(link.listedOn, "paylinks")
+  assert.equal(cancelled.listedOn, undefined, "Paylinks lists it no more, and Activity does")
   const again = await client.requestSigned("cancelPaylink", { id: link.id })
   assert.equal(!again.ok && again.failure.code, "invariant")
 })
@@ -434,6 +436,8 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   const theirs = open("cleo-park")!
   const ours = open("bo-marsh")!
   assert.deepEqual([theirs.incoming, ours.incoming], [true, false])
+  const received = () => account().activity!.received!.map(({ id }) => id)
+  assert.deepEqual(received(), [theirs.id])
 
   assert.deepEqual(await client.request("remindRequest", { id: ours.id }), {
     ok: true,
@@ -456,6 +460,7 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
     value: true,
   })
   assert.equal(open("cleo-park"), undefined)
+  assert.deepEqual(received(), [])
   const declined = chat("cleo-park").find((line) => line.id === theirs.id)
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })

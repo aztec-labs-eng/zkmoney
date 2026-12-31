@@ -17,14 +17,13 @@ import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 /**
  * An item as the search reads it: what its row says, and the states a status word finds it in.
  * Sent, received and failed are the Activity page's filters, so an unpaid request is neither sent
- * nor received. Pending is only money on its way, without the open paylinks the page's Pending also
- * lists.
+ * nor received.
  */
 export function searchRow(item: ActivityEntry) {
   const states: [SearchStatus, boolean][] = [
     ["sent", matches(item, "Sent")],
     ["received", matches(item, "Received")],
-    ["pending", item.pending],
+    ["pending", matches(item, "Pending")],
     ["failed", matches(item, "Failed")],
   ]
   return {

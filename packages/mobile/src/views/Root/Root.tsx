@@ -12,7 +12,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { contactOf, type Person } from "../../logic/contacts/contacts"
+import { contactOf, requestLine, type Person } from "../../logic/contacts/contacts"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   blockedFor,
@@ -38,7 +38,7 @@ import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { stoppedByLogOut } from "../../logic/signOut/signOut"
 import { resumedAdd } from "../../logic/keyAdd/keyAdd"
-import { back, backAction, BAR_TABS, stackOf } from "../../logic/stack/stack"
+import { backAction, BAR_TABS, stackOf } from "../../logic/stack/stack"
 import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
 import { PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
@@ -172,11 +172,13 @@ export function Root({
     openSend,
     openRequest,
     openContacts,
+    openList,
     openDeposit,
     leaveInvestAsset,
     investDeposit,
     openPerson,
     goBack,
+    leave,
     bill,
     split,
     openSplitForm,
@@ -368,9 +370,7 @@ export function Root({
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   // The request's sheet follows its bubble, and goes once the request is no longer open.
-  const askedLine =
-    asked &&
-    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
+  const askedLine = asked && requestLine(account?.chats, asked.tag, asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   // An asset that leaves Invest takes its page with it, as on the web.
@@ -621,7 +621,7 @@ export function Root({
           else if (action === "yourCode") openYourCode()
           else if (action === "addToSavings") openMove("in")
           else if (action === "moveToWallet") openMove("out")
-          else if (action === "paylinks") open("activity", "Pending")
+          else if (action === "paylinks") openList("openPaylinks")
           else open(action)
         }}
         onScan={() => setScanning(true)}
@@ -630,10 +630,7 @@ export function Root({
         onHide={onHide}
         onDark={(dark) => appearance.set({ theme: dark ? "dark" : "light" })}
         swipeBack={action?.kind === "page" && !formBack}
-        onSwipedBack={() => {
-          const to = back(where)
-          if (to) goBack(to)
-        }}
+        onSwipedBack={leave}
         signingOut={!!signOut.leaving}
         onSignOut={() => void onSignOut()}
         logOutStops={logOutStops}

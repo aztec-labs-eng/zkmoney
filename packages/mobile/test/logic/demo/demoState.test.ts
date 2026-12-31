@@ -1,10 +1,18 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import rowCopy from "../../../../wallet-features/src/activity/ActivityFeedEntry/ActivityFeedEntry.copy.ts"
-import { recentOf } from "../../../src/logic/contacts/contacts.ts"
+import { openItems } from "../../../src/logic/activity/activity.ts"
+import { recentOf, requestLine } from "../../../src/logic/contacts/contacts.ts"
 import { PROTOCOL } from "../../../src/logic/engineClient/engineClient.ts"
 import { copy } from "../../../src/logic/demo/demo.copy.ts"
-import { ACCOUNT, atomicOf, demoState, PEOPLE } from "../../../src/logic/demo/demoState.ts"
+import {
+  ACCOUNT,
+  atomicOf,
+  demoState,
+  isDemoLink,
+  PEOPLE,
+  titleOf,
+} from "../../../src/logic/demo/demoState.ts"
 
 const NOW = Date.UTC(2026, 10, 23, 12)
 const state = demoState(NOW)
@@ -51,10 +59,29 @@ test("its activity draws every state a row has, newest first, and lists no depos
 })
 
 test("a sample row says what the web's Activity says", () => {
-  const { title, status, ethereum, youAsked } = rowCopy
+  const { title, status, ethereum, youAsked, askedYou } = rowCopy
   const { sending, receiving, inProgress, failed } = status
-  const words = { paylink: title.paylink, ethereum, youAsked }
+  const words = { paylink: title.paylink, ethereum, youAsked, askedYou }
   assert.deepEqual(copy.row, { ...words, sending, receiving, inProgress, failed })
+})
+
+test("the sample's open requests and paylinks list on their own pages, answered and shared as a real account's", () => {
+  const { activity, chats } = account
+  const open = (tag: string, id: string) => requestLine(chats, tag, id)?.request
+  const received = activity!.received!
+  assert.deepEqual(
+    received.map(({ tag, id, row }) => [row.person, open(tag, id)?.incoming]),
+    received.map(({ tag }) => [titleOf(tag), true]),
+  )
+  assert.ok(received.length > 0)
+  const sent = openItems(activity, "requests").flatMap((item) =>
+    item.kind === "request" ? [item] : [],
+  )
+  assert.ok(sent.some(({ url }) => url && isDemoLink(url)))
+  const toContact = sent.find(({ counterparty }) => counterparty?.tag)!
+  assert.equal(open(toContact.counterparty!.tag!, toContact.id)?.incoming, false)
+  const links = openItems(activity, "paylinks")
+  assert.ok(links.length > 0 && links.every((item) => item.kind === "paylink" && item.cancellable))
 })
 
 test("no sample item carries a transaction, so no detail sheet opens an explorer", () => {

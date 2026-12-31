@@ -1,9 +1,10 @@
 import { Pressable, View } from "react-native"
+import { Avatar } from "./Avatar"
 import { CornerBadge, type CornerState } from "./Disc"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface ActivityRowAction {
@@ -12,6 +13,7 @@ export interface ActivityRowAction {
   /** `neutral` (the default) is the quiet capsule; `gradient` the action one. */
   tone?: "neutral" | "gradient"
   icon?: IconName
+  disabled?: boolean
 }
 
 /** A figure's color: `in` a credit, `out` the text's, `muted` while it runs, `failed` struck out. */
@@ -28,6 +30,8 @@ export interface ActivityRowProps {
   tone?: ActivityTone
   /** The tile's glyph. */
   icon: IconName
+  /** Whose initial fills the tile in the glyph's place, such as the contact a request is from. */
+  person?: string
   /** The mark on the tile's corner, and what it says to a screen reader. */
   badge?: { state: CornerState; label: string }
   /** Buttons under the row, such as Share. */
@@ -45,6 +49,7 @@ export function ActivityRow({
   amount,
   tone = "out",
   icon,
+  person,
   badge,
   actions = [],
   onPress,
@@ -55,9 +60,13 @@ export function ActivityRow({
   const top = (
     <>
       <View>
-        <View style={styles.mark}>
-          <Icon name={icon} size={size.rowGlyph} color={color.textPrimary} />
-        </View>
+        {person ? (
+          <Avatar name={person} size={size.rowMark} />
+        ) : (
+          <View style={styles.mark}>
+            <Icon name={icon} size={size.rowGlyph} color={color.textPrimary} />
+          </View>
+        )}
         {badge && <CornerBadge {...badge} size={size.rowBadge} ring="tile" />}
       </View>
       <View style={styles.who}>
@@ -91,14 +100,22 @@ export function ActivityRow({
       )}
       {actions.length > 0 && (
         <View style={styles.actions}>
-          {actions.map(({ title: label, onPress: act, tone: fill = "neutral", icon: glyph }) => {
+          {actions.map((action) => {
+            const { title: label, tone: fill = "neutral", icon: glyph, disabled } = action
             const ink = fill === "gradient" ? color.white : color.textPrimary
             return (
               <Pressable
                 key={label}
                 accessibilityRole="button"
-                onPress={act}
-                style={({ pressed }) => [styles.action, styles[fill], pressed && pressable.pressed]}
+                accessibilityState={{ disabled: !!disabled }}
+                disabled={disabled}
+                onPress={action.onPress}
+                style={({ pressed }) => [
+                  styles.action,
+                  styles[fill],
+                  disabled && styles.off,
+                  pressed && pressable.pressed,
+                ]}
               >
                 {glyph && <Icon name={glyph} size={size.rowActionIcon} color={ink} />}
                 <Text variant="bodyMed" numberOfLines={1} style={{ color: ink }}>
@@ -141,4 +158,5 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   },
   neutral: { backgroundColor: color.control },
   gradient: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  off: { opacity: opacity.off },
 }))

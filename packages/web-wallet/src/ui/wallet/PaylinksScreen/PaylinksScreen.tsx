@@ -26,7 +26,7 @@ import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/uncla
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 import { PAYLINKS_PATH } from "../../shell/navPaths"
-import copy from "./PaylinksScreen.copy"
+import copy from "@obsidion/wallet-features/activity/PaylinksScreen/PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
 /** The links the user sent that still hold their funds, each with its cancel or reclaim and its link. */

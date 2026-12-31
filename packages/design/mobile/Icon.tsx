@@ -48,6 +48,7 @@ const glyphs = {
   "clock-line": redesignIcons.clock,
   "arrow-down-circle": icons["arrow-down-circle"],
   "arrow-circle-up": redesignIcons["arrow-circle-up"],
+  "arrows-down-up": redesignIcons["arrows-down-up"],
   "at": icons.at,
   "plus": icons.plus,
   "minus": icons.minus,

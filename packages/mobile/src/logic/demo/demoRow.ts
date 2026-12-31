@@ -8,8 +8,17 @@ import { grouped } from "../amount/amount.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 
-/** `item` with the row the page would word for it, of the kinds the demo makes. */
-export const withRow = (item: ActivityItem): ActivityEntry => ({ ...item, row: rowOf(item) })
+/** `item` with the row the page would word for it and the page that lists it, of the kinds the demo makes. */
+export const withRow = (item: ActivityItem): ActivityEntry => {
+  const listedOn = openOn(item)
+  return { ...item, row: rowOf(item), ...(listedOn && { listedOn }) }
+}
+
+/** The page that lists `item` until it settles. */
+function openOn(item: ActivityItem): ActivityEntry["listedOn"] {
+  if (item.kind === "request" && !item.paid) return "requests"
+  return item.kind === "paylink" && item.created && item.url ? "paylinks" : undefined
+}
 
 function rowOf(item: ActivityItem): ActivityRowWords {
   const { title, direction } = item
@@ -35,8 +44,12 @@ function rowOf(item: ActivityItem): ActivityRowWords {
         return { ...row, lead, timed: false, tone: "muted", badge }
       }
       return row
-    case "paylink":
-      return { ...row, title: words.paylink, lead: item.label ?? "", icon: "link" }
+    case "paylink": {
+      const link = { ...row, title: words.paylink, lead: item.label ?? "", icon: "link" as const }
+      return openOn(item)
+        ? { ...link, title: item.note || link.title, amount: grouped(figure(item)) }
+        : link
+    }
     case "request":
       return {
         ...row,
@@ -44,7 +57,7 @@ function rowOf(item: ActivityItem): ActivityRowWords {
         tone: "out",
         ...(item.link
           ? { title: item.note || title, lead: item.label ?? "", icon: "link" as const }
-          : { lead: item.note || words.youAsked }),
+          : { lead: item.note || words.youAsked, person: title }),
       }
     case "withdrawal": {
       const address = shortAddress(item.address)

@@ -347,7 +347,7 @@ export interface Engine {
 }
 
 /** The bridge protocol this engine speaks, which the app checks on boot. */
-export const PROTOCOL: ProtocolVersion = 62
+export const PROTOCOL: ProtocolVersion = 63
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"

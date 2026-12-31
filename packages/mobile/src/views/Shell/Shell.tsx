@@ -53,8 +53,9 @@ import { copy } from "./Shell.copy"
 
 /**
  * A page with its own head, as someone's page, Activity, Request link, Add money, an investing
- * asset's page, an Invest deposit, Send, Request money, Contacts, Requests, Settings, Account
- * protection, Notifications and a split's pages have, so the top bar and the tab bar step aside.
+ * asset's page, an Invest deposit, Send, Request money, Contacts, Requests, Paylinks, Settings,
+ * Account protection, Notifications and a split's pages have, so the top bar and the tab bar step
+ * aside.
  * From iOS 26 the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
@@ -71,6 +72,8 @@ const bare = (page: Page) =>
   page === "withdraw" ||
   page === "contacts" ||
   page === "requests" ||
+  page === "openRequests" ||
+  page === "openPaylinks" ||
   page === "settings" ||
   page === "protection" ||
   page === "split" ||

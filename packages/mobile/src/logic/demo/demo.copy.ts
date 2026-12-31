@@ -43,6 +43,7 @@ export const copy = {
     paylink: "Paylink",
     ethereum: "Ethereum",
     youAsked: "You asked",
+    askedYou: "Asked you",
     sending: "Sending…",
     receiving: "Receiving…",
     inProgress: "In progress",

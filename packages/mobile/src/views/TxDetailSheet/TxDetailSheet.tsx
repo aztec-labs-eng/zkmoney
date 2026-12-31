@@ -3,8 +3,8 @@ import type {
   EngineFailure,
   EngineSavingsLine,
 } from "@obsidion/mobile-engine/protocol"
-import { useRef, useState } from "react"
-import { Alert, Linking, StyleSheet, View } from "react-native"
+import { useState } from "react"
+import { Linking, StyleSheet, View } from "react-native"
 import {
   Announced,
   Avatar,
@@ -40,6 +40,7 @@ import { fill } from "../../logic/fill/fill"
 import type { Retry, ShownOutcome } from "../../logic/outcome/outcome"
 import type { SavingsMove } from "../../logic/savings/savings"
 import { rowTime } from "../../logic/time/time"
+import { useConfirm } from "../../hooks/useConfirm"
 import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
@@ -59,6 +60,7 @@ export function TxDetailSheet({
   engine,
   item,
   outcome,
+  cancel,
   onRetry,
   onClose,
   contact,
@@ -68,6 +70,8 @@ export function TxDetailSheet({
   item: ActivityItem
   /** The item's outcome, for a failed payment whose money never left. */
   outcome?: ShownOutcome
+  /** Opened by a row's Cancel link: it asks at once, and Keep link closes it. */
+  cancel?: boolean
   onRetry(retry: Retry): void
   onClose(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
@@ -75,7 +79,7 @@ export function TxDetailSheet({
   /** Savings' lines, which name the vault a move went into or out of. */
   vaults?: readonly EngineSavingsLine[]
 }) {
-  const [cancelling, setCancelling] = useState(false)
+  const [cancelling, setCancelling] = useState(!!cancel)
   // A row that fails while its detail shows turns into its outcome, which VoiceOver then reads.
   const [openedOnOutcome] = useState(!!outcome)
   const { copied, copyText } = useCopy()
@@ -104,7 +108,7 @@ export function TxDetailSheet({
           run={run}
           item={item}
           reports={engine.reports}
-          onKeep={() => setCancelling(false)}
+          onKeep={cancel ? onClose : () => setCancelling(false)}
           onClose={onClose}
         />
       </Sheet>
@@ -288,8 +292,7 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<EngineFailure>()
   const [gone, setGone] = useState(false)
-  // One question at a time: a second tap before the first shows would ask twice.
-  const asking = useRef(false)
+  const ask = useConfirm()
   const cancel = async () => {
     setBusy(true)
     setFailure(undefined)
@@ -299,24 +302,16 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
     if (!reply.value) return setGone(true)
     onClose()
   }
-  const confirm = () => {
-    if (asking.current) return
-    asking.current = true
-    const answered = () => {
-      asking.current = false
-    }
-    Alert.alert(copy.cancelRequest.title, copy.cancelRequest.warning, [
-      { text: copy.cancelRequest.keep, style: "cancel", onPress: answered },
+  const confirm = () =>
+    ask(
       {
-        text: copy.cancelRequest.cancel,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          void cancel()
-        },
+        title: copy.cancelRequest.title,
+        body: copy.cancelRequest.warning,
+        keep: copy.cancelRequest.keep,
+        act: copy.cancelRequest.cancel,
       },
-    ])
-  }
+      () => void cancel(),
+    )
   return { busy, failure, gone, confirm }
 }
 

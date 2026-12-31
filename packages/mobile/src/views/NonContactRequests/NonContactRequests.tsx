@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native"
 import {
   Avatar,
   Callout,
+  CountBadge,
   ListRow,
   radius,
   ScreenHeader,
@@ -26,12 +27,14 @@ import { copy as own } from "./NonContactRequests.copy"
 /** How many requesters' avatars the entry shows, as the web's. */
 const FACES = 3
 
-/** The row at the top of Contacts that opens the requests from people outside them. */
+/** The row on Contacts and on Requests that opens the requests from people outside the contacts. */
 export function NonContactRequestsEntry({
   account,
+  title = copy.entryTitle,
   onPress,
 }: {
   account: WalletAccount
+  title?: string
   onPress(): void
 }) {
   const { color } = usePalette()
@@ -53,9 +56,9 @@ export function NonContactRequestsEntry({
           ))}
         </View>
       }
-      title={copy.entryTitle}
+      title={title}
       subtitle={requestersLine(asks)}
-      aside={String(asks.length)}
+      aside={<CountBadge count={asks.length} />}
       onPress={onPress}
     />
   )
