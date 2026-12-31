@@ -222,6 +222,8 @@ export interface EngineActivity {
    * payments are read, without which a paid one would list.
    */
   received?: ReceivedRequest[]
+  /** The contacts could not be read, so `received` stays absent until the page loads again. */
+  requestsUnavailable?: true
   /**
    * Set while the investing assets are unread, so nothing yet tells Investments' items from
    * Wallet's. `failed` once the read gave up, which `readInvest` starts again.

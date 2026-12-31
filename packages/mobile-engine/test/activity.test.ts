@@ -6,6 +6,7 @@ import {
   type BridgeInRecord,
   type ChainTime,
   type ContactRow,
+  type Contacts,
   type EnsNames,
   type FeedItem,
   type FeedSources,
@@ -521,6 +522,16 @@ describe("activityItems", () => {
     expect(unread.amount).toBe(DETECTING_AMOUNT)
   })
 
+  it("shows a deposit on its way In progress at its gross until its fee is stored, then Arriving at its net", () => {
+    const sweeping = (record: Partial<SipaDeposit> = {}): FeedItem => ({
+      ...deposit({ phase: "sweeping", tokenAddress: `0x${"da".repeat(20)}`, ...record }),
+      pending: true,
+    })
+    const [unread, priced] = activityItems([sweeping(), sweeping({ fee: DAI.toString() })], url)
+    expect(unread).toMatchObject({ label: copy.status.inProgress, amount: "$10" })
+    expect(priced).toMatchObject({ label: copy.status.arriving, amount: "+$9" })
+  })
+
   it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
     const l1Wallet = `0x${"4d".repeat(20)}`
     const [funded, unfunded] = activityItems(
@@ -546,19 +557,31 @@ describe("activityItems", () => {
 
     it("names no wallet while the deposit's funding is unread: a bridge's relayer may have sent it", () => {
       expect(named(deposit({ phase: "funded", walletAddress: RELAYER }))).not.toHaveProperty("from")
+      const landed = named(deposit({ phase: "claimed", walletAddress: RELAYER }))
+      expect(landed).not.toHaveProperty("from")
+      expect(landed.row.lead).toBe("")
     })
 
     it("names the sender of a plain transfer", () => {
       const plain = deposit({ phase: "claimed", funding: "plain", fundingFromAddress: SENDER })
-      expect(named(plain)).toMatchObject({ kind: "deposit", from: SENDER })
+      expect(named(plain)).toMatchObject({
+        kind: "deposit",
+        from: SENDER,
+        row: { lead: shortL1Addr(SENDER) },
+      })
     })
 
     it("names a bridged deposit's depositor, never the relayer that filled it", () => {
       const filled = { phase: "claimed", funding: "bridge", fundingFromAddress: RELAYER } as const
       const bridgeIn = { depositor: DEPOSITOR } as BridgeInRecord
       const withBridgeIn = { ...deposit(filled), bridgeIn } as FeedItem
-      expect(named(withBridgeIn)).toMatchObject({ kind: "deposit", from: DEPOSITOR })
+      expect(named(withBridgeIn)).toMatchObject({
+        kind: "deposit",
+        from: DEPOSITOR,
+        row: { lead: shortL1Addr(DEPOSITOR) },
+      })
       expect(named(deposit(filled))).not.toHaveProperty("from")
+      expect(named(deposit(filled)).row.lead).toBe("")
     })
 
     it("names none for a direct migration deposit, which the upgrade made", () => {
@@ -915,6 +938,7 @@ describe("openActivity", () => {
       splits?: SplitRecord[]
       feed?: ReadonlyStore<FeedSources>
       seconds?: ReadonlyStore<number>
+      contacts?: Contacts
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -932,7 +956,8 @@ describe("openActivity", () => {
       network: "testnet" as never,
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
-      contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      contacts:
+        account.contacts ?? createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       readsFills: false,
       ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
@@ -954,6 +979,18 @@ describe("openActivity", () => {
     off()
     return item
   }
+
+  it("says the requests sent to the account can't be read once the contacts failed to load", () => {
+    const read = (failed: boolean) => {
+      const book = memoryStore({ records: [], loaded: !failed, failed }).readonly
+      const contacts = { view: book } as unknown as Contacts
+      return opened([], [], { contacts }).activity.list.get()
+    }
+    expect(read(true)).toMatchObject({ complete: true, requestsUnavailable: true })
+    expect(read(true)).not.toHaveProperty("received")
+    expect(read(false)).toMatchObject({ received: [] })
+    expect(read(false)).not.toHaveProperty("requestsUnavailable")
+  })
 
   it("lists the ENS name of each wallet a deposit came from, once read, by lowercase address", () => {
     const funder = `0x${"4D".repeat(20)}`
