@@ -7,6 +7,7 @@ import type { Address, Hex } from "viem"
 import { WalletError } from "../../src/engine/errors"
 import { makeRegistrationDepositSeeder } from "../../src/engine/registration/registrationDepositSeed"
 import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import type { RegistrationEvent } from "../../src/engine/registration/registrationTransition"
 import {
   rebuildRegistrationBroadcast,
   resumeOxideRegistration,
@@ -210,6 +211,25 @@ describe("rebuilding the broadcast of a record whose derivation moved", () => {
     if (owes) expect(deposit?.broadcast).toMatchObject({ ...OWED, state: "queued" })
     else expect(deposit?.broadcast).toBeUndefined()
     expect(sign.accountService.signDomain).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, RegistrationEvent, unknown]>([
+    [
+      "is paid, which stays open for its recovery",
+      { type: "fundingSubmitted", tx: { txHash: TX, at: 1 } },
+      { kind: "retired" },
+    ],
+    ["closes", { type: "abandoned" }, { kind: "closed", outcome: "failed" }],
+  ])("moves nothing from an address that %s while the rebuild runs", async (_, event, result) => {
+    const fakes = resumeDeps({ sipaAddress: MOVED })
+    const sign = {
+      ...seeding(fakes),
+      factoryAccepted: async () => void (await fakes.registrations.apply(MOVED, event)),
+    }
+
+    expect(await rebuildRegistrationBroadcast(fakes.deps, fakes.record, sign)).toEqual(result)
+    expect((await fakes.at(MOVED))?.phase).not.toBe("replaced")
+    expect(await fakes.at(SIPA)).toBeNull()
   })
 
   it("moves nothing while the live controller does not sweep from the deployment's factory", async () => {

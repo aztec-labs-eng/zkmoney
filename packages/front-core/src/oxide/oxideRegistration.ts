@@ -1089,7 +1089,12 @@ async function rebuildBody(
     // Seeded first: the address's broadcast is filed on its deposit record.
     await signDeps.seedSipaDeposit?.(seed)
     const renewed = await registrations.renew(sipa, derivation.sipaAddress)
-    return renewed ? { kind: "renewed", record: renewed } : { kind: "closed", outcome: "failed" }
+    if (renewed) return { kind: "renewed", record: renewed }
+    // `record` is a snapshot: a payment saved since keeps the address open for its recovery.
+    const left = await registrations.get(sipa)
+    return left && !isTerminalRegistrationPhase(left.phase)
+      ? { kind: "retired" }
+      : { kind: "closed", outcome: "failed" }
   }
   await registrations.apply(sipa, { type: "derived", lands: true })
   if (signDeps.seedSipaDeposit) await bestEffort("unknown", signDeps.seedSipaDeposit(seed))

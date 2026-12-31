@@ -262,7 +262,7 @@ export interface RegistrationStore {
    * Moves the open record at `from` to `sipaAddress`, the address the current deployment derives
    * for it, in one write: the one at `from` closes as retired and replaced, and the one at
    * `sipaAddress` opens with its terms, its route and its settled tag, which owes its broadcast.
-   * Undefined when no open record is at `from`.
+   * Undefined, with nothing written, when no open record is at `from` or funds are committed to it.
    */
   renew(from: string, sipaAddress: string): Promise<PendingRegistrationRecord | undefined>
   /**
@@ -449,15 +449,14 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     async renew(from, sipaAddress) {
       let renewed: PendingRegistrationRecord | undefined
       await own(async (store, w) => {
-        const moved = await store.get(registrationId(from), w)
-        if (!moved || isTerminalRegistrationPhase(moved.phase)) return []
+        const [closed] = await applied(store, [[from, { type: "renewed" }]], w)
+        if (!closed) return []
+        const moved = closed.record
         // A published address had its tag settled.
         const confirmed = moved.broadcast || moved.tagConfirmed === true
-        const changes = await applied(
+        const opened = await applied(
           store,
           [
-            [from, { type: "derived", lands: false }],
-            [from, { type: "replaced" }],
             [
               sipaAddress,
               {
@@ -473,7 +472,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         )
         renewed = await store.get(registrationId(sipaAddress), w)
         if (renewed && tagSettled(renewed) && owesBroadcast(renewed)) await owe(renewed, w)
-        return changes
+        return [closed, ...opened]
       })
       return renewed
     },

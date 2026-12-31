@@ -87,6 +87,17 @@ describe("registrations.renew", () => {
     expect(await stores.registrations.renew(MOVED, SIPA)).toBeUndefined()
     expect(await stores.at(SIPA)).toBeNull()
   })
+
+  it("moves nothing once the saved record holds a payment, whatever its caller read before", async () => {
+    const stores = registrationStore([retired()])
+    const submittedFunding = { txHash: TX, at: 1 }
+    await stores.registrations.apply(MOVED, { type: "fundingSubmitted", tx: submittedFunding })
+
+    expect(await stores.registrations.renew(MOVED, SIPA)).toBeUndefined()
+    expect(await stores.at(MOVED)).toMatchObject({ phase: "awaiting_deposit", submittedFunding })
+    expect(await stores.at(SIPA)).toBeNull()
+    expect(await jobAt(stores, SIPA)).toBeUndefined()
+  })
 })
 
 describe("registrations.oweRenewal", () => {

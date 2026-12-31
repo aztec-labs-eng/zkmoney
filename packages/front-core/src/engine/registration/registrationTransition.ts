@@ -1,6 +1,7 @@
 import type { Hex } from "viem"
 import {
   isTerminalRegistrationPhase,
+  registrationFundsCommitted,
   type PendingRegistrationPhase,
   type PendingRegistrationRecord,
   type RegistrationRoute,
@@ -48,6 +49,11 @@ export type RegistrationEvent =
   | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
   /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
+  /**
+   * The registration moved to the address the current deployment derives: this one closes as retired
+   * and replaced. Refused once funds reached the address or left for it: they are recovered here.
+   */
+  | { type: "renewed" }
   | { type: "funded"; fundingTxHash?: Hex }
   | { type: "swept"; txHash: Hex }
   /** This wallet sent a transfer to the address, or its manual sweep; the receipt is to come. */
@@ -186,6 +192,9 @@ function next(
   switch (event.type) {
     case "replaced":
       return { ...record, phase: "replaced" }
+    case "renewed":
+      if (registrationFundsCommitted(record)) return undefined
+      return { ...record, phase: "replaced", retiredAt: record.retiredAt ?? now }
     case "funded":
       if (record.phase !== "awaiting_deposit") return undefined
       return {
