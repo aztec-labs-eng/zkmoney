@@ -196,7 +196,7 @@ function l2Items(feed: Feed, addresses: ReadonlySet<string | undefined>, tag: st
 /**
  * Requests exchanged with the contact: open ones until they expire, a paid incoming one as paid, a
  * declined outgoing one as declined. A paid outgoing one stands in for its receive only where the
- * chat does not show that receive.
+ * chat does not show that receive, and shows nothing where another account paid it.
  */
 function requestItems(
   requests: readonly PaymentRequest[],
@@ -224,6 +224,7 @@ function requestItems(
     }
     if (request.status === "fulfilled") {
       if (!out) return bubble("request-paid", "")
+      if (request.paidByOther) return []
       const hash = lower(request.fulfillmentTxHash)
       return hash && shownHashes.has(hash) ? [] : bubble("received-confirmed", "+")
     }

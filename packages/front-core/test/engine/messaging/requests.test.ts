@@ -406,6 +406,20 @@ describe("resolveRequests", () => {
     )
   })
 
+  it("reads a split share that names a contact paid by any account, its contact first", () => {
+    const share = request({ split: { index: 0, share: 0 } })
+    const other = receive({ id: "0xo", txHash: "0xo", from: "mallory" })
+    expect(resolve([share], [other])[REQ]).toMatchObject({
+      status: "fulfilled",
+      fulfillmentTxHash: "0xo",
+      paidByOther: true,
+    })
+    const both = resolve([share], [other, receive()])[REQ]
+    expect(both.fulfillmentTxHash).toBe(TX)
+    expect(both.paidByOther).toBeUndefined()
+    expect(resolve([share], [{ ...other, amountAtomic: 1n }])[REQ].status).toBe("pending")
+  })
+
   it("needs the token and the whole amount, and a receive the network kept", () => {
     expect(resolve([request()], [receive({ amountAtomic: 999_999n })])[REQ].status).toBe("pending")
     const other = { ...receive().token, address: "0x" + "bb".repeat(32) }
