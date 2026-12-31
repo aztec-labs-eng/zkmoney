@@ -149,13 +149,6 @@ export async function submissionGone(
   return confirmed > nonce
 }
 
-/**
- * The start, carrying the account's spent one-shot rail. An earlier address of the account that
- * broadcast, closed or not, spent it: this one can only be swept by hand. A record the wallet closed
- * itself, such as one whose address stopped deriving, reaches the next start as nobody's
- * predecessor, so the start reads the records rather than trust the session to name it. Its
- * broadcast would also be the same `SIPA` event this address's broadcast check looks for.
- */
 function inheritSpentRail(
   records: readonly PendingRegistrationRecord[],
   event: Extract<RegistrationEvent, { type: "started" }>,

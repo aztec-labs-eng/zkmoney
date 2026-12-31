@@ -54,10 +54,6 @@ const DEPOSIT_MOCKS = {
     about: "About network capacity sheet over the privacy step",
   },
   "address-creating": { group: "Deposit address", about: "Creating your address" },
-  "address-capped": {
-    group: "Deposit address",
-    about: "Creating, held by addresses still publishing",
-  },
   "address": { group: "Deposit address", about: "Address and QR to copy" },
   "address-withheld": {
     group: "Deposit address",

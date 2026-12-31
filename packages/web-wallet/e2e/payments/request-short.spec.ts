@@ -2,14 +2,7 @@ import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import {
-  depositIntoWallet,
-  navigateTo,
-  pollBalance,
-  SIPA_POOL_TARGET,
-  waitForDepositPool,
-  walletBalance,
-} from "../support/wallet"
+import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
 
 /**
  * A short request link paid end to end. Copying a Receive code's link publishes the code under a
@@ -33,7 +26,6 @@ test("short request link: published on Copy, paid by another wallet, the request
 
   const tag = suiteHandle("sq")
   await onboard(page, tag, FLOW_TIMEOUT)
-  await waitForDepositPool(page, SIPA_POOL_TARGET)
 
   await navigateTo(page, "Requests")
   await page.getByRole("button", { name: "New request" }).click()

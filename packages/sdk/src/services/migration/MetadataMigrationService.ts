@@ -759,7 +759,7 @@ export class MetadataMigrationService {
       throw new Error(
         "The account's key already subscribed on the registered rail, and this wallet holds no subscription note for the account",
       )
-    // ClaimFPC requires at least one real batched call: publish the ordinary receive SIPA.
+    // ClaimFPC requires at least one real batched call: announce the ordinary receive SIPA.
     const innerCalls = await this.receiveCalls(day, nonce)
     const payload = await buildClaimSubscribePayload({
       ...o.registered,

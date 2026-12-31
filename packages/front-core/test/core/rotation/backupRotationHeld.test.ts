@@ -15,7 +15,7 @@ import {
   storedRotation,
   word,
 } from "../../__test-helpers__/backupRotation"
-import { balances, finish, harness, receipt, reopen } from "./rotationFlowHarness"
+import { balances, DEPOSITING, finish, harness, receipt, reopen } from "./rotationFlowHarness"
 
 describe("the watch", () => {
   it("reports a funded address unswept at the publish bound as stranded, until a late sweep supersedes it", async () => {
@@ -93,31 +93,33 @@ describe("the watch", () => {
     expect(corrupt).toMatchObject({ attention: "corrupt", heldAt: 2000 })
   })
 
-  it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
+  it("publishes an unswept address again once its funding is there, then on the interval, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
     const landed = { l2Block: 7, at: 1 }
-    const publish = (count: number, lastAt: number) => ({ count, lastAt, history: [landed] })
-    const funded = (publish: BackupPublish) =>
-      signedRecord("funded", { fundings: [funding()], publish })
+    const watch = async (publish: BackupPublish) => {
+      await store.put(signedRecord("funded", { plan: DEPOSITING, fundings: [funding()], publish }))
+      return watchRotation(deps, (await store.get(OWNER))!)
+    }
+    const due = { count: 1, lastAt: world.clock.t - PUBLISH_INTERVAL_MS, history: [landed] }
+    const deposit = BigInt(DEPOSITING.deposited)
 
-    await store.put(funded(publish(1, world.clock.t - PUBLISH_INTERVAL_MS)))
-    expect(await watchRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "sweep" })
-    expect(deps.republish).toHaveBeenCalledTimes(1)
-    expect(deps.republish).toHaveBeenCalledWith(expect.objectContaining({ phase: "funded" }))
+    // Not settled at the address yet.
+    balances(deps, deposit, deposit - 1n)
+    expect(await watch(due)).toMatchObject({ wait: "sweep" })
+    expect(deps.republish).not.toHaveBeenCalled()
 
-    await store.put(funded(publish(2, world.clock.t - 1)))
-    await watchRotation(deps, (await store.get(OWNER))!)
-    expect(deps.republish).toHaveBeenCalledTimes(1)
+    balances(deps, deposit, deposit)
+    await watch({ ...due, lastAt: world.clock.t - 1 })
+    expect(deps.republish).toHaveBeenLastCalledWith(expect.anything(), false)
+    await watch(due)
+    expect(deps.republish).toHaveBeenLastCalledWith(expect.anything(), true)
+    expect(deps.republish).toHaveBeenCalledTimes(2)
 
-    await store.put(funded(publish(PUBLISH_BOUND, world.clock.t - PUBLISH_INTERVAL_MS)))
-    await watchRotation(deps, (await store.get(OWNER))!)
-    expect(deps.republish).toHaveBeenCalledTimes(1)
-
+    await watch({ ...due, count: PUBLISH_BOUND })
     // Never landed: the first publication is still the ledger's to make.
-    await store.put(funded({ count: 1, lastAt: 1, history: [] }))
-    await watchRotation(deps, (await store.get(OWNER))!)
-    expect(deps.republish).toHaveBeenCalledTimes(1)
+    await watch({ ...due, history: [] })
+    expect(deps.republish).toHaveBeenCalledTimes(2)
   })
 
   it("reports a route that died after the funding", async () => {
