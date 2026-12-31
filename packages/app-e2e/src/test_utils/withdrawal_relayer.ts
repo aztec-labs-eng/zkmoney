@@ -139,14 +139,11 @@ export async function withdrawWithBroadcast(
     amount: bigint;
     processorTip: bigint;
     proverTip: bigint;
-    executor?: 'plain' | 'stablecoin';
   },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const alice = withdrawal.from ?? rollupSetup.context.accounts[0];
-  const stage = withdrawal.executor === 'stablecoin' ? portal.stablecoinWithdrawalOps : portal.withdrawOps;
-  const { receipt, withdrawals } = await stage
-    .call(
-      portal,
+  const { receipt, withdrawals } = await portal
+    .withdrawOps(
       alice,
       withdrawal.l1Recipient,
       withdrawal.amount,

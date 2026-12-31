@@ -1,6 +1,7 @@
-// The `executor` rail: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
-// in the burn's release, through the vault into the destination portal.
-import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+// The executor's port: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
+// in the burn's release, through the vault into the destination portal. It also reads what became of
+// the Sky moves older builds ran through escrows.
+import type { Holding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
   buildMultiStepRecoverCall,
@@ -12,6 +13,7 @@ import {
   quoteVaultSwap,
   readHoldingRoute,
   readMultiStepRecoveries,
+  readSkyEscrowOutcome,
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import {
@@ -26,15 +28,25 @@ import {
 } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
-import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
-import type { MoveQuote } from "../../../engine/moves/moveTransition"
+import { RECOVERY_DEADLINE_S } from "../../../oxide/executorRecovery"
+import { isSkyHolding } from "../../../engine/balances/holdings"
+import type { MoveQuote, MoveRecord } from "../../../engine/moves/moveTransition"
 import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
-import type { MoveBurn, MoveOutcome, MoveRoute, ReleasedMove, StartingRoutes } from "./types"
+import type {
+  BlockRange,
+  MoveBurn,
+  MoveOutcome,
+  MoveRoute,
+  MoveRoutes,
+  ReleasedMove,
+} from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
   holding: HoldingRoute
   executor: MultiStepExecutor
+  /** The holding is Sky's: the moves older builds ran through escrows are its own. */
+  sky: boolean
 }
 
 /** The L1 reads the port makes. */
@@ -43,6 +55,7 @@ export type ExecutorL1 = Pick<
   | "getChainId"
   | "getBlockNumber"
   | "getBlock"
+  | "getCode"
   | "readContract"
   | "multicall"
   | "getContractEvents"
@@ -148,15 +161,45 @@ async function releasedFunds(
   return { kind: "ran", assets: ran.args.assets, deposit: made.found }
 }
 
-/** The executor rail's port over `deps.l1`. */
+/**
+ * What became of what `move`'s release paid its `skyEscrow`. The escrow's run logs right after the
+ * deposit it makes, so the move's is the last to its commitment before that log in the run's tx.
+ *
+ * Remove it with this rollup: until then a fresh device may find a deposit of an escrow that nobody
+ * claimed. `escrowDeployed`, `ExecutorRoute.sky`, the `skyEscrow` of a move and the sdk's
+ * `readSkyEscrowOutcome` go with it. The sdk's `readSkyEscrowMove` stays while an upgrade needs it.
+ */
+async function skyEscrowOutcome(
+  l1: ExecutorL1,
+  route: MoveRoute,
+  move: Pick<MoveRecord, "direction" | "recipientCommitment"> & ReleasedMove,
+  escrow: Address,
+  range: BlockRange,
+  signal?: AbortSignal,
+): Promise<MoveOutcome | undefined> {
+  signal?.throwIfAborted()
+  const { token } = route.base
+  const search = { fromBlock: range.from, toBlock: range.to, release: move.release }
+  const found = await readSkyEscrowOutcome(l1, { escrow, token, ...search })
+  signal?.throwIfAborted()
+  if (!found) return undefined
+  const { txHash, blockNumber } = found
+  if (found.kind === "recovered")
+    return { kind: "recovered", txHash, to: found.to, token, blockNumber }
+  const { destination } = movePortals(route, move.direction)
+  const made = await depositBefore(l1, destination, move.recipientCommitment, found, signal)
+  // A run always deposits: a node that answers without the log is read again on a later pass.
+  if (!made) throw new WalletError("move.routeUnread", `no deposit in ${txHash}`)
+  return { kind: "ran", assets: found.assets, deposit: made.found }
+}
+
+/** The executor's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): StartingRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
+): MoveRoutes<Holding, ExecutorRoute, MoveQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),
-    rail: "executor",
-
     read: async (holding) => {
       const route = await readHoldingRoute(l1, HOLDING_ADAPTERS, holding)
       const { base, held } = route.deployment
@@ -165,6 +208,7 @@ export function executorRoutes(
         held: { portal: held.portal, token: held.token },
         holding: route,
         executor: holding.executor,
+        sky: isSkyHolding(holding),
       }
     },
 
@@ -204,8 +248,6 @@ export function executorRoutes(
         recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
       })
       return {
-        rail: "executor",
-        destination: movePortals(route, args.direction).destination,
         target: route.holding.deployment.executor,
         withdrawal: { multiStep: { operation, executor: route.executor } },
         releaseTip: quote.relayerTip,
@@ -213,7 +255,7 @@ export function executorRoutes(
     },
 
     // A route that cannot run reverts its release, so the withdrawal waits unspent. Recovery
-    // releases it to `to` instead, signed for as a Sky escrow's recovery is.
+    // releases it to `to` instead.
     recover: async (route, move, keys, to, release) => {
       const executor = route.executor.address as Address
       const portals = movePortals(route, move.direction)
@@ -231,7 +273,7 @@ export function executorRoutes(
         account: keys.account,
         sign: keys.sign,
         recipient: to,
-        deadline: block.timestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S,
+        deadline: block.timestamp + RECOVERY_DEADLINE_S,
       })
     },
 
@@ -245,25 +287,34 @@ export function executorRoutes(
       }),
     }),
 
-    // The route runs in the release, so the outcome sits in the release's tx, whatever the range.
-    outcome: (route, move, _range, signal) => {
+    // The route runs in the release, so the outcome sits in the release's tx, whatever the range. Only
+    // an older build's escrow runs in a tx of its own.
+    outcome: (route, move, range, signal) => {
+      const { skyEscrow } = move
+      if (skyEscrow) return skyEscrowOutcome(l1, route, move, skyEscrow, range, signal)
       const into = move.direction === "in"
       const funds = {
         executor: route.executor.address as Address,
         withdrawalId: move.withdrawalId,
         release: move.release,
         source: into ? route.base : route.held,
-        deposit: { portal: move.destination, recipientCommitment: move.recipientCommitment },
+        deposit: {
+          portal: movePortals(route, move.direction).destination,
+          recipientCommitment: move.recipientCommitment,
+        },
         vault: { token: route.held.token, event: into ? "Deposit" : "Withdraw" },
       } as const
       return releasedFunds(l1, funds, signal)
     },
 
-    owns: (route, burn): burn is MoveBurn<"executor"> =>
-      burn.rail === "executor" &&
-      [route.base.portal, route.held.portal].some((portal) =>
-        isAddressEqual(portal, burn.destination),
-      ),
+    escrowDeployed: async (escrow) => (await l1.getCode({ address: escrow })) !== undefined,
+
+    // An escrow's burn does not name its portal, and only Sky's moves ran through one.
+    owns: (route, burn) => {
+      const { skyEscrow, destination } = burn
+      if (skyEscrow) return route.sky
+      return [route.base.portal, route.held.portal].some((p) => isAddressEqual(p, destination))
+    },
 
     vaultSwap: {
       quote: async (from, to, amount) => {
@@ -300,8 +351,6 @@ export function executorRoutes(
           recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
         })
         return {
-          rail: "executor",
-          destination: to.held.portal,
           target: from.holding.deployment.executor,
           withdrawal: { multiStep: { operation, executor: from.executor } },
           releaseTip: quote.relayerTip,
@@ -320,36 +369,27 @@ export function executorRoutes(
         return releasedFunds(l1, funds, signal)
       },
 
-      owns: (from, to, burn): burn is MoveBurn<"executor"> =>
-        burn.rail === "executor" &&
+      owns: (from, to, { destination }) =>
+        destination !== undefined &&
         !isAddressEqual(from.held.portal, to.held.portal) &&
-        isAddressEqual(burn.destination, to.held.portal),
+        isAddressEqual(destination, to.held.portal),
     },
 
     assetsOf: (route, amount) => route.holding.terms.reader.convertToAssets(amount),
   }
 }
 
-/** The account's vault move burns as the engine reads them, each stamped with its L2 block's time. */
+/** The account's move burns as the engine reads them, each stamped with its L2 block's time. */
 export async function executorMoveBurns(
   scan: { burns: readonly VaultMoveBurn[]; unread: readonly string[] },
   blockTimestampMs: (blockNumber: number) => Promise<number | undefined>,
-): Promise<{ burns: MoveBurn<"executor">[]; unread: boolean }> {
+): Promise<{ burns: MoveBurn[]; unread: boolean }> {
   const burns = await Promise.all(
-    scan.burns.map(async (burn): Promise<MoveBurn<"executor">> => {
-      const timestampMs = await blockTimestampMs(burn.blockNumber)
+    scan.burns.map(async ({ blockNumber, ...burn }): Promise<MoveBurn> => {
+      const timestampMs = await blockTimestampMs(blockNumber)
       if (timestampMs === undefined)
-        throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
-      return {
-        rail: "executor",
-        destination: burn.destination,
-        txHash: burn.txHash,
-        timestampMs,
-        withdrawalId: burn.withdrawalId,
-        amount: burn.amount,
-        nonce: burn.nonce,
-        recipientCommitment: burn.recipientCommitment,
-      }
+        throw new WalletError("scan.incomplete", `L2 block ${blockNumber} unread`)
+      return { ...burn, timestampMs }
     }),
   )
   return { burns, unread: scan.unread.length > 0 }

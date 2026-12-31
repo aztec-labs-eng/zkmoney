@@ -2,7 +2,7 @@ import {
   nestedWithdrawal,
   planPayout,
   type WithdrawalOptions,
-} from "../../withdrawal/plainWithdrawal.js"
+} from "../../withdrawal/planWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -171,7 +171,7 @@ export async function exitPaylinkWithVoucher(
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
-      plainWithdrawal: payout.plainWithdrawal,
+      withdrawalExecutor: payout.executor,
       // The caller quoted the payout for the escrow note's amount.
       expectedWithdrawalAmount: amount,
     },

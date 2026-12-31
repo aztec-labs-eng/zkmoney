@@ -27,7 +27,6 @@ import {
   retiredSavingsMoves,
   savedMoveRecord,
   type SavedSavingsMove,
-  type SkyHoldingRef,
 } from "../../storageMigrations/savingsMoves"
 import { scannedNetworks } from "../../engine/transfers/transferEvents"
 import { logger } from "../../utils/logger"
@@ -76,7 +75,7 @@ export interface HistoricActivityImportDeps {
   withdrawals: Pick<Withdrawals, "ready" | "adopt">
   moves: Pick<MoveStore, "ready" | "apply">
   /** The Sky holding the upgrade carried Savings' shares into; absent, no move is carried. */
-  skyHolding?: SkyHoldingRef
+  movesHolding?: string
   now: () => number
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
@@ -157,11 +156,11 @@ export async function importHistoricActivity(
         if (adopted) result.withdrawals++
         const move = snapshot.savingsMoves.find((m) => m.withdrawalLocalId === record.localId)
         if (!move) continue
-        const moved = deps.skyHolding
+        const moved = deps.movesHolding
           ? savedMoveRecord(
               { ...move, withdrawalLocalId: held.localId, retired: true },
               held,
-              deps.skyHolding,
+              deps.movesHolding,
             )
           : "noHolding"
         if (typeof moved === "string") {
@@ -178,7 +177,9 @@ export async function importHistoricActivity(
     for (const [reason, count] of skipped)
       logger.warn(`${LOG_PREFIX} skipped ${count} retired Savings move(s): ${reason}`)
     if (skipped.has("noHolding")) {
-      logger.warn(`${LOG_PREFIX} no Sky holding; the Savings moves are imported again next boot`)
+      logger.warn(
+        `${LOG_PREFIX} no holding for them; the Savings moves are imported again next boot`,
+      )
       return result
     }
     if (snapshots.some((s) => s.partial)) {

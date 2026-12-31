@@ -2,9 +2,9 @@
  * Why an in-flight withdrawal is still waiting. Each post-mine phase waits on a different thing —
  * the Aztec tx, Ethereum accepting the withdrawal, a relayer's release, or the user's own release
  * tx — and only the first of those leaves the balance untouched, so the note says which one it is
- * and whether the amount is already gone. `finalizing_l1` splits on `finalizeTxHash`, and
- * `swapping` on `swapExecuteTxHash`: a transaction already in flight waits on itself, not on a
- * relayer. Which exit the wait has opened is front-core's `withdrawalWait`.
+ * and whether the amount is already gone. `finalizing_l1` splits on `finalizeTxHash`: a transaction
+ * already in flight waits on itself, not on a relayer. Which exit the wait has opened is
+ * front-core's `withdrawalWait`.
  */
 import type {
   WithdrawalRecord,
@@ -14,7 +14,7 @@ import type {
 import chainsCopy from "../chains.copy"
 import { fmt } from "../fmt"
 import copy from "./waitingNote.copy"
-import { unswappableCopy } from "./unswappableCopy"
+import { bridgeRefundCopy } from "./unswappableCopy"
 import { etaLabel } from "./withdrawalSpeed"
 import { withdrawalFailureText } from "./withdrawalFailure"
 
@@ -35,18 +35,13 @@ export function waitingNote(record: WithdrawalRecord, wait: WithdrawalWait): str
       return withSwapLeg(
         wait.selfFinalize || wait.executorExit
           ? `${copy.awaitingRelayer} ${copy.sendItYourself}`
-          : wait.recoverStablecoin
-          ? `${copy.awaitingRelayer} ${copy.takeItAsDai}`
           : copy.awaitingRelayer,
         wait,
       )
-    case "swapping":
-      if (record.swapExecuteTxHash) return copy.awaitingOwnSwap
-      return wait.selfSwap ? `${copy.awaitingSwap} ${copy.runItYourself}` : copy.awaitingSwap
     case "bridging":
       return copy.awaitingBridge
     case "recoverable":
-      return unswappableCopy(record, wait)
+      return bridgeRefundCopy(record, wait.recoverRefund)
     case "failed":
       return withdrawalFailureText(record)
     case "done":
@@ -71,11 +66,10 @@ export function releaseNote(
   /** The release's timing where the page has it; the note names no wait without one. */
   eta?: WithdrawalReleaseEta,
 ): string | undefined {
-  if (record.phase === "recoverable") return unswappableCopy(record, wait)
+  if (record.phase === "recoverable") return bridgeRefundCopy(record, wait.recoverRefund)
   if (!record.l2TxHash || wait.ended) return
   if (wait.selfFinalize || wait.executorExit)
     return withSwapLeg(`${copy.releaseDelayed} ${copy.releaseItYourself}`, wait)
-  if (wait.selfSwap) return `${copy.releaseDelayed} ${copy.swapItYourself}`
   if (wait.delayed) return copy.releaseDelayed
   return withSwapLeg(eta ? releasesIn(eta) : copy.releasesOnItsOwn, wait)
 }

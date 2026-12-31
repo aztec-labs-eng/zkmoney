@@ -1,10 +1,10 @@
-// The `holdings` commands' functions on the running sandbox's vault holdings, two mock vaults on the
-// executor rail. The cases share one account, in order.
+// The `holdings` commands' functions on the running sandbox's vault holdings, two mock
+// vaults. The cases share one account, in order.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createPace } from "@obsidion/core/cadence"
-import type { ExecutorHolding } from "@obsidion/core/oxide"
+import type { Holding } from "@obsidion/core/oxide"
 import {
   RELAYER_MAX_PENDING_AGE_MS,
   type MoveDirection,
@@ -57,14 +57,12 @@ const VAULT_OWNER = privateKeyToAccount(
 )
 
 const served = await readServed(servedProfileUrl())
-const found = served.holdings.holdings.find((h): h is ExecutorHolding => h.rail === "executor")
+const found = served.holdings.holdings.find((h) => h.conversion === "None")
 if (!found)
   throw new Error("the sandbox serves no vault holding: was it up with OXIDE_SANDBOX_VAULTS=0?")
 const holding = found
 const VAULT = holding.id
-const other = served.holdings.holdings.find(
-  (h): h is ExecutorHolding => h.rail === "executor" && h.id !== VAULT,
-)
+const other = served.holdings.holdings.find((h) => h.conversion === "None" && h.id !== VAULT)
 if (!other) throw new Error("the sandbox serves one vault holding: a swap needs two")
 const holdingB = other
 const VAULT_B = holdingB.id
@@ -87,13 +85,13 @@ const MOCK_VAULT_ABI = parseAbi([
   "function convertToShares(uint256 assets) view returns (uint256)",
   "function convertToAssets(uint256 shares) view returns (uint256)",
 ])
-const mockOf = (vault: ExecutorHolding) =>
+const mockOf = (vault: Holding) =>
   ({ address: vault.held.underlying as Address, abi: MOCK_VAULT_ABI } as const)
 const mockVault = mockOf(holding)
 
 /** Sets a vault's deposit cap or its liquidity, in its asset; `maxUint256` lifts either. */
 async function knob(
-  vault: ExecutorHolding,
+  vault: Holding,
   functionName: "setDepositCap" | "setLiquidity",
   assets: bigint,
 ) {

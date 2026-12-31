@@ -179,7 +179,7 @@ describe("a vault move's burn", () => {
     localId: "w-vault",
     phase: "finalizing_l1",
     endTime: undefined,
-    vaultMove: { holdingId: "fea-vault", nonce: "0x02" },
+    vaultMove: { nonce: "0x02" },
   })
   const move = { withdrawalLocalId: "w-vault", direction: "out" } as MoveRecord
   const aboutOf = (s: NotificationSources) =>

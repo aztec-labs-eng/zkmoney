@@ -3,11 +3,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
 import { vaultSwapQuotes } from "../../../src/core/services/moves/moveQuotes"
-import {
-  recoverableRails,
-  selectMoveRecoverable,
-  vaultSwapTargets,
-} from "../../../src/core/services/moves/openMoves"
+import { vaultSwapTargets } from "../../../src/core/services/moves/openMoves"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -17,7 +13,6 @@ import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { BoundRail } from "../../../src/core/services/moves/types"
 import {
   DAI_PORTAL,
-  SKY_HOLDING,
   VAULT_B_HOLDING,
   VAULT_B_PORTAL,
   VAULT_HOLDING,
@@ -35,8 +30,7 @@ const RUN = { redeemed: 1_040n, took: 1_040n, deposited: 990n }
 
 const vaultSwapWorld = (opts: WorldOptions = {}) =>
   moveWorld({
-    rail: "executor",
-    vaults: [VAULT_HOLDING, VAULT_B_HOLDING],
+    holdings: [VAULT_HOLDING, VAULT_B_HOLDING],
     balances: { [DAI_PORTAL]: 0n, [VAULT_PORTAL]: AMOUNT },
     ...opts,
   })
@@ -70,8 +64,6 @@ describe("a swap between two vaults", () => {
       holdingId: A,
       intoHoldingId: B,
       direction: "out",
-      rail: "executor",
-      destination: VAULT_B_PORTAL,
       amount: AMOUNT,
       phase: "burned",
     })
@@ -97,7 +89,7 @@ describe("a swap between two vaults", () => {
     const world = await vaultSwapWorld()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")
     const served = world.ports.rails.get()
-    const withoutB = await moveWorld({ l1: world.l1, account: world.account, rail: "executor" })
+    const withoutB = await moveWorld({ l1: world.l1, account: world.account })
     world.ports.rails = { ...world.ports.rails, get: () => withoutB.ports.rails.get() }
     await runVaultSwap(world, move, STRANGER)
     for (let i = 0n; i <= MOVE_SCAN_MARGIN; i++) await world.l1.mine()
@@ -117,7 +109,6 @@ describe("a swap between two vaults", () => {
   it("recovers a stuck swap as A's shares, and nothing lands in B", async () => {
     const world = await vaultSwapWorld()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")
-    expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
     await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
       code: "move.noRecovery",
     })
@@ -136,7 +127,7 @@ describe("a swap between two vaults", () => {
   it("recovers a stuck swap as A's shares once the deployment no longer serves B", async () => {
     const world = await vaultSwapWorld()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")
-    const withoutB = await moveWorld({ l1: world.l1, account: world.account, rail: "executor" })
+    const withoutB = await moveWorld({ l1: world.l1, account: world.account })
     world.ports.rails = { ...world.ports.rails, get: () => withoutB.ports.rails.get() }
     await world.settle()
     world.clock.now += RELAYER_MAX_PENDING_AGE_MS
@@ -186,7 +177,6 @@ describe("a swap between two vaults", () => {
       holdingId: A,
       intoHoldingId: B,
       direction: "out",
-      destination: VAULT_B_PORTAL,
       nonce: move.nonce,
       phase: "claimed",
       assets: RUN.took,
@@ -202,7 +192,6 @@ describe("a swap between two vaults", () => {
     const [replayed] = (await other.moves.view.get()).records
     if (!replayed) throw new Error("no replayed swap")
     expect(replayed).toMatchObject({ intoHoldingId: B, phase: "burned" })
-    expect(selectMoveRecoverable(replayed, recoverableRails(other.ports.rails.get()))).toBe(true)
 
     other.clock.now += RELAYER_MAX_PENDING_AGE_MS
     const txHash = await other.service.recover(replayed.id, TO)
@@ -212,7 +201,7 @@ describe("a swap between two vaults", () => {
     ])
   })
 
-  it("offers and quotes the swaps it accepts: into a listed vault on the same rail", async () => {
+  it("offers and quotes the swaps it accepts: into a listed vault", async () => {
     const world = await vaultSwapWorld({ listed: [B] })
     expect(vaultSwapTargets(world.ports.rails.get())).toEqual(
       new Map([
@@ -237,21 +226,6 @@ describe("a swap between two vaults", () => {
       code: "holding.noRoute",
     })
     await expect(world.service.vaultSwap(A, A, AMOUNT, "op-1")).rejects.toMatchObject({
-      code: "move.noVaultSwap",
-    })
-    expect(await world.moves.open()).toEqual([])
-  })
-
-  it("refuses a swap between holdings on two rails", async () => {
-    const vaults = await vaultSwapWorld()
-    const world = await moveWorld({ l1: vaults.l1, account: vaults.account })
-    const rails = [...world.ports.rails.get(), ...vaults.ports.rails.get()]
-    world.ports.rails = { ...world.ports.rails, get: () => rails }
-    expect(vaultSwapTargets(rails).has(SKY_HOLDING.id)).toBe(false)
-    await expect(quotesOf(world)(SKY_HOLDING.id, A, 10n).read()).rejects.toMatchObject({
-      code: "move.noVaultSwap",
-    })
-    await expect(world.service.vaultSwap(SKY_HOLDING.id, A, 10n, "op-1")).rejects.toMatchObject({
       code: "move.noVaultSwap",
     })
     expect(await world.moves.open()).toEqual([])

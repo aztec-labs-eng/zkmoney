@@ -14,34 +14,33 @@ import {
   withdrawalStepper,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import { DAI_PORTAL, IN_FLIGHT_LIFE_MS, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import { DAI_PORTAL, IN_FLIGHT_LIFE_MS, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import {
   endAsOlderBuild,
+  MOVE_AMOUNT,
   moveWorld,
   runVaultRoute,
   type MoveWorld,
   type WorldOptions,
 } from "./moveWorld"
 
-const VAULT_AMOUNT = 1_000n * 10n ** 18n
-
 /** Each kind of move, as the device that makes it sends it, and what claims its deposit. */
 const MOVES = {
   in: {
-    world: { rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT } },
-    send: (world: MoveWorld) => world.service.add(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1"),
+    world: { balances: { [DAI_PORTAL]: MOVE_AMOUNT } },
+    send: (world: MoveWorld) => world.service.add(VAULT_HOLDING.id, MOVE_AMOUNT, "op-1"),
     source: VAULT_HOLDING.base,
     run: (world: MoveWorld, move: MoveRecord) =>
-      runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n }),
+      runVaultRoute(world, move, { assets: MOVE_AMOUNT, deposit: 900n }),
     lands: VAULT_HOLDING.held,
     deposit: 900n,
   },
   out: {
-    world: { rail: "executor", balances: { [VAULT_PORTAL]: VAULT_AMOUNT } },
-    send: (world: MoveWorld) => world.service.withdraw(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1"),
+    world: { balances: { [VAULT_PORTAL]: MOVE_AMOUNT } },
+    send: (world: MoveWorld) => world.service.withdraw(VAULT_HOLDING.id, MOVE_AMOUNT, "op-1"),
     source: VAULT_HOLDING.held,
     run: (world: MoveWorld, move: MoveRecord) =>
-      runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n }),
+      runVaultRoute(world, move, { assets: MOVE_AMOUNT, deposit: 900n }),
     lands: VAULT_HOLDING.base,
     deposit: 900n,
   },
@@ -53,7 +52,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
   await expect(MOVES[kind].send(world)).rejects.toThrow(TxInFlightError)
   const [record] = await world.moves.open()
   if (!record) throw new Error("no move")
-  const [burn] = (await world.account.moveBurns(MOVES[kind].source, record.rail)).burns
+  const [burn] = (await world.account.moveBurns(MOVES[kind].source)).burns
   let receipt: { status: TxStatus; blockNumber?: number } = { status: TxStatus.DROPPED }
   const node = { getTxReceipt: async () => receipt } as unknown as WithdrawalTrackerNode
   const step = withdrawalStepper(
@@ -62,7 +61,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
       node,
       live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
       // The fake L2 token is no field element; only the fake ids read it.
-      deployment: { portal: SKY_HOLDING.base.portal as Hex, l2Token: `0x${"0b".repeat(32)}` },
+      deployment: { portal: VAULT_HOLDING.base.portal as Hex, l2Token: `0x${"0b".repeat(32)}` },
       withdrawalIds: (async () => [
         { withdrawalId: { toString: () => burn?.withdrawalId } },
       ]) as never,
@@ -122,7 +121,7 @@ describe("a move whose burn a node answered dropped", () => {
 
     land()
     await step()
-    const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base, "executor")).burns
+    const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base)).burns
     const mined = { blockNumber: 7, withdrawalId: burn?.withdrawalId }
     expect(await world.withdrawals.get(localId)).toMatchObject(mined)
     expect(await world.replay()).toMatchObject({ written: 1 })
