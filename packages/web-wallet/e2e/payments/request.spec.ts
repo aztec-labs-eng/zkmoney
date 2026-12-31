@@ -44,16 +44,17 @@ test("request link: minted from Receive, read by a browser with no account", asy
   })
   await page.getByRole("button", { name: "Close full screen" }).click()
 
-  // The code's link, handed to a browser with nothing in it.
-  await page.getByRole("button", { name: "Copy link" }).click()
-  const url = await page.evaluate(() => navigator.clipboard.readText())
-  expect(url).toContain("#")
+  // The QR's long link, handed to a browser with nothing in it. Copy hands out a published link
+  // instead, which request-short.spec.ts pays.
+  const url = await page.locator("svg[data-uri*='#']").first().getAttribute("data-uri")
+  expect(new URL(url!).pathname).toMatch(/^\/pay\/[^/]+$/)
+  expect(new URL(url!).hash.length).toBeGreaterThan(1)
 
   const visitorContext = await browser.newContext({ baseURL })
   const visitor = await visitorContext.newPage()
   forwardBrowserProblems(visitor, "visitor")
   // A localhost build mints on the network's canonical host; read the same link on this build.
-  const minted = new URL(url)
+  const minted = new URL(url!)
   await visitor.goto(`${minted.pathname}${minted.hash}`)
 
   // The ask decodes from the fragment alone, before any network work.

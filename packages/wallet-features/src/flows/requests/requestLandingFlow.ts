@@ -149,6 +149,7 @@ export interface LinkPayRoute {
     }
     link: { requesterPin?: string }
     claim?: Claim
+    longLink?: true
     /** The requester's ways the link names, which name the way a claim says. */
     payDetails?: PayDetailsRef
   }
@@ -219,7 +220,7 @@ export function openSignedInRequestFlow(
                 ...(packet.note && { note: packet.note }),
               },
               link: { ...(requesterPin && { requesterPin }) },
-              ...(saved && { claim: { method: saved.method, at: saved.at } }),
+              ...(saved && { claim: { method: saved.method, at: saved.at }, longLink: true }),
               ...(saved && packet.payDetails && { payDetails: packet.payDetails }),
             },
           },
@@ -286,8 +287,6 @@ export interface AccountlessRequestFlow {
   back(): void
   /** The payer paid by the way on screen: the requester hears so, and confirms it. */
   sent(): void
-  /** Says again that the payer paid, for a requester who may not have heard. */
-  remind(): void
 }
 
 /** The packet's payee, token and amount, or why the payer can't pay it. */
@@ -354,7 +353,8 @@ export async function resolvePanel({
  * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
  * attempt's resolve, and only the latest attempt's answer reaches the panel. A payer who paid by one
  * of the requester's own ways says so, and the requester confirms it. The claim stays on this device,
- * so the link opens on it again, and Remind says it again.
+ * so the link opens on it again. The link holds the request alone, so the page never learns of the
+ * confirm, and offers no Remind.
  */
 export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): AccountlessRequestFlow {
   const { page, packet } = deps
@@ -415,16 +415,6 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       void claim(now.method).then(
         (said) => !signal?.aborted && dispatchWay({ type: "reported", claim: said }),
         (error: unknown) => !signal?.aborted && dispatchWay({ type: "reportFailed", error }),
-      )
-    },
-    remind() {
-      const now = way.get()
-      if (now.step !== "sent" || now.remind?.kind === "sending") return
-      const signal = shown
-      dispatchWay({ type: "reminding" })
-      void claim(now.claim.method).then(
-        (said) => !signal?.aborted && dispatchWay({ type: "reminded", claim: said }),
-        (error: unknown) => !signal?.aborted && dispatchWay({ type: "remindFailed", error }),
       )
     },
   }

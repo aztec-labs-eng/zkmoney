@@ -63,6 +63,16 @@ it("folds a split's unpaid shares into one entry where its first one lists", () 
   expect(listed[3]).not.toHaveProperty("count")
 })
 
+it("marks a request link's split, which lists as a request link does", () => {
+  const record = {
+    index: 3,
+    mineAtomic: 0n,
+    shares: [{ payer: { open: true }, amountAtomic: 0n, state: "owed" }],
+  } as unknown as SplitRecord
+  const [entry] = withSplitEntries([request("r0", 5, { index: 3, share: 0 })], [record])
+  expect(entry).toMatchObject({ kind: "split", index: 3, request: true })
+})
+
 it("dims a split while its cancel runs, folds it once a view saw it sent, and lists a failed one as it was", () => {
   const cancelled = {
     index: 1,

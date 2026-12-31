@@ -13,7 +13,13 @@ import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
+import {
+  isAnyAmountRequest,
+  isSplitRequest,
+  normalizeTag,
+  type PayMethod,
+  type Split,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
@@ -55,6 +61,8 @@ import {
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
 import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import {
+  anyAmountSend,
+  billTitle,
   hostsSignup,
   linkShare,
   paidTitle,
@@ -400,7 +408,14 @@ function SplitLanding({
     )
   // E2.Z2 is a sheet over Home, where the wallet is unlocked and ready to send. A share the list took
   // without asking replaces the link, which would only send the payer on again.
-  if (state.step === "pay") return <Navigate to="/" replace state={toSheet(state.share)} />
+  if (state.step === "pay") {
+    // Any amount is typed on the send screen, as a long link for any amount hands it there.
+    if (isAnyAmountRequest(split)) {
+      const send = anyAmountSend(split, hexToBytes(seed), here)
+      return <Navigate to={send.to} replace state={send.state} />
+    }
+    return <Navigate to="/" replace state={toSheet(state.share)} />
+  }
   // A share this device said it paid another way is never asked for again. Right after signing in
   // from its paid page Home opens bare; opened again, its sheet opens on its paid page.
   if (signedIn && state.step === "paid" && state.claim)
@@ -443,13 +458,17 @@ function SplitLanding({
           />
         )
       case "route": {
-        const { amount, caption } = shareHeading(split, state.share)
+        const { title, amount, caption } = shareHeading(split, state.share)
         // Where the list names nobody, the link opened here, so there is nowhere to go back to.
         const opened = splitPicker(split, payer).place !== undefined
         return (
           <>
             {!opened && back}
-            <Hero amount={amount} caption={caption} />
+            <Hero
+              {...(isSplitRequest(split) && { tag, title })}
+              amount={amount}
+              caption={caption}
+            />
             <Ways
               split={split}
               methods={methods}
@@ -493,12 +512,17 @@ function SplitLanding({
             shown={payMethodPage(shareAsk(split, state.share), method, countryName)}
             tag={tag}
             onBack={flow.back}
-            report={{
-              sending: report.kind === "sending",
-              ...(report.kind === "failed" && { failed: { error: report.error } }),
-              send: flow.sent,
-              confirms: true,
-            }}
+            report={
+              // With no amount set, there is nothing for the requester to confirm.
+              isAnyAmountRequest(split)
+                ? undefined
+                : {
+                    sending: report.kind === "sending",
+                    ...(report.kind === "failed" && { failed: { error: report.error } }),
+                    send: flow.sent,
+                    confirms: true,
+                  }
+            }
           />
         )
       }
@@ -581,7 +605,7 @@ function Picker({
 }) {
   const tag = split.requester.tag
   const picker = splitPicker(split, payer, picked)
-  const bill = split.note || copy.title
+  const bill = billTitle(split)
   if (picker.cancelled)
     return (
       <>
@@ -592,7 +616,7 @@ function Picker({
   if (picker.settled)
     return (
       <>
-        <PaidPill label={copy.settled} mine={false} />
+        <PaidPill label={isSplitRequest(split) ? copy.paidRow : copy.settled} mine={false} />
         <div className={styles.lead}>
           <h1 className={paid.heading}>
             {copy.yourMoneyIs}
@@ -601,11 +625,13 @@ function Picker({
               {copy.yourBusiness}
             </GradientText>
           </h1>
-          <PrivacyFlipCard
-            {...settledAmount(split)}
-            mineLabel={copy.youSee}
-            publicLabel={copy.blockchainSees}
-          />
+          {!isAnyAmountRequest(split) && (
+            <PrivacyFlipCard
+              {...settledAmount(split)}
+              mineLabel={copy.youSee}
+              publicLabel={copy.blockchainSees}
+            />
+          )}
         </div>
         {foot && <div className={paid.foot}>{foot}</div>}
       </>
@@ -682,7 +708,7 @@ function Places({
   return (
     <>
       {back}
-      <BillHeading title={split.note || copy.title} caption={copy.pickAmount} />
+      <BillHeading title={billTitle(split)} caption={copy.pickAmount} />
       <div className={styles.rows}>
         {places.map((place) =>
           place.paid ? (

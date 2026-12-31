@@ -5,11 +5,16 @@ import { describe, expect, it } from "vitest"
 import { fmt } from "../../../src/fmt"
 import { payMethodPage } from "../../../src/flows/requests/payMethods"
 import {
+  anyAmountSend,
+  billTitle,
+  paidTitle,
   settledAmount,
   shareAsk,
+  shareHeading,
   splitLink,
   splitPicker,
 } from "../../../src/flows/splits/splitLanding"
+import requestCopy from "../../../src/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "../../../src/splits/SplitLandingScreen/SplitLandingScreen.copy"
 
 const DOLLAR = 1_000_000n
@@ -230,5 +235,54 @@ describe("a share's page for one of the requester's ways", () => {
       ["$1,234.50", "1234.50"],
       [NOTE, NOTE],
     ])
+  })
+})
+
+describe("a request link's split, as its payer opens it", () => {
+  const requestOf = (amountAtomic: bigint, note = NOTE) =>
+    splitOf({
+      note,
+      mineAtomic: 0n,
+      requester: { tag: "honktheg00se", address: "0xabc" },
+      shares: [{ payer: { open: true }, amountAtomic, state: "owed" }],
+    })
+
+  it("reads as the long link: who to pay, the amount and the note", () => {
+    expect(shareHeading(requestOf(5n * DOLLAR), 0)).toEqual({
+      title: fmt(requestCopy.payTag, { tag: "honktheg00se" }),
+      amount: "$5.00",
+      caption: NOTE,
+    })
+    expect(billTitle(requestOf(5n * DOLLAR, ""))).toBe(requestCopy.title)
+    expect(paidTitle(requestOf(5n * DOLLAR), 0)).toBe(
+      fmt(requestCopy.youPaidTag, { tag: "honktheg00se", amount: "$5.00" }),
+    )
+  })
+
+  it("asks no amount for any amount", () => {
+    const any = requestOf(0n)
+    expect(shareHeading(any, 0)).not.toHaveProperty("amount")
+    expect(shareAsk(any, 0)).not.toHaveProperty("amountAtomic")
+    expect(paidTitle(any, 0)).toBe(copy.paidRow)
+  })
+
+  it("hands a signed-in payer to the send screen, which asks the amount", () => {
+    const seed = new Uint8Array(32).fill(7)
+    const send = anyAmountSend(requestOf(0n), seed, "/split#abc")
+    expect(send.to).toBe("/contacts/honktheg00se/send")
+    expect(send.state.request).toMatchObject({
+      tag: "honktheg00se",
+      amount: "",
+      source: "link",
+      requesterPin: "0xabc",
+      note: NOTE,
+      link: "/split#abc",
+    })
+    expect(send.state.request?.id).toMatch(/^0x/)
+  })
+
+  it("keeps a split's heading for a split", () => {
+    expect(shareHeading(splitOf(), 4).title).toBe(fmt(copy.payTag, { tag: "honktheg00se" }))
+    expect(billTitle(splitOf({ note: "" }))).toBe(copy.title)
   })
 })

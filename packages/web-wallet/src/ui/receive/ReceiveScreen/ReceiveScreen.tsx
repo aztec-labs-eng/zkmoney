@@ -30,7 +30,7 @@ import { StyledQr } from "../../parts/StyledQr"
 import { useShellActions } from "../../shell/AppShell/AppShell"
 import { useBack, useLinkSharing, useWakeLock } from "../../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
-import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { openRequestSplitLink } from "@obsidion/wallet-features/flows/splits/requestSplitLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
@@ -114,15 +114,19 @@ export function ReceiveScreen() {
     () => shownPayment(form.payment, contacts.contacts),
     [form.payment, contacts.contacts],
   )
-  const shortLink = useShortRequestLink(session, code)
-  const publishing = shortLink.status === "publishing"
+  // Copy and Share hand out a published request link; the QR is the code's own link, payable at once.
+  const requestLink = useScreenFlow({}, () => openRequestSplitLink(session))
+  const linkState = useStore(requestLink.state)
+  const linkForm = { amountInput: form.amount, note: form.note }
+  const linkUrl =
+    form.amount.trim() && !parseRequestAmount(form.amount) ? undefined : requestLink.url(linkForm)
   const {
     copied,
     copy: copyLink,
     share,
   } = useLinkSharing(
     session.page,
-    shortLink.url,
+    linkUrl,
     copy.shareTitle,
     requestShareText(code ? requestMoney(code) : { atomic: 0n, decimals: 0 }),
   )
@@ -135,12 +139,11 @@ export function ReceiveScreen() {
   const handOut = useCallback(() => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
-    flow.handOut(code.requestId)
     analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(BigInt(code.amountAtomic), code.tokenDecimals),
     })
-  }, [code, flow, analytics])
+  }, [code, analytics])
 
   const enterFull = useCallback(() => {
     handOut()
@@ -330,9 +333,8 @@ export function ReceiveScreen() {
             code={
               code && (
                 <StyledQr
-                  value={shortLink.qrUrl ?? code.url}
+                  value={code.url}
                   mark={<BrandTile />}
-                  busy={publishing}
                   label={receiveCodeCopy.payCodeLabel}
                 />
               )
@@ -376,10 +378,10 @@ export function ReceiveScreen() {
               buttonStyle="secondary"
               leadingIcon="arrow-square-out"
               leadingIconSize={20}
-              isDisabled={!code || form.updating}
+              isDisabled={!linkUrl}
               onClick={() => {
                 handOut()
-                shortLink.publish()
+                requestLink.handOut(linkForm)
                 void share()
               }}
             />
@@ -387,11 +389,10 @@ export function ReceiveScreen() {
               title={copied ? copy.copied : copy.copyLink}
               leadingIcon={copied ? "check" : "copy"}
               leadingIconSize={20}
-              isDisabled={!code}
-              isLoading={form.updating}
+              isDisabled={!linkUrl}
               onClick={() => {
                 handOut()
-                shortLink.publish()
+                requestLink.handOut(linkForm)
                 void copyLink()
               }}
             />
@@ -401,9 +402,7 @@ export function ReceiveScreen() {
               {copy.scan}
             </TextLink>
           )}
-          {shortLink.status === "failed" && (
-            <span className="ww-receive__error">{copy.notPublished}</span>
-          )}
+          {linkState.failed && <span className="ww-receive__error">{copy.notPublished}</span>}
         </section>
       )}
     </>
@@ -433,7 +432,7 @@ export function ReceiveScreen() {
                 onClick={exitFull}
               />
             </div>
-            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
+            <ReceiveCodeCard tag={tag} code={code} url={code.url} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
