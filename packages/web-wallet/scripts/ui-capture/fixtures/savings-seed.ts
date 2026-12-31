@@ -8,12 +8,10 @@ import {
   type Hex,
 } from "viem"
 import {
+  deploymentHoldings,
   deploymentOfTuples,
   EXECUTOR_PROJECT,
   holdingCatalog,
-  pinnedHoldings,
-  SKY_PROJECT,
-  SKY_ROLES,
   VAULT_PROJECT,
   VAULT_ROLES,
   type PinnedOxideDeployment,
@@ -22,7 +20,6 @@ import {
   balanceScope,
   executorRoutes,
   RELAYER_MAX_PENDING_AGE_MS,
-  skyEscrowRoutes,
   vaultSwapTargets,
   WalletError,
   type BuiltMove,
@@ -43,7 +40,6 @@ import { field, ROLLUP, TX_HASH } from "./data"
 
 const UNIT = 10n ** 18n
 const MAIN_BRIDGE = "brg-dai-capture"
-const FACTORY = "0x5e5c000000000000000000000000000000000fac"
 
 /** A vault the fixture holds shares of: its bridge, its price now and a rate window ago. */
 interface FixtureLine {
@@ -66,7 +62,7 @@ interface FixtureLine {
 
 /** Sky: 500 shares at 1.10, worth $550.00 at 3.8% a year; they cost $540.00. */
 const SKY: FixtureLine = {
-  holding: "fea-sky-capture",
+  holding: "fea-vault-sky-capture",
   bridgeId: "brg-susds-capture",
   portal: "0xde1100000000000000000000000000000000da02",
   vault: "0x5a5d500000000000000000000000000000005a5d",
@@ -136,16 +132,13 @@ const TIPS = (56n * UNIT) / 100n
 /** A fixture: the lines it holds shares of, in deployment order, and what its profile lists. */
 interface FixtureSpec {
   held: readonly FixtureLine[]
-  /** Undefined: the profile names none, so the deployment's default lists. */
-  listed?: readonly FixtureLine[]
+  listed: readonly FixtureLine[]
   /** The balance store has not read the shares yet. */
   unread?: true
   /** How the USDC vault's price reads go: no rate a window ago, or no price at all. */
   vault?: "unrated" | "unpriced"
   /** The profile has no words for its lines. */
   unworded?: true
-  /** The executor has the Sky converter adapter, so Sky swaps with its vaults. */
-  skyConverter?: true
 }
 
 const BOTH = { held: [SKY, USDC_VAULT], listed: [SKY, USDC_VAULT] } as const
@@ -156,7 +149,7 @@ const SWITCH = {
 } as const
 
 const FIXTURES = {
-  funded: { held: [SKY] },
+  funded: { held: [SKY], listed: [SKY] },
   vaults: BOTH,
   delayed: BOTH,
   fresh: { held: [SKY], listed: [SKY, USDC_VAULT] },
@@ -166,16 +159,15 @@ const FIXTURES = {
   loading: { ...BOTH, unread: true },
   unrated: { ...BOTH, vault: "unrated" },
   unpriced: { ...BOTH, vault: "unpriced" },
-  unworded: { held: [SKY], unworded: true },
+  unworded: { held: [SKY], listed: [SKY], unworded: true },
   switch: SWITCH,
   switched: SWITCH,
   switchUnworded: { ...SWITCH, unworded: true },
-  skySwitch: { ...BOTH, skyConverter: true },
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
 /** The lines the deployment binds: those held, then those listed but not held. */
-const deployed = ({ held, listed = [] }: FixtureSpec) => [
+const deployed = ({ held, listed }: FixtureSpec) => [
   ...held,
   ...listed.filter((line) => !held.includes(line)),
 ]
@@ -232,9 +224,8 @@ const WORDS = {
  * vault, and `unpriced` no price. `unworded` is `funded` under a profile with no words. `switch`
  * holds a USDC and a USDT vault and lists a DAI one too, all on the executor, so each swaps into
  * the others; `switched` adds a swap pending, done, delayed and recovered; `switchUnworded` is
- * `switch` under a profile with no words. `skySwitch` holds Sky and the USDC vault on an executor
- * with the Sky converter adapter, so each swaps into the other. It needs an active `flowFixture`,
- * and each path a plan loads carries it.
+ * `switch` under a profile with no words. It needs an active `flowFixture`, and each path a plan
+ * loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
@@ -244,30 +235,16 @@ export function savingsFixture(): SavingsFixture | null {
   return name as SavingsFixture
 }
 
-/** The holdings `fixture`'s profile lists; undefined where the deployment's default stands. */
-export const savingsListed = (fixture: SavingsFixture): readonly string[] | undefined =>
-  spec(fixture).listed?.map((line) => line.holding)
+/** The holdings `fixture`'s profile lists. */
+export const savingsListed = (fixture: SavingsFixture): readonly string[] =>
+  spec(fixture).listed.map((line) => line.holding)
 
 /** `fixture`'s profile's words for each line. */
 export const savingsWords = (fixture: SavingsFixture) => (spec(fixture).unworded ? {} : WORDS)
 
-/**
- * The demo's bridge and each of `fixture`'s vault bridges: Sky's bound by a Sky feature, any other
- * by a vault feature on the deployment's executor.
- */
+/** The demo's bridge and each of `fixture`'s vault bridges, bound by a vault feature on the executor. */
 export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
-  const fixtureSpec = spec(fixture)
-  const lines = deployed(fixtureSpec)
-  const sky = {
-    id: SKY.holding,
-    project: SKY_PROJECT,
-    bridges: { [SKY_ROLES.base]: MAIN_BRIDGE, [SKY_ROLES.held]: SKY.bridgeId },
-    contracts: {
-      skyEscrowFactory: FACTORY,
-      skyWithdrawalExecutor: "0x5e5c000000000000000000000000000000000e8c",
-    },
-    variables: {},
-  }
+  const lines = deployed(spec(fixture))
   const executor = {
     id: "fea-multistep-capture",
     project: EXECUTOR_PROJECT,
@@ -276,25 +253,18 @@ export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxi
       multiStepExecutor: "0xe8ec000000000000000000000000000000000e8e",
       portalDepositAdapter: "0xe8ec0000000000000000000000000000000000da",
       erc4626Adapter: "0xe8ec000000000000000000000000000000004626",
-      ...(fixtureSpec.skyConverter
-        ? { skyConverterAdapter: "0xe8ec0000000000000000000000000000000005c0" }
-        : {}),
+      skyConverterAdapter: "0xe8ec0000000000000000000000000000000005c0",
     },
     variables: {},
   }
-  const vaults = lines
-    .filter((line) => line !== SKY)
-    .map((line) => ({
-      id: line.holding,
-      project: VAULT_PROJECT,
-      bridges: { [VAULT_ROLES.base]: MAIN_BRIDGE, [VAULT_ROLES.held]: line.bridgeId },
-      contracts: {},
-      variables: { conversion: "None" },
-    }))
-  const features = [
-    ...(lines.includes(SKY) ? [sky] : []),
-    ...(vaults.length > 0 ? [executor, ...vaults] : []),
-  ]
+  const vaults = lines.map((line) => ({
+    id: line.holding,
+    project: VAULT_PROJECT,
+    bridges: { [VAULT_ROLES.base]: MAIN_BRIDGE, [VAULT_ROLES.held]: line.bridgeId },
+    contracts: {},
+    variables: { conversion: line === SKY ? "DaiUsds" : "None" },
+  }))
+  const features = [executor, ...vaults]
   const deployment = deploymentOfTuples([
     { ...DEMO_OXIDE_TUPLE, bridgeId: MAIN_BRIDGE, features },
     ...lines.map((line) => ({
@@ -400,14 +370,12 @@ const NO_L1 = createPublicClient({
 export function savingsVaultSwapTargets(
   fixture: SavingsFixture,
 ): ReadonlyMap<string, readonly string[]> {
-  const deployment = pinnedHoldings(savingsDeployment(fixture))
+  const deployment = deploymentHoldings(savingsDeployment(fixture).deployment)
   const { holdings: listed } = holdingCatalog(deployment, savingsListed(fixture))
-  const routes = {
-    sky: () => skyEscrowRoutes({ l1: NO_L1 }),
-    executor: () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } }),
-  }
-  const holdsVault = spec(fixture).held.some((line) => line !== SKY)
-  return vaultSwapTargets(moveRails(deployment.holdings, listed, routes, holdsVault))
+  const routes = () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } })
+  return vaultSwapTargets(
+    moveRails(deployment.holdings, listed, routes, spec(fixture).held.length > 0),
+  )
 }
 
 const lineOf = (holdingId: string) => {
@@ -554,16 +522,6 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     startTime,
     quote: into ? vaultSwapQuote(line, into, amount) : lineQuote(line, direction, amount),
     withdrawalLocalId: `capture-burn-${id}`,
-    ...(line === SKY
-      ? {
-          rail: "skyEscrow",
-          escrow: {
-            factory: FACTORY,
-            address: "0x5e5c00000000000000000000000000000000e5c0",
-            tip: TIPS / 2n,
-          },
-        }
-      : { rail: "executor", destination: (into ?? line).portal }),
   })
   // The burn, mined and waiting on its release: what a move's wait counts from.
   const burned = (
@@ -575,7 +533,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     withdrawals.create({
       localId: built.withdrawalLocalId!,
       networkId: ROLLUP,
-      recipient: line === SKY ? FACTORY : line.portal,
+      recipient: line.portal,
       amount: formatUnits(built.amount, 18),
       rawAmount: built.amount.toString(),
       tokenSymbol: built.direction === "in" ? "DAI" : line.shareSymbol,

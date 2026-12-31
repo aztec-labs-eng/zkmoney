@@ -218,9 +218,8 @@ const versionSchema = z.strictObject({
     .optional(),
   /**
    * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
-   * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent:
-   * the deployment's Sky savings on the pinned bridge show, unless `portals.savings` leaves them
-   * out. An empty list shows none. Never an Invest id: a client that predates `invest` prunes
+   * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent or
+   * empty: none show. Never an Invest id: a client that predates `invest` prunes
    * `portals.invest` and would refuse the whole document.
    */
   holdings: z.array(featureId).optional(),

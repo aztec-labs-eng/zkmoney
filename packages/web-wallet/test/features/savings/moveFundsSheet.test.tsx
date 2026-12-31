@@ -106,9 +106,8 @@ import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows
 
 const LINE = {
   id: "fea-sky",
-  rail: "executor",
   held: { portal: `0x${"5d".repeat(20)}` },
-} as HoldingLine
+} as unknown as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
 const WORDS = {
   rateName: "Vault Rate",
@@ -355,7 +354,7 @@ describe("MoveFundsSheet", () => {
 
   describe("with funds in vaults it can swap between", () => {
     const vaultLine = (id: string, byte: string) =>
-      ({ id, rail: "executor", held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
+      ({ id, held: { portal: `0x${byte.repeat(20)}` } } as unknown as HoldingLine)
     const [A, B, C] = [vaultLine("fea-a", "aa"), vaultLine("fea-b", "bb"), vaultLine("fea-c", "cc")]
     /** Each vault's rate, which its card shows: B's alone is 7.2%. */
     const position = (rate: bigint): SavingsPosition => ({

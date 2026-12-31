@@ -73,12 +73,9 @@ export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
 
 const gradient = "gradient" as const
 
-export function exitTitle(exit: WithdrawalExit): string {
-  // A stuck run or release is sent by the user, as a stalled finalize is.
-  return exit.kind === "finalize" || exit.reason === "stuck"
-    ? copy.action.finalize
-    : copy.action.recover
-}
+/** A release is sent by the user, as a stalled finalize is. */
+export const exitTitle = (exit: WithdrawalExit): string =>
+  exit === "refund" ? copy.action.recover : copy.action.finalize
 
 /**
  * What a feed item's row opens, and the buttons it carries for what needs the user: a link's

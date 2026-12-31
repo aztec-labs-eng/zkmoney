@@ -36,7 +36,7 @@ import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion
 
 /** A worker that is alone on its Broadcaster, so it handles every operation. */
 const OWNS_ALL: L1OperationOwnership = {
-  owns: () => Promise.resolve(true),
+  owns: () => true,
   givesWayTo: () => Promise.resolve(undefined),
 };
 /** A payout-token filter that accepts exactly `tokens`. */
@@ -265,7 +265,7 @@ describe('L1OperationSyncer', () => {
       const skipped = vi.fn();
       const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
       const ownership: L1OperationOwnership = {
-        owns: () => Promise.resolve(false),
+        owns: () => false,
         givesWayTo: () => Promise.resolve(undefined),
       };
       await expect(buildSyncer(store, fakeNode(10, 4), { ownership, telemetry }).runOnce()).resolves.toMatchObject({
@@ -560,9 +560,7 @@ describe('L1OperationSyncer', () => {
         chainId,
         log: quietLog,
       });
-      const router = new L1OperationRouter(quietLog, {
-        readContract: () => Promise.reject(new Error('a Balance operation reads no PORTAL()')),
-      });
+      const router = new L1OperationRouter(quietLog);
       for (const routed of deployments) {
         router.addWorker(routed);
         await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token, pinned: false });

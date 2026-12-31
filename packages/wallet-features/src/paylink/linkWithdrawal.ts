@@ -33,16 +33,11 @@ export function claimReceiptChain(record: WithdrawalRecord): {
   fillOn?: WithdrawalRecord["bridgeOut"]
 } {
   const { bridgeOut } = withdrawalDestination(record)
-  const delivered = record.phase === "done"
-  // A stalled bridge-out's funds wait on the L1.
+  // What a bridge refunded waits on the L1.
   const fundsOn = record.phase === "recoverable" ? undefined : bridgeOut
-  if (delivered && bridgeOut?.fillTxHash) {
-    return { fundsOn, txHash: bridgeOut.fillTxHash, fillOn: bridgeOut }
+  if (record.phase === "done" && fundsOn?.fillTxHash) {
+    return { fundsOn, txHash: fundsOn.fillTxHash, fillOn: fundsOn }
   }
-  const exit = delivered
-    ? record.swapExecuteTxHash
-    : record.phase === "recovered"
-    ? record.recoveryTxHash
-    : undefined
-  return { fundsOn, txHash: exit ?? record.finalizeTxHash ?? record.l1TxHash }
+  const recovery = record.phase === "recovered" ? record.recoveryTxHash : undefined
+  return { fundsOn, txHash: recovery ?? record.l1TxHash ?? record.finalizeTxHash }
 }
