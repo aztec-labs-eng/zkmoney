@@ -609,7 +609,7 @@ export function createDemoEngineClient(
           ...current.activity,
           items: current.activity.items.map((item) => {
             if (item.id !== id || item.kind !== "paylink") return item
-            const { url: _url, cancellable: _cancellable, ...rest } = item
+            const { url: _url, cancellable: _cancellable, listedOn: _on, ...rest } = item
             return withRow({ ...rest, label: "Cancelled" })
           }),
         },

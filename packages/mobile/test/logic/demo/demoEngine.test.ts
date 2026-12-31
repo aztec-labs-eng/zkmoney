@@ -301,6 +301,8 @@ test("a demo paylink's cancel answers once it lands, with its money back and the
   const cancelled = account().activity!.items.find((i) => i.id === link.id)
   assert.ok(cancelled?.kind === "paylink" && cancelled.label === "Cancelled")
   assert.ok(!cancelled.cancellable && !cancelled.url)
+  assert.equal(link.listedOn, "paylinks")
+  assert.equal(cancelled.listedOn, undefined, "Paylinks lists it no more, and Activity does")
   const again = await client.requestSigned("cancelPaylink", { id: link.id })
   assert.equal(!again.ok && again.failure.code, "invariant")
 })
