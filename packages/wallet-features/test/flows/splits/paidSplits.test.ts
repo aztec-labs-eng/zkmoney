@@ -33,7 +33,7 @@ it("lists a split once everyone has paid, as their requests read before its reco
   })
 })
 
-it("dates a split by its last payment, one no row lists too, or its payer's word that they paid", () => {
+it("dates a split by its last payment, or by its payer's word that they paid another way", () => {
   const paying = [
     { kind: "tx", id: "late", ts: 8, tx: { txHash: "0xlate" } },
     { kind: "paidLink", id: "early", ts: 6, request: { split: { index: 1, share: 0 } } },
@@ -44,8 +44,6 @@ it("dates a split by its last payment, one no row lists too, or its payer's word
     ["late", 8],
     ["early", 6],
   ])
-  const deposited = last({ paidByDeposit: { sipaAddress: "0xsipa", at: 9 } })
-  expect(withPaidSplits(paying, [bill], deposited)[0]).toMatchObject({ id: "split_1", ts: 9 })
   const claimed = last({ paidOutside: true, claimedPaid: { method: 1, at: 10 } })
   expect(withPaidSplits(items, [bill], claimed)[0]).toMatchObject({ id: "split_1", ts: 10 })
 })

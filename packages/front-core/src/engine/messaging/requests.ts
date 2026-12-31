@@ -83,10 +83,10 @@ export interface StoredRequest {
 export interface PaymentRequest extends Omit<StoredRequest, "status"> {
   status: RequestStatus
   /**
-   * The deposit payment a fulfilled request counts: its address, its sweep's inbox index when it has
-   * one, and when it landed. Activity and the CSV export show the request in its place.
+   * The deposit payment a fulfilled request counts: its address, and its sweep's inbox index when
+   * it has one. Activity and the CSV export show the request in its place.
    */
-  paidByDeposit?: { sipaAddress: string; inboxIndex?: string; at?: number }
+  paidByDeposit?: { sipaAddress: string; inboxIndex?: string }
   /** A split share that names a contact, which another account paid. */
   paidByOther?: true
 }
@@ -152,7 +152,7 @@ type SipaEvidence = Pick<
   | "claimedInboxIndexes"
 > &
   /** When the payment was funded: chain time, or when this device first saw it, never before. */
-  Partial<Pick<SipaDeposit, "startTime" | "endTime">> & {
+  Partial<Pick<SipaDeposit, "startTime">> & {
     /** The L2 token a past sweep credited, the units of its `netAmount`. */
     l2Token?: string
   }
@@ -525,11 +525,7 @@ export function resolveRequests(
       fulfillmentTxHash: paid.get(request.id),
       ...(paidByOther.has(request.id) && { paidByOther: true as const }),
       ...(deposit && {
-        paidByDeposit: {
-          sipaAddress: deposit.sipaAddress,
-          inboxIndex: deposit.inboxIndex,
-          at: deposit.endTime ?? deposit.startTime,
-        },
+        paidByDeposit: { sipaAddress: deposit.sipaAddress, inboxIndex: deposit.inboxIndex },
       }),
     }
   })

@@ -224,6 +224,7 @@ export type FeedItem = Base &
         detected: boolean
         contact?: ContactRow
       }
+    /** A paid request in its payment's place, as `hasPaidRow` picks it. */
     | { kind: "paidLink"; request: PaymentRequest; amount: Money }
     | {
         kind: "tx"
@@ -460,6 +461,12 @@ const directoryOf = (contacts: readonly ContactRow[]): TxContactDirectory => ({
 const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
+/**
+ * A request whose payment shows as the request: a paid link, or a tagged split share a deposit paid,
+ * as `requestLinkedDeposits` hides that deposit's own row.
+ */
+const hasPaidRow = (r: PaymentRequest) => isPaidLink(r) || !!r.paidByDeposit
+
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
 const VISIBLE_ACTIONS: ReadonlySet<string> = new Set([
   "send",
@@ -680,8 +687,10 @@ function requestItems(
         contact: request.contactTag ? directory.lookup(request.contactTag) : undefined,
       }
     })
-  const paid = requests.filter(isPaidLink).map((request): FeedItem => {
-    const deposit = paidBy(request)?.record
+  const paid = requests.filter(hasPaidRow).map((request): FeedItem => {
+    // A deposit the account's own withdrawal funded has no view, and its record still dates the row.
+    const deposit =
+      paidBy(request)?.record ?? bySipa.get(lower(request.paidByDeposit?.sipaAddress ?? ""))
     const receive = fulfillingReceive(request, rows)
     const net = deposit ? depositAmounts(deposit).netAtomic : 0n
     const amount: Money = receive

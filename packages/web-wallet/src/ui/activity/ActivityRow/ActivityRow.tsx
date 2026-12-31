@@ -61,7 +61,6 @@ import { useContactDirectory } from "../../../session/contacts"
 import { useNavigate } from "react-router-dom"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
 import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
-import entryCopy from "../ActivityFeedEntry/ActivityFeedEntry.copy"
 
 export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
@@ -649,7 +648,7 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   )
 }
 
-/** A paid request link: who paid it, and how where the money did not come into the account. */
+/** A paid request link, or a split share a deposit paid. */
 function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
   const host = useActivityHost()
   const { open } = useRowBehavior(item)
@@ -658,14 +657,14 @@ function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
   const face = paidLinkFace(item.request, host.feed.csv.transactions, claims)
   return (
     <ActivityListRow
-      counterparty={face.payer ?? entryCopy.title.someoneViaLink}
-      timestamp={[face.method, rowTimestamp(item.ts, now)].filter(Boolean).join(" · ")}
+      counterparty={face.title}
+      timestamp={[face.detail, rowTimestamp(item.ts, now)].filter(Boolean).join(" · ")}
       amount={requestAmountText(item.amount, face.outside ? "" : "+", true)}
       amountMuted={item.amount.atomic === 0n}
       statusLabel={copy.status.paid}
       avatarIcon="link"
       onClick={open}
-      ariaLabel={copy.aria.requestLink}
+      ariaLabel={item.request.split ? copy.aria.split : copy.aria.requestLink}
     />
   )
 }

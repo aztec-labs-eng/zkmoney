@@ -492,12 +492,6 @@ describe("resolveRequests", () => {
     expect(read.open).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xclaim" })
   })
 
-  it("dates a tagged share's deposit by its claim, which can land long after its funding", () => {
-    const share = request({ id: "a", sipaAddress: SIPA, split: { index: 0, share: 0 } })
-    const read = resolve([share], [], [deposit({ startTime: 5, endTime: 9 })])
-    expect(read.a.paidByDeposit).toMatchObject({ sipaAddress: SIPA, at: 9 })
-  })
-
   describe("a code edited at its address", () => {
     const link = (id: string, status: StoredRequest["status"], createdAt: number, amount = 1) =>
       request({
