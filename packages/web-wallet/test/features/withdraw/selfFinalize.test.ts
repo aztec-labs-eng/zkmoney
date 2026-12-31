@@ -7,6 +7,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
+import { exitsHiding } from "../../support/hiddenAccount"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
 import { createPublicClient, custom, UserRejectedRequestError, type Address, type Hex } from "viem"
@@ -438,15 +439,21 @@ describe("finalizeChannel", () => {
     await expect(channel.waitForReceipt(L1_TX)).resolves.toBe(true)
   })
 
-  it("tips a swap's recipient in the desktop launcher, never the escrow the burn pays", async () => {
-    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
-    const escrow = `0x${"e5".repeat(20)}` as Address
-    const channel = await finalizeChannel({
-      config,
-      record: record({ swapOutput: "USDC", swapEscrow: escrow }),
-      publicClient: {} as never,
-      opts: { session },
+  it("still releases a bridge-out from before refund escrows, whose burn names the account", async () => {
+    const account = `0x${"ac".repeat(20)}` as Address
+    const hiding = { page: { platform: { l1: exitsHiding(account, L1_TX, true) } } } as never
+    const open = (patch: Partial<WithdrawalRecord>) =>
+      finalizeChannel({
+        config,
+        record: record(patch),
+        publicClient: {} as never,
+        opts: { session: hiding },
+      })
+    const bridgeOut = { refundTo: account } as WithdrawalRecord["bridgeOut"]
+    const release = await open({ bridgeOut })
+    await expect(release.sendTransaction(PORTAL, account)).resolves.toBe(L1_TX)
+    await expect((await open({})).sendTransaction(PORTAL, account)).rejects.toMatchObject({
+      code: "tx.publishesAccount",
     })
-    expect(channel.target).toBe(RECIPIENT)
   })
 })

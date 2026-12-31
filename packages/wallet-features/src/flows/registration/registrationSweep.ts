@@ -399,21 +399,24 @@ async function settleSweep(
 }
 
 /** Same channel split as the plain self-sweep: the connected wallet, or the helper page. */
-async function registrationSweepChannel(
+export async function registrationSweepChannel(
   l1: L1Exits,
   chainId: number,
   record: PendingRegistrationRecord,
   publicClient: PublicClient,
-  opts: ManualRegistrationSweepOptions,
+  opts: Omit<ManualRegistrationSweepOptions, "rules" | "keys">,
 ): Promise<L1ExitChannel> {
+  // A registration names the account it gives the tag to.
+  const publishes = [record.account as Address]
   if (!l1.viaHelperPage()) {
-    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   }
   if (!opts.destination) {
     throw new WalletError("sweep.tipDestinationMissing")
   }
   return l1.helperPageChannel({
     destination: opts.destination,
+    publishes,
     chainId,
     publicClient,
     display: {

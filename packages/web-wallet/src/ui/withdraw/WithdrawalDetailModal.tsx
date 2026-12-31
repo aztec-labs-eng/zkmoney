@@ -42,7 +42,7 @@ import {
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { chainTxUrl, l2TxUrl } from "../../lib/explorer"
-import rowCopy from "../parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -55,14 +55,18 @@ import { DepositFact } from "../parts/DepositFact"
 import { Hops } from "../parts/MoveReview/MoveReview"
 import { DepositHashFact } from "../parts/DepositHashFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
-import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "../parts/backupFee"
+import {
+  backupFeeStatus,
+  backupFundingTitle,
+  backupHold,
+  backupNote,
+} from "@obsidion/wallet-features/flows/backupFee"
 
 const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   submitting: "pending",
   l2_mined: "pending",
   awaiting_proven: "pending",
   finalizing_l1: "pending",
-  swapping: "pending",
   bridging: "pending",
   recoverable: "failed",
   recovered: "cancelled",
@@ -78,10 +82,7 @@ const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
 ])
 
 export function withdrawalStatus(
-  record: Pick<
-    WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
-  >,
+  record: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "finalizeTxHash" | "bridgeOut">,
 ): {
   label: string
   badge: StatusBadgeStyle
@@ -99,12 +100,6 @@ export function withdrawalStatus(
   // The shared table names Ethereum; a bridge-out is released toward its destination.
   if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
-  }
-  if (record.phase === "swapping" && record.swapExecuteTxHash) {
-    return { ...status, label: copy.waiting.swap }
-  }
-  if (record.phase === "recoverable" && record.recoveryTxHash) {
-    return { ...status, label: copy.waiting.recovery, badge: "pending" }
   }
   return status
 }
@@ -302,13 +297,6 @@ export function WithdrawalDetailModal({
           label={copy.facts.finalizationTx}
           hash={record.finalizeTxHash}
           url={l1TxUrl(record.finalizeTxHash)}
-        />
-      )}
-      {record.swapExecuteTxHash && (
-        <DepositHashFact
-          label={copy.facts.swapTx}
-          hash={record.swapExecuteTxHash}
-          url={l1TxUrl(record.swapExecuteTxHash)}
         />
       )}
       {bridgeOut?.fillTxHash && (

@@ -36,6 +36,8 @@ import {
   l1Balances,
   type L1Balances,
   readL1DepositTokenBalance,
+  hideOwnAccount,
+  ownL1Account,
   registrationFunnel,
   pageSpeedupEstimator,
 } from "@obsidion/front-core"
@@ -343,7 +345,10 @@ export function openPage(
       ...host,
       provers: browserProvers(noirWasm, host.telemetry, () => engine),
       l1Wallet: browserL1Wallet(wagmi),
-      l1: browserL1Exits(config, wagmi, pace, () => engine),
+      l1: hideOwnAccount(
+        browserL1Exits(config, wagmi, pace, () => engine),
+        () => ownL1Account(auth, engine.chain.oxideTuple),
+      ),
     }),
     ...(demoNow && { now: demoNow }),
     // A demo keeps its database in memory and moves no money, so its holds count as kept.

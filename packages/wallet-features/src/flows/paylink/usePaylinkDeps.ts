@@ -28,7 +28,7 @@ type KitSession = PaylinkKit["session"] &
   Pick<Session, "page" | "token" | "teeSigner" | "contractService"> &
   RollupPage
 
-/** The session a bearer cash-out runs in, with the services the deps wait on. */
+/** The session a link cash-out runs in, with the services the deps wait on. */
 type ExitSession = PaylinkExitDeps["session"] &
   Pick<Session, "page" | "teeSigner" | "contractService"> &
   RollupPage
@@ -64,7 +64,7 @@ export function usePaylinkDeps(
 }
 
 /**
- * What a bearer cash-out needs: the PXE-backed wallet, the contracts, and the enclave co-signer —
+ * What a link cash-out needs: the PXE-backed wallet, the contracts, and the enclave co-signer —
  * no account, since the whole point is a holder who has none. Undefined until the enclave connects.
  */
 export function useLinkExitDeps(session: ExitSession): PaylinkExitDeps | undefined {
@@ -115,9 +115,10 @@ export function useLinkVoucher(
 }
 
 /**
- * This browser's own cash-out of this link, if it made one. A spent escrow reads as claimed on
- * chain, so without this the holder who just withdrew would be told someone else took the money.
- * Mounting also resumes the chain watcher, so a reopened link keeps advancing its withdrawal.
+ * The link's cash-out as this browser holds it: its own, or one the visitor page rebuilt from the
+ * link. A spent escrow reads as claimed on chain, so without this the holder who just withdrew
+ * would be told someone else took the money. Mounting also resumes the chain watcher, so a
+ * reopened link keeps advancing its withdrawal.
  *
  * A `failed` record is not one: the cash-out throws only pre-mine, so the escrow still holds the
  * funds and the link can be cashed out again. Reporting it would tell the holder they withdrew and

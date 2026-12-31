@@ -102,16 +102,19 @@ export interface SelfRefundPage extends OldVersionPage {
  * An injected wallet submits and is tipped. The desktop helper page picks its account only after the
  * calldata is built, so there the tip goes to the withdrawal's own recipient.
  */
-async function refundChannel(
+export async function refundChannel(
   page: SelfRefundPage,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,
   opts: SelfRefundOptions,
 ): Promise<L1ExitChannel> {
   const { l1 } = page.platform
-  if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
+  const publishes = [record.to as Address]
+  if (!l1.viaHelperPage())
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage, publishes })
   return l1.helperPageChannel({
     destination: record.to as Address,
+    publishes,
     chainId: page.config.l1ChainId,
     publicClient: page.chain.l1Client(),
     display: {

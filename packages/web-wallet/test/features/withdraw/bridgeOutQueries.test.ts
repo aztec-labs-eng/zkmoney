@@ -125,6 +125,7 @@ describe("acrossBridgeOut", () => {
       id: "fea-multistep-v6",
       address: `0x${"e0".repeat(20)}`,
       adapters: { makerPsm: "0xa1", curve: "0xa2", across: "0xa3" },
+      recoveryEscrowFactory: "0xef",
     }
     const deployment = { ...RETIRED, bridgeKey: "dai", feeJar: `0x${"6a".repeat(20)}` }
     const multiStepExecutor = vi.fn(async (_tuple: typeof deployment) => executor)

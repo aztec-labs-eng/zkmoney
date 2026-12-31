@@ -86,6 +86,8 @@ const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement
 let root: Root
 let link: PaymentLink
+/** Whether the sheet is a visitor's, whose claim the link's key recovers. */
+let linkRecovers = false
 function render() {
   act(() =>
     root.render(
@@ -95,6 +97,7 @@ function render() {
         onClose={m.close}
         onHandOff={m.handOff}
         onConfirm={m.confirm}
+        linkRecovers={linkRecovers}
       />,
     ),
   )
@@ -125,6 +128,7 @@ beforeEach(() => {
   m.close.mockReset()
   m.handOff.mockReset()
   m.screening.cleared = true
+  linkRecovers = false
   route.state = "ready"
   m.confirm.mockReturnValue(new Promise(() => {}))
   link = {
@@ -336,6 +340,17 @@ describe("external-wallet claim to another network", () => {
     expect(m.confirm).toHaveBeenCalledTimes(1)
     expect(m.confirm.mock.calls[0]![0].bridge?.chain.chainId).toBe(BASE)
     await expect.poll(acrossAccepted).toBe(true)
+  })
+
+  it("tells a visitor that the link recovers a bridged claim, and says nothing of it for DAI on Ethereum", async () => {
+    const note = () => container.querySelector('[data-testid="claim-link-recovery"]')
+    linkRecovers = true
+    await reviewOnBase()
+    expect(note()).not.toBeNull()
+    act(() => root.unmount())
+    root = pageRoot(container)
+    await review()
+    expect(note()).toBeNull()
   })
 
   it("asks no more once a claim through Across was confirmed", async () => {

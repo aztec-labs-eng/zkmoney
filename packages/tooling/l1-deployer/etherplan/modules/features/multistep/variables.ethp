@@ -53,3 +53,15 @@ variable "skyDaiUsdsCodeHash" {
   type = bytes32
   default = null
 }
+
+# The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
+# Final preparation rejects an unmatched default pin.
+variable "recoveryEscrowFactoryCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "recoveryEscrowFactoryImplementationCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

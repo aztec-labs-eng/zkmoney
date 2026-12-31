@@ -23,7 +23,12 @@ const ADAPTERS = {
   weth: at(0xa5),
 }
 const DEPLOYMENT = {
-  executor: { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS },
+  executor: {
+    id: "fea-multistep-v6",
+    address: at(0xe0),
+    adapters: ADAPTERS,
+    recoveryEscrowFactory: at(0xef),
+  },
   portal: at(0xb0),
   token: MAINNET_DAI.toString() as Address,
   feeJar: at(0x6a),

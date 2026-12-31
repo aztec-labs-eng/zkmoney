@@ -5,7 +5,6 @@
 import {
   createCatchUp,
   createTagForwardResolver,
-  isMoveBurn,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
@@ -35,14 +34,8 @@ export function previousAccountTasks(deps: PreviousAccountTaskDeps): Task[] {
   const { watcher, session, reads } = deps
   const { account, token } = reads
   const { db, transfers, page, wallet, contractService } = session
-  // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-  // claim them. The previous account's burns are not this account's sightings.
-  const previousRescan = rescanWithdrawals({
-    ...deps.rescan,
-    onSighted: undefined,
-    keep: (burn) => !isMoveBurn(burn),
-    strict: true,
-  })
+  // The previous account's burns are not this account's sightings.
+  const previousRescan = rescanWithdrawals({ ...deps.rescan, onSighted: undefined, strict: true })
   return [
     previousAccountFind({ wallet, account, find: (ready) => watcher.locate(ready) }),
     previousAccountHistory({ wallet, account, read: (ready) => watcher.readHistory(ready) }),

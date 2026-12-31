@@ -16,7 +16,7 @@ import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox
 import { openCreatePaymentLink } from "../support/wallet"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
-// voucher. The running relayer must release the burn through the stablecoin withdrawal executor.
+// voucher. The running relayer must release the burn through the `MultiStepExecutor`.
 test("visitor with no account withdraws a direct paylink as DAI through the relayer", async ({
   browser,
   context,
@@ -72,7 +72,6 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
         proverTip?: string
         withdrawalFee?: string
         relayerTip?: string
-        swapEscrow?: string
         l2TxHash?: string
         error?: string
       }>(await walletEntries(visitor), "withdrawals")
@@ -92,7 +91,6 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
     }
     const payoutRecord = await waitForSubmitted()
     expect(payoutRecord.l2TxHash).toMatch(/^0x/)
-    expect(payoutRecord.swapEscrow).toBeUndefined()
     expect(BigInt(payoutRecord.rawAmount!)).toBe(20n * 10n ** 18n)
     const net =
       BigInt(payoutRecord.rawAmount!) -

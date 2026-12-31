@@ -1,7 +1,7 @@
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 
 /**
- * This browser's own cash-out of the link `paylinkId` names, if it made one. A `failed` record is
+ * The cash-out of the link `paylinkId` names that this browser holds, if any. A `failed` record is
  * not one: the cash-out throws only pre-mine, so the escrow still holds the funds. Nor is a
  * registration burn: the link paid for this wallet's own account.
  */
@@ -33,16 +33,11 @@ export function claimReceiptChain(record: WithdrawalRecord): {
   fillOn?: WithdrawalRecord["bridgeOut"]
 } {
   const { bridgeOut } = withdrawalDestination(record)
-  const delivered = record.phase === "done"
-  // A stalled bridge-out's funds wait on the L1.
+  // What a bridge refunded waits on the L1.
   const fundsOn = record.phase === "recoverable" ? undefined : bridgeOut
-  if (delivered && bridgeOut?.fillTxHash) {
-    return { fundsOn, txHash: bridgeOut.fillTxHash, fillOn: bridgeOut }
+  if (record.phase === "done" && fundsOn?.fillTxHash) {
+    return { fundsOn, txHash: fundsOn.fillTxHash, fillOn: fundsOn }
   }
-  const exit = delivered
-    ? record.swapExecuteTxHash
-    : record.phase === "recovered"
-    ? record.recoveryTxHash
-    : undefined
-  return { fundsOn, txHash: exit ?? record.finalizeTxHash ?? record.l1TxHash }
+  const recovery = record.phase === "recovered" ? record.recoveryTxHash : undefined
+  return { fundsOn, txHash: recovery ?? record.l1TxHash ?? record.finalizeTxHash }
 }

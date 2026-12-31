@@ -3,13 +3,14 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   WalletError,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   type WithdrawalProvenance,
   type WithdrawalRecord,
   accountKitOf,
 } from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
+  bridgeRefundEscrowAddress,
   stableConversionMinOut,
   buildExecutorBridgeOut,
   nextOperationId,
@@ -67,7 +68,7 @@ export async function planBridgeLeg(
 
 /**
  * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar, converts the
- * DAI and deposits it to Across, refunding to `recoverer`'s account. The conversion's floor and
+ * DAI and deposits it to Across, refunding the escrow `recoverer` opens. The conversion's floor and
  * Across's fee are the quote's, so the route lands the recorded `minReceived`.
  */
 function executorBridgeLeg(
@@ -98,7 +99,7 @@ function executorBridgeLeg(
     fee: quote.withdrawalFee,
     recovery: {
       account: args.recoverer.account,
-      salt: deriveSwapEscrowRecoverySalt(args.recoverer.secret, nonce),
+      salt: deriveExecutorRecoverySalt(args.recoverer.secret, nonce),
     },
     nonce,
   })
@@ -118,7 +119,8 @@ function executorBridgeLeg(
         nonce,
         relayerTip: relayerTip.toString(),
         executor: deployment.executor.address as Address,
-        refundTo: args.recoverer.account,
+        refundTo: bridgeRefundEscrowAddress(built.refundEscrow),
+        refundEscrow: built.refundEscrow,
       },
     },
   }

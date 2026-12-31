@@ -20,7 +20,7 @@ import {
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
@@ -299,6 +299,16 @@ describe("activityItems", () => {
     expect(refunded.amount).not.toMatch(/^\+/)
     expect(eth.amount).toMatch(/ETH$/)
     expect(unread.amount).toBe(DETECTING_AMOUNT)
+  })
+
+  it("shows a deposit on its way In progress at its gross until its fee is stored, then Arriving at its net", () => {
+    const sweeping = (record: Partial<SipaDeposit> = {}): FeedItem => ({
+      ...deposit({ phase: "sweeping", tokenAddress: `0x${"da".repeat(20)}`, ...record }),
+      pending: true,
+    })
+    const [unread, priced] = activityItems([sweeping(), sweeping({ fee: DAI.toString() })], url)
+    expect(unread).toMatchObject({ label: copy.status.inProgress, amount: "$10" })
+    expect(priced).toMatchObject({ label: copy.status.arriving, amount: "+$9" })
   })
 
   it("names the wallet that funded a deposit, but none for an address nobody funded", () => {

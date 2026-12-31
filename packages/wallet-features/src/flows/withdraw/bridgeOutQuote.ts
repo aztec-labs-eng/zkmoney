@@ -83,9 +83,9 @@ const BRIDGE_OUT_BRIDGE = "dai"
 
 /**
  * The executor a burn from `tuple` bridges out through: its deployment's `MultiStepExecutor`, which
- * converts and deposits in its release and pays the fee jar, where it has the route's adapters;
- * undefined otherwise. An executor's deployment without a fee jar, or without a fee for its token,
- * refuses.
+ * converts and deposits in its release and pays the fee jar, where it has the route's adapters and
+ * the factory of the escrow that keeps the refund's owner private; undefined otherwise. An
+ * executor's deployment without a fee jar, or without a fee for its token, refuses.
  */
 export async function bridgeOutRail(
   chain: BridgeOutReads,
@@ -93,7 +93,8 @@ export async function bridgeOutRail(
 ): Promise<ExecutorRail | undefined> {
   // The route converts DAI alone: another token sent through it would fail at the conversion.
   if (tuple.bridgeKey !== BRIDGE_OUT_BRIDGE) return undefined
-  return executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+  const rail = await executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+  return rail?.deployment.executor.recoveryEscrowFactory ? rail : undefined
 }
 
 /** {@link bridgeOutRail}, refusing a deployment without it. */
@@ -145,16 +146,14 @@ export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { flo
   e instanceof WalletError && e.code === "withdraw.bridgeBelowFloor" && !!e.data?.floor
 
 /**
- * What a refusal of too small an amount names, in DAI units: the release's tip, which oxide-client
- * checks as an escrow's, or, before that tip is priced, Across's own fee or minimum in its
- * USDC/USDT input, which leaves the tip out of the floor. oxide-client throws these as plain `Error`s, so their text is parsed
- * (vendor/oxide/yarn-project/oxide-client/src/withdraw_escrows/escrow_withdrawal.ts,
- * across_bridge.ts and across_api.ts); `bridgeFloor.test.ts` fails when that text drifts. Remove
- * once oxide-client throws typed escrow-floor errors.
+ * What a refusal of too small an amount names, in DAI units: the release's tip, or, before that tip
+ * is priced, Across's own fee or minimum in its USDC/USDT input, which leaves the tip out of the
+ * floor. `@obsidion/app-client` throws these as plain `Error`s, so their text is parsed;
+ * `bridgeFloor.test.ts` fails when that text drifts. Remove once it throws typed floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
   const message = e instanceof Error ? diagnosticText(e) : ""
-  const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
+  const tip = /^relayerTip \((\d+)\) must be below the funding/.exec(message)?.[1]
   if (tip !== undefined) return BigInt(tip)
   const across =
     /below the Across minDeposit \((\d+)\)/.exec(message)?.[1] ??

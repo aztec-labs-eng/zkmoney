@@ -1,5 +1,5 @@
 /**
- * The bearer cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
+ * The link cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
  * with no zk.money account.
  *
  * Nothing here touches an account. The escrow's keys come from the link, the fee comes from the
@@ -32,7 +32,7 @@ import {
   type Page,
   reportPaylinkClaims,
   type Session,
-  withdrawalRecipients,
+  releaseRecipient,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import type { OperationHandle } from "../../operations/operations"
@@ -46,18 +46,18 @@ import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
   burnSettlement,
   planPayoutLeg,
-  legRecordFields,
   runBurn,
   type BurnSession,
   type SwapCommit,
-  type PlannedLeg,
+  type ExecutorLeg,
   type WithdrawChain,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import { linkRecoverer } from "../withdraw/swapRecovery"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 
-/** What a bearer exit needs beside the session's wallet and contracts: no account. */
+/** What a link cash-out needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
@@ -140,14 +140,14 @@ export function cashOutLink(
 }
 
 /**
- * The leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
- * secret, so the destination can take back a swap the route cannot deliver.
+ * The leg of a link cash-out, sized off the escrow note's `amount` (the link carries none). Its
+ * recovery commits to the link's recovery key, so whoever holds the link can take back a swap the
+ * route cannot deliver.
  */
 async function planCashOutSwap(
   session: ChainSession & {
     page: PaylinkSourcePage & {
-      chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">
+      chain: Pick<WithdrawChain, "oxideTuple" | "multiStepExecutor">
     }
   },
   fragment: string,
@@ -155,12 +155,12 @@ async function planCashOutSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
-): Promise<PlannedLeg | undefined> {
+): Promise<ExecutorLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
-  const recoverer = { account: recipient, secret: params.secret }
+  const recoverer = linkRecoverer(params.secret)
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
@@ -202,8 +202,7 @@ async function cashOutLinkFlow(
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
-  // A bearer has no passkey secret; its destination wallet owns the route's recovery.
-  // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
+  // A visitor has no account: the link's recovery key owns the route's recovery and its refund escrow.
   const leg = bridge
     ? await planBridgeLeg(deps.session.page, tuple, {
         ...bridge,
@@ -211,7 +210,7 @@ async function cashOutLinkFlow(
         from: AztecAddress.ZERO,
         amount,
         recipient,
-        recoverer: { account: recipient, secret: params.secret },
+        recoverer: linkRecoverer(params.secret),
       })
     : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
   const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
@@ -254,7 +253,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment,
-      ...legRecordFields(leg),
+      ...leg?.record,
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")
@@ -264,7 +263,7 @@ async function cashOutLinkFlow(
         tokenAddress,
         signer,
         // Off the persisted record, so what the burn pays can never drift from what was written.
-        l1Recipient: EthAddress.fromString(withdrawalRecipients(seeded).release),
+        l1Recipient: EthAddress.fromString(releaseRecipient(seeded)),
         withdrawal,
         operationId: op.operationId,
         onTxHash,

@@ -103,7 +103,7 @@ function wordsOf(
   if (about.kind === "backupAdd") return addWords(about, addedKey(entry, about, keys), words)
   if (about.kind !== "bridgeLive" || about.migration) return words
   const { item } = about
-  if (item.kind === "bridge.withdrawal" && (item.record.skyMove || about.move)) return words
+  if (item.kind === "bridge.withdrawal" && about.move) return words
   const sign = item.kind === "bridge.withdrawal" ? "-" : "+"
   return { ...words, description: `${sign}${words.description}` }
 }

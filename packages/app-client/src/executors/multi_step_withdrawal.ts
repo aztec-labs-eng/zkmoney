@@ -22,6 +22,8 @@ export type MultiStepWithdrawalArgs = {
   /** Paid to the fee pool after `relayerTip` and before the route's transfers. With a zero amount, the build ignores `beneficiary`. */
   feePoolCut: FeePoolCut;
   compiledRoute: CompiledRoute;
+  /** Who the withdrawal pays on L1, which its release publishes. Omit it when the route pays no such address. */
+  recipient?: EthAddress;
   /** Signs `recover`: ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
   /** Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. */
@@ -79,6 +81,7 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     relayerTip: args.relayerTip,
     recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString(),
   });
+  assertRecoveryAccountHidden(userPayload, args);
   const operation: WithdrawOperation = {
     kind: 'withdraw',
     from: args.from,
@@ -92,6 +95,19 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     authwitNonce: args.authwitNonce,
   };
   return { operation, recoverySalt };
+}
+
+/**
+ * The release publishes `userPayload`, and the recovery account names its user. So the payload holds only the account's
+ * commitment, unless the account is the recipient.
+ */
+function assertRecoveryAccountHidden(
+  userPayload: Buffer,
+  { recipient, recoveryAccount }: Pick<MultiStepWithdrawalArgs, 'recipient' | 'recoveryAccount'>,
+) {
+  if (!recipient?.equals(recoveryAccount) && userPayload.includes(recoveryAccount.toBuffer())) {
+    throw new Error('The payload publishes the recoveryAccount, which must stay behind its commitment');
+  }
 }
 
 type MultiStepSpend = {

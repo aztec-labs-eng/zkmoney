@@ -1,6 +1,5 @@
 // @vitest-environment node
-// Each holding's price is read on its own, on any rail: a vault that does not answer costs only
-// its own.
+// Each holding's price is read on its own: a vault that does not answer costs only its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { Network } from "@obsidion/core/constants"
@@ -24,15 +23,12 @@ const bridge = (key: string, token: string, portal: string, byte: string) => ({
   token,
   portal,
   l2Token: `0x${byte.repeat(32)}`,
-  plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
 })
-const sky = (sUsds: string) => ({
-  project: "sky",
-  bridges: { sUsds, dai: "brg-dai-sandbox" },
-  contracts: {
-    skyWithdrawalExecutor: `0x${"e5".repeat(20)}`,
-    skyEscrowFactory: `0x${"fa".repeat(20)}`,
-  },
+const vault = (position: string, conversion: string) => ({
+  project: "position",
+  bridges: { main: "brg-dai-sandbox", position },
+  contracts: {},
+  variables: { conversion },
 })
 const manifest = {
   schemaVersion: "5",
@@ -45,8 +41,8 @@ const manifest = {
       rollupVersion: "1821665230",
       enclaveUrl: "http://localhost:5071/rpc",
       features: {
-        "fea-sky-sandbox": sky("brg-susds-sandbox"),
-        "fea-sky-old": sky("brg-susdsold-sandbox"),
+        "fea-vault-sky": vault("brg-susds-sandbox", "DaiUsds"),
+        "fea-vault-sky-old": vault("brg-susdsold-sandbox", "DaiUsds"),
         "fea-multistep-sandbox": {
           project: "multistep",
           bridges: {},
@@ -54,14 +50,10 @@ const manifest = {
             multiStepExecutor: `0x${"e0".repeat(20)}`,
             portalDepositAdapter: `0x${"e1".repeat(20)}`,
             erc4626Adapter: `0x${"e2".repeat(20)}`,
+            skyConverterAdapter: `0x${"e3".repeat(20)}`,
           },
         },
-        "fea-vault-usdc": {
-          project: "position",
-          bridges: { main: "brg-dai-sandbox", position: "brg-vaultusdc-sandbox" },
-          contracts: {},
-          variables: { conversion: "None" },
-        },
+        "fea-vault-usdc": vault("brg-vaultusdc-sandbox", "None"),
       },
       bridges: [
         bridge("susds", VAULT, `0x${"bb".repeat(20)}`, "b2"),
@@ -113,23 +105,23 @@ const sandboxReads = () => {
 }
 
 describe("the Savings prices", () => {
-  it("price each holding on its own, a vault's beside Sky's: one that fails leaves the others priced", async () => {
+  it("price each holding on its own: one that fails leaves the others priced", async () => {
     down.add(OLD_VAULT)
     const chain = sandboxReads()
     const prices = await chain.savingsPrices.read()
-    expect(prices.map((p) => [p.holding.id, p.holding.rail])).toEqual([
-      ["fea-sky-sandbox", "skyEscrow"],
-      ["fea-sky-old", "skyEscrow"],
-      ["fea-vault-usdc", "executor"],
+    expect(prices.map((p) => p.holding.id)).toEqual([
+      "fea-vault-sky",
+      "fea-vault-sky-old",
+      "fea-vault-usdc",
     ])
     expect(prices[0]).toMatchObject({ sharePrice: PRICE, shareDecimals: 18 })
     expect(prices[1]).toEqual({ holding: prices[1]?.holding, failed: true })
     expect(prices[2]).toMatchObject({ sharePrice: PRICE })
   })
 
-  it("keep Sky's price as an older build's Savings price beside a vault's", async () => {
+  it("give a reader of one price the first holding's", async () => {
     const chain = sandboxReads()
-    expect((await chain.savingsPrice.read())?.holding.id).toBe("fea-sky-sandbox")
+    expect((await chain.savingsPrice.read())?.holding.id).toBe("fea-vault-sky")
   })
 
   it("keep a holding's earlier price through a re-read of it that fails", async () => {

@@ -20,7 +20,6 @@ import {
   savingsMoveEta,
   findMoveItem,
   moveExitOffer,
-  selectMoveRecoverable,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -35,7 +34,6 @@ import {
   type SavingsMoveEta,
   type MoveRecord,
   type SipaDeposit,
-  type SwapExitReason,
   type UpgradePricing,
   type WithdrawalExit,
   type WithdrawalRecord,
@@ -107,7 +105,7 @@ import {
   DETECTING_AMOUNT,
 } from "../../parts/activityView"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../../parts/ActivityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
@@ -144,8 +142,9 @@ type Exit =
   | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
   /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
-  | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
-  | { kind: "skyEscrow"; move: MoveRecord; burn?: WithdrawalRecord; run: boolean }
+  /** A withdrawal on the `MultiStepExecutor`: release its route, or recover it or its bridge's refund. */
+  | { kind: "route"; record: WithdrawalRecord }
+  | { kind: "move"; move: MoveRecord; burn?: WithdrawalRecord }
   | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
   | {
       kind: "linkRecovery"
@@ -282,8 +281,7 @@ export function ActivityDetailHost({
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
-  const recoverable = useStore(session.recoverableRails)
-  const runnable = useStore(session.runnableRails)
+  const movesBound = useStore(session.movesBound)
   const depositTokens = useDepositTokens(session)
   const assetUnits = useAssetUnits(session)
   const upgradePricing = useStore(session.upgradePricing)
@@ -370,9 +368,7 @@ export function ActivityDetailHost({
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
 
   const exitFor = (record: WithdrawalRecord, offer: WithdrawalExit): Exit =>
-    offer.kind === "finalize"
-      ? { kind: "withdrawal", record }
-      : { kind: "swap", record, reason: offer.reason }
+    offer === "finalize" ? { kind: "withdrawal", record } : { kind: "route", record }
   const depositExit = (record: SipaDeposit, processing?: SipaProcessingState) => {
     const offer = depositDetailOffer(record, {
       processing,
@@ -662,11 +658,7 @@ export function ActivityDetailHost({
         const item = moveItem(detail.id)
         if (!item) return null
         const { move, burn } = item
-        const rail = {
-          recoverable: selectMoveRecoverable(move, recoverable),
-          runnable: runnable.has(move.rail),
-        }
-        const offer = moveExitOffer(item, rail, now)
+        const offer = moveExitOffer(item, movesBound, now)
         return (
           <SavingsMoveDetailModal
             move={move}
@@ -683,7 +675,6 @@ export function ActivityDetailHost({
                     title: {
                       finalize: copy.action.finalize,
                       run: copy.action.runMove,
-                      recover: copy.action.recover,
                     }[offer],
                     onStart: () =>
                       setSheet({
@@ -694,7 +685,7 @@ export function ActivityDetailHost({
                                 record: burn,
                                 savings: move.direction === "out",
                               }
-                            : { kind: "skyEscrow", move, burn, run: offer === "run" },
+                            : { kind: "move", move, burn },
                       }),
                   }
             }
@@ -799,16 +790,14 @@ export function ActivityDetailHost({
             onClose={close}
           />
         )
-      case "skyEscrow":
+      case "move":
         return (
           <SwapExitModal
             record={sheet.burn && (burns.get(sheet.burn.localId) ?? sheet.burn)}
             move={{
               record: moves.find((m) => m.id === sheet.move.id) ?? sheet.move,
-              run: sheet.run,
               price: holdingPrices.get(sheet.move.holdingId),
             }}
-            reason="stuck"
             pace={session.page.pace}
             onClose={close}
           />
@@ -817,11 +806,10 @@ export function ActivityDetailHost({
         return (
           <OldVersionRefundExitModal record={sheet.record} refund={sheet.refund} onClose={close} />
         )
-      case "swap":
+      case "route":
         return (
           <SwapExitModal
             record={burns.get(sheet.record.localId) ?? sheet.record}
-            reason={sheet.reason}
             pace={session.page.pace}
             onClose={close}
           />

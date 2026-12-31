@@ -43,7 +43,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey } from './test_utils/l1/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/l1/price_feed_stub.js';
-import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
+import { type Portal, payoutExecutorCall } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
@@ -176,7 +176,7 @@ describe('e2e_l1_operation_refunds', () => {
     const executor = await deployOperationExecutor(l1Client);
     // The OperationExecutor collects the tip, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
-      plainExecutorCall(portal, recipient, {
+      payoutExecutorCall(portal, recipient, {
         relayerTip: REFUND_TIP,
         tipRecipient: executor,
       });

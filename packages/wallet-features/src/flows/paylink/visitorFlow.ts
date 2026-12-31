@@ -30,6 +30,7 @@ import { shownOffer } from "../../paylink/ticketOffer"
 import { visitorChoice } from "../../paylink/visitorChoice"
 import type { PaymentLink } from "../../paylink/types"
 import { pastUserPickFree, type PastUserVerified } from "../../registration/pastUser"
+import type { LinkCashOutRescan } from "./linkCashOutRescan"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -42,6 +43,7 @@ import { visitorTransition, type VisitorEvent, type VisitorState } from "./visit
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
   Pick<TicketDevice, "device"> & {
     linkVouchers: ReturnType<typeof linkVouchers>
+    linkCashOutRescan: Pick<LinkCashOutRescan, "want">
     pastUser: { state: ReadonlyStore<{ verified: PastUserVerified | undefined }> }
     page: {
       ticketOffer: PageTicketOffer
@@ -209,8 +211,22 @@ export function openVisitorFlow(
     return r
   }
 
+  /**
+   * A claimed link this browser burned nothing of: another browser may have cashed it out to
+   * Ethereum. It waits for the status reads, as the voucher read does, and a ticket signup of the
+   * link registers the escrow itself.
+   */
+  const rebuildCashOut = () => {
+    const { records, hydrated } = session.withdrawals.list.get()
+    if (!hydrated || !linkPage.get().statusSettled || shown().status !== "claimed") return
+    if (state.get().signup || ticketSignupResumable(session, fragment)) return
+    const burned = records.some((r) => r.phase !== "failed" && r.paylinkId === withdrawalId)
+    if (!burned) session.linkCashOutRescan.want(fragment)
+  }
+
   function react() {
     holdVoucher()
+    rebuildCashOut()
     const r = resume()
     // The signup funnel's first ticket step, once per page: the page offered to pay for the
     // account, or opened the signup a link sent here pays for at the name's price.

@@ -152,7 +152,7 @@ const SAMPLE_ITEMS = [
     ts: now - 4 * DAY_MS,
     direction: "in",
     pending: false,
-    title: "Requested via paylink",
+    title: "Request link",
     amount: figureOf("45.00", "+"),
     label: "Unpaid",
     note: notes.cab,

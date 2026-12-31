@@ -6,8 +6,8 @@ import type { SplitEntry } from "@obsidion/wallet-features/splits/splitFeed"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { requestAmountText } from "../../parts/activityView"
-import rowCopy from "../../parts/ActivityRow.copy"
+import { requestAmountText } from "@obsidion/wallet-features/requestAmount"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { rowTimestamp } from "../../parts/format"
 
 /**
