@@ -2,7 +2,7 @@
    src/waitlist/waitlist.css, or the light one of its general list. The 404 itself is the design
    system's, shared with the wallet, so this page maps its tokens onto the site's. */
 @import "../home/shared/base.css";
-@import "../../../design-system/src/notFound/notFound.css";
+@import "../../../design/web/src/notFound/notFound.css";
 
 .nf {
   --font-display: var(--font);

@@ -94,7 +94,8 @@ import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetail
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
-import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
+import { WithdrawalDetailModal } from "../../withdraw/WithdrawalDetailModal"
 import {
   linkFragmentOf,
   txNoteFor,
@@ -104,7 +105,7 @@ import {
   DETECTING_AMOUNT,
 } from "../../parts/activityView"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import copy from "../../parts/ActivityRow.copy"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"

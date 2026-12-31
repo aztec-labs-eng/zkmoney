@@ -1,0 +1,6 @@
+---
+category: Navigation
+---
+A filter of the Activity page: a capsule on the tile fill with the label in the secondary color. The one that is `active` sits on the action gradient with a white label, and VoiceOver reads it as selected.
+
+`ChipRow` lays the chips out in a row 8 points apart, wrapping onto a second line when they run out of room. It brings no margin; the screen spaces it from what follows.

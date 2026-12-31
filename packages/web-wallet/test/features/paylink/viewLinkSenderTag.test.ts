@@ -72,6 +72,7 @@ const page = {
       return ACTIVE
     },
   }),
+  escrowRead: () => ({ read: async () => ({ note: {} }) }),
 }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never
 

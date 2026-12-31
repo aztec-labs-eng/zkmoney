@@ -227,6 +227,8 @@ export async function quoteBridgeOut(
   )
   const quote = await quoted.catch((e: unknown) => {
     const cost = belowFloorCost(e)
+    // Across refused the amount as too small without naming its least.
+    if (cost === undefined && e instanceof WalletError && e.code === "bridge.belowFee") throw e
     if (cost === undefined)
       throw new WalletError("bridge.quoteFailed", "bridge-out quote", { cause: e })
     const floor = bridgeFloor({ withdrawalFee, withdrawalRelayerTip, proverTip }, cost).toString()
@@ -239,15 +241,19 @@ export async function quoteBridgeOut(
 }
 
 /**
- * The least burn an answer names: a refusal's floor, else the quote's own release tip and Across
- * fee, near the floor's as both are mostly gas.
+ * The least burn an answer names: a refusal's floor, else the quote's own release tip and the larger
+ * of Across's fee and its least deposit, near the floor's as all are mostly gas.
  */
 export const answerFloor = (answer: BridgeOutAnswer): bigint =>
   answer.below
     ? answer.floor
     : bridgeFloor(
         answer.quote,
-        answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
+        answer.quote.tip.relayerTip +
+          (answer.quote.minDeposit > answer.quote.acrossFee
+            ? answer.quote.minDeposit
+            : answer.quote.acrossFee) *
+            ACROSS_INPUT_TO_DAI,
       )
 
 /** How far a send's fresh quote may land below the review's before the review shows it. */

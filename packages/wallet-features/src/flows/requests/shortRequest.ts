@@ -8,6 +8,11 @@ import {
   TxInFlightError,
   noteSubscribed,
   type ClaimSponsorDeps,
+  type Money,
+  type Page,
+  type ReceiveCode,
+  type Session,
+  type Write,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -26,6 +31,7 @@ import {
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
 import {
+  operationEnded,
   runOperation,
   type BegunOptions,
   type OperationHandle,
@@ -33,14 +39,6 @@ import {
   type RunSession,
 } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type {
-  Money,
-  Operations,
-  Page,
-  ReceiveCode,
-  Session,
-  Write,
-} from "@obsidion/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<
@@ -148,23 +146,6 @@ export async function announceLink(
   if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
 }
 
-/** Resolves once the chain settles a sent operation; rejects once it fails. */
-function chainOutcome(operations: Operations, operationId: string): Promise<void> {
-  const { view } = operations
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      const record = view.get().records.find((r) => r.operationId === operationId)
-      if (record?.state === "settled") resolve()
-      else if (!record || record.state === "failed")
-        reject(new WalletError("tx.failed", record?.failure?.code ?? record?.cause ?? "dropped"))
-      else return
-      off()
-    }
-    const off = view.subscribe(check)
-    check()
-  })
-}
-
 /** A request link as an operation's one line, after its verb ("Publishing"). */
 export const requestLinkSummary = (amount: Money) =>
   amount.atomic > 0n ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
@@ -194,7 +175,9 @@ export async function publishCode(
     )
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
-    await chainOutcome(operations, operationId)
+    const ended = await operationEnded(operations, (r) => r.operationId === operationId)
+    if (ended.state === "failed")
+      throw new WalletError("tx.failed", ended.failure?.code ?? ended.cause ?? "dropped")
   }
 }
 

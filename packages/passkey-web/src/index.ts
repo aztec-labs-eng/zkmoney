@@ -20,6 +20,7 @@ export * from "./telemetry/passkeyTelemetryTracker.js"
 export * from "./telemetry/passkeyDiagnostics.js"
 export * from "./ceremony/bytes.js"
 export * from "./ceremony/authenticatorData.js"
+export { authDataFromAttestation, p256FromAuthData } from "./ceremony/attestation.js"
 export * from "./ceremony/passkeyCeremony.js"
 export {
   KEPT_PASSKEY_API_KEY,
@@ -31,4 +32,5 @@ export {
 } from "./ceremony/nativeLock.js"
 export * from "./ceremony/userHandle.js"
 export * from "./ceremony/pubkeyRecovery.js"
+export * from "./ceremony/assertionSignature.js"
 export * from "./rules/relyingParty.js"

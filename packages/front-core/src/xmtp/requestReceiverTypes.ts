@@ -14,6 +14,16 @@ export interface RequestStoreWrites {
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
   /**
+   * The requester withdrew the request; `applied: false` = missing row, not one the account was
+   * asked, or not pending.
+   */
+  cancel(requestId: string): Promise<{ applied: boolean }>
+  /**
+   * `requesterTag` sent its request again at `at`, as a reminder. `applied: false` = no pending
+   * request of theirs, or none sent before `at`.
+   */
+  remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }>
+  /**
    * An outgoing request's payer said they paid with pay method `method`, which marks a plain
    * request paid and leaves a split share to its requester; `applied: false` = missing row, not a
    * pending outgoing request the feed lists, or already claimed. `sentAt` dates the claim.

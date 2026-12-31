@@ -1,7 +1,7 @@
 /** A session's SIPA broadcasts prove one at a time, after the user's own transaction. */
 import { describe, expect, it } from "vitest"
 import { createProver } from "@obsidion/front-core/headless"
-import { broadcastGate } from "../../src/flows/sessionFront"
+import { broadcastGate } from "../../src/flows/broadcasts/broadcastGate"
 
 describe("the session's broadcast gate", () => {
   it("defers an attempt, without starting it, while the user's own flow proves", async () => {

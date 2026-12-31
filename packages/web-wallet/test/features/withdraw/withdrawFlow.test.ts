@@ -100,6 +100,7 @@ const bridgeQuotes = () => {
         quote: {
           acrossFee: 0n,
           minReceived: (ask.amount - market.cost) / 10n ** BigInt(18 - USDC),
+          minDeposit: 0n,
           tip: {
             relayerTip: 0n,
             minPayout: 0n,

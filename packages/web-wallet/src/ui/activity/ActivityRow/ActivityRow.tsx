@@ -14,7 +14,6 @@ import {
   upgradeRunValue,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
-  type BridgeInRecord,
   type FeedItem,
   type WithdrawalExit,
   type WithdrawalRecord,
@@ -47,21 +46,24 @@ import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
   depositRowAmount,
   depositRowStatusLabel,
-  requestAmountText,
-  rowView,
-  type RowItem,
   upgradeRowStatusLabel,
-} from "../../parts/activityView"
-import copy from "../../parts/ActivityRow.copy"
+} from "@obsidion/wallet-features/flows/activity/activityRows"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/withdraw/withdrawalHeroAmount"
+import { rowView, type RowItem } from "../../parts/activityView"
+import { requestAmountText } from "@obsidion/wallet-features/requestAmount"
+import copy from "@obsidion/wallet-features/activityRow.copy"
 import styles from "./ActivityRow.module.css"
-import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
-import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
+import {
+  backupFeeStatus,
+  backupFundingTitle,
+  backupHoldLine,
+} from "@obsidion/wallet-features/flows/backupFee"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { useContactDirectory } from "../../../session/contacts"
 import { useNavigate } from "react-router-dom"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
 import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
-import entryCopy from "../ActivityFeedEntry/ActivityFeedEntry.copy"
+import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 
 export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
@@ -481,7 +483,7 @@ function UpgradeRow({ item, now }: { item: Of<"upgrade">; now: number }) {
           ? copy.amount.unknown
           : `+${usdFigure(formatUnits(value, DEFAULT_DECIMALS))}`
       }
-      statusLabel={upgradeRowStatusLabel(run)}
+      statusLabel={upgradeRowStatusLabel(run) as StatusLabel | undefined}
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "upgradeRun", id: run.run })}
       ariaLabel={copy.aria.upgrade}
@@ -534,7 +536,9 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
               host.depositUnit(record),
             )
       }
-      statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
+      statusLabel={
+        arriving ? copy.status.pending : (depositRowStatusLabel(record) as StatusLabel | undefined)
+      }
       avatar={
         item.bridgeIn && (
           <BridgeAvatar
@@ -574,15 +578,6 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
       actions={actions}
     />
   )
-}
-
-export const BRIDGE_IN_LABEL: Record<BridgeInRecord["status"], StatusLabel> = {
-  signing: "Pending",
-  pending: "Pending",
-  filled: "Receiving",
-  refunded: "Refunded",
-  expired: "Expired",
-  failed: "Failed",
 }
 
 /** A cross-chain row's avatar: the other chain, badged with the direction. */
@@ -635,7 +630,7 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
               usdFigure(formatUnits(BigInt(record.outputAmount), record.outputDecimals))
             }`
       }
-      statusLabel={bridgeInPaid(record) ? copy.status.paid : BRIDGE_IN_LABEL[record.status]}
+      statusLabel={bridgeInPaid(record) ? copy.status.paid : copy.bridgeIn[record.status]}
       avatar={
         <BridgeAvatar
           chainId={record.originChainId}

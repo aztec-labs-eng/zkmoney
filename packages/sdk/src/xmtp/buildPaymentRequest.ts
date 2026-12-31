@@ -77,6 +77,17 @@ export function buildPaymentRequestDeclined(
   })
 }
 
+/** Build the `request-cancelled` signal payload, which the requester sends the payer. */
+export function buildPaymentRequestCancelled(
+  args: BuildPaymentRequestDeclinedArgs,
+): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "request-cancelled",
+    requestId: args.requestId,
+    networkId: args.networkId,
+  })
+}
+
 export interface BuildPaymentRequestPaidAnotherWayArgs {
   requestId: string
   networkId: string

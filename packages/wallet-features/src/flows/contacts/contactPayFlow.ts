@@ -25,7 +25,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { findContactEntry } from "../../contacts/contactsView"
-import { fireRequestOpened } from "../requestOpened"
+import { fireRequestOpened, fireRequestPaid } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import {
   recipientUpgraded,
@@ -295,12 +295,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // split rides tx_timing (flow "send").
         if (result.txHash) {
           fireSendSubmitted({ duration_ms: elapsed() })
-          if (route.request) {
-            telemetry.event("request_paid", {
-              source: requestSource,
-              amount_bucket: typedAmountBucket(amount),
-            })
-          }
+          if (route.request) fireRequestPaid(telemetry, requestSource, typedAmountBucket(amount))
         }
         if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         if (isSend) return

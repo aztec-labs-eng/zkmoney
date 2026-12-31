@@ -23,3 +23,12 @@ export function fireRequestOpened(
     ...(split && { split: true }),
   })
 }
+
+/** `request_paid`, once the send that pays a request has its transaction's hash. */
+export function fireRequestPaid(
+  telemetry: Pick<PlatformTelemetry, "event">,
+  source: RequestSource,
+  amountBucket: string,
+) {
+  telemetry.event("request_paid", { source, amount_bucket: amountBucket })
+}

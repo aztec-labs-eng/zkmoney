@@ -126,6 +126,7 @@ const PaymentRequestAnnouncementSchema = z.object({
  *
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
+ *   - `request-cancelled` — the requester withdraws the request.
  *   - `request-paid-another-way` — a payer with no account says they paid with one of the
  *     requester's other ways to pay. A plain request reads paid at once; a split share waits for
  *     its requester to confirm it.
@@ -144,6 +145,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     kind: z.literal("request-declined"),
     requestId: PaymentRequestIdSchema,
     networkId: NetworkIdSchema,
+  }),
+  z.object({
+    kind: z.literal("request-cancelled"),
+    requestId: PaymentRequestIdSchema,
+    networkId: z.string().min(1),
   }),
   z.object({
     kind: z.literal("request-paid-another-way"),

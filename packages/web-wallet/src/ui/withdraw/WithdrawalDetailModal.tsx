@@ -42,7 +42,7 @@ import {
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { chainTxUrl, l2TxUrl } from "../../lib/explorer"
-import rowCopy from "../parts/ActivityRow.copy"
+import rowCopy from "@obsidion/wallet-features/activityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -55,7 +55,12 @@ import { DepositFact } from "../parts/DepositFact"
 import { Hops } from "../parts/MoveReview/MoveReview"
 import { DepositHashFact } from "../parts/DepositHashFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
-import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "../parts/backupFee"
+import {
+  backupFeeStatus,
+  backupFundingTitle,
+  backupHold,
+  backupNote,
+} from "@obsidion/wallet-features/flows/backupFee"
 
 const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   submitting: "pending",
@@ -97,25 +102,6 @@ export function withdrawalStatus(
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   return status
-}
-
-/**
- * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
- * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
- * return. `cost` is in base units. A burn of an investing asset reads in `unit`, the asset's.
- */
-export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "tokenDecimals">,
-  cost?: bigint,
-  unit?: string,
-): string {
-  if (unit) {
-    const atomic = cost ?? withdrawalAmounts(record).grossAtomic
-    return `-${assetFigure(atomic, record.tokenDecimals, unit)}`
-  }
-  return `-${usdFigure(
-    cost === undefined ? record.amount : formatUnits(cost, record.tokenDecimals),
-  )}`
 }
 
 export function WithdrawalDetailModal({

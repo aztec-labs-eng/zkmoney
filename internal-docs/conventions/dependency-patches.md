@@ -13,7 +13,7 @@ applying, and an owner who closes the gap. This page records each of them.
 Every patch is keyed to one exact version. A version bump leaves the patch behind, and the tests
 named below fail until it is redone or removed. Patches that exist for tests change nothing unless
 a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
-unpatched package does. The PXE's expiration rule is the exception, as its section says.
+unpatched package does. The PXE's expiration rule is the exception, as its section says. The mobile app also differs: it caps the tagged logs one `sync_state` run is given, as that section says.
 
 ## `@aztec-labs/aztec@6.0.0`
 
@@ -52,6 +52,15 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 3.
 - **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
+
+### A cap on the tagged logs one `sync_state` run is given
+
+- **What**: with `maxTaggedLogsPerSync` set (`ContractSyncConfig`), `ContractSyncService.takeTaggedLogs` gives a contract's `sync_state` run at most that many of a scope's pending tagged logs. The first run of a scope's sync fetches them all, so the stored tagging indexes advance as they do unpaged, and the sync holds back the rest. It runs `sync_state` again, at the same anchor block and in the same change set, until no logs are held; each extra run repeats the whole `sync_state` (handshake discovery, the offchain inbox, partial notes), so a large first sync makes more node calls. A run that takes none of the held logs fails the sync, and `settle` vetoes the commit while any are held, since the indexes have already moved past them. A call to `getPendingTaggedLogsV2` outside a scope's sync gets every log.
+- **Why**: an ACVM run's memory only grows, so one `sync_state` run over every log of a large first sync outgrows the iOS app's wallet page. On Théo's staging account, OxideToken's first `sync_state` gets 260 logs from 39 tagging secrets and grows the ACVM heap 58 → 106 → 203 → 396 → 783 MB. iOS ends the page at its 2,048 MB limit (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT`): eight pages died at 1,405 to 1,653 MB, and every retry repeats the same run (MOB-134).
+- **Gate**: `maxTaggedLogsPerSync`, unset by default, which gives a run every log as the unpatched package does. Only mobile-engine's `boot.ts` sets it (64), so the web wallet's sync is unchanged.
+- **Test**: `packages/sdk/test/pxe/maxTaggedLogsPerSync.test.ts` fails when the `ContractSyncService` hunks stop applying, and `packages/sdk/test/pxe/maxTaggedLogsPerSync.sandbox.test.ts`, which finds every note of a sync with five times the cap's logs, fails when the oracle hunk does.
+- **Upstream**: the proposal for the same setting was shared with the team on 2026-12-08 instead of being filed as an aztec-node issue. An issue gets filed when this is upstreamed.
+- **Owner and removal**: madztheo, through the upstream issue. Drop the hunks and the `boot.ts` setting when the pinned PXE bounds the tagged logs one `sync_state` run is given.
 
 ## `@aztec-labs/kv-store@6.0.0`
 

@@ -97,7 +97,7 @@ oxide-build: deps toolchain
 web-deps: contracts oxide-build
 	$(call build,$@,web_deps)
 
-# The other web apps' production builds: auth-web, docs, and marketing-web.
+# The other web apps' production builds: auth-web, docs, marketing-web and mobile-engine.
 app-builds: web-deps
 	$(call build,$@,app_builds)
 

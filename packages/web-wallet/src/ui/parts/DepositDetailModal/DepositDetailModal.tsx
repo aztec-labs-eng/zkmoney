@@ -42,11 +42,10 @@ import { coinFigure } from "@obsidion/wallet-features/format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Hops } from "../MoveReview/MoveReview"
 import {
-  depositAttribution,
   depositGrossFigure,
-  depositHeadline,
   depositRowStatusLabel,
-} from "../activityView"
+} from "@obsidion/wallet-features/flows/activity/activityRows"
+import { depositAttribution, depositHeadline } from "../activityView"
 import {
   bridgeInNet,
   depositNet,

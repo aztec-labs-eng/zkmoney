@@ -1,0 +1,4 @@
+---
+category: Rows & Lists
+---
+An entry of the notifications list, on its own tile: a disc, a title, a line under it, and the time. `mark` takes the disc's icon and tone: `brand` on the action gradient, or `bad` for a failure. `pending` puts a spinner in the disc's place while the entry's work runs. `unread`, the word VoiceOver reads for an entry not yet seen, puts a dot after the time. With `onPress` the row is a button. With `dismiss`, swiping the row a third of its width to the left, or flicking it left, slides it away and clears it, and the row slides back when the list still holds the entry 2 seconds later; behind it, the danger fill shows the action's word and a trash glyph. VoiceOver offers the same action. Its padding is 12 points, the nearest spacing token to the design's 14. Its time caps its growth with the phone's larger text at 1.3 times, so the title keeps room.

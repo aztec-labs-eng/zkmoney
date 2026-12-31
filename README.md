@@ -1,6 +1,6 @@
 # zk.money Wallet
 
-The native iOS app is paused and lives in git history.
+The mobile app is an Expo app under `packages/mobile`; see [the mobile app](./docs/mobile/README.md). The earlier native iOS app lives in git history.
 
 ## Quick Start
 

@@ -83,6 +83,7 @@ const typed = (text: string, over: Partial<WithdrawState> = {}) =>
 const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
   acrossFee: parseUnits("0.05", 6),
   minReceived: parseUnits(landedUsdc, USDC_DECIMALS),
+  minDeposit: 0n,
   tip: {
     relayerTip: dai("0.05"),
     minPayout: dai("0.04"),

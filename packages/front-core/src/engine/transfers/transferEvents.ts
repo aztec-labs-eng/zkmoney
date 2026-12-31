@@ -21,9 +21,9 @@
  * has decrypted, and PXE lags head until a fresh read advances it. Advancing the cursor to head
  * would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
- * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass keeps
- * rescanning instead of idling. A snapshot source's next pass advances the anchor, and a source
- * without `readSnapshot` relies on its caller to advance PXE before each pass. An anchor
+ * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass stops at
+ * the anchor, and a snapshot source's later pass advances it once the anchor step lets it (below). A
+ * source without `readSnapshot` relies on its caller to advance PXE before each pass. An anchor
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
  * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. An
  * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's
@@ -35,10 +35,15 @@
  * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
- * but the pass's first read advances PXE.
+ * but the pass's first read advances PXE. Until head is `ANCHOR_STEP_BLOCKS` past the anchor the
+ * last scan read, a pass that is not `full` skips the scan too: each advance clears the PXE's
+ * per-contract sync cache, so the scan advances only in steps, unless the last read is
+ * `ANCHOR_STEP_MS` old. That age is a clock no new block signals, so `readDueAt` names when the read
+ * falls due, for the Task that runs the passes. A `full` pass (a wake: resume, pull-to-refresh)
+ * never skips.
  * A pass given `holdAnchor` reads at the current anchor, which the boot holds until it settles. The
  * wallet's first read of a session waits for its first advance, so that anchor is never one an
- * earlier session left.
+ * earlier session left. The anchor step holds back no pass after a held one.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
  * target, each chunk writes its snapshot's balances before event attribution and persistence, so
@@ -74,6 +79,7 @@ import { holdsTransfer, transferRowId } from "./transfers"
 import { logger } from "../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import { ANCHOR_STEP_BLOCKS, ANCHOR_STEP_MS } from "@obsidion/sdk"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -177,6 +183,8 @@ export interface TransferScanPass {
   signal?: AbortSignal
   /** The head the last full pass reached: while head is still there, the pass reads no events. */
   idleAt?: number
+  /** A wake: the anchor step never skips it. */
+  full?: boolean
   /** Reads at the current anchor, which the boot holds until settled, unless the last pass failed. */
   holdAnchor?: boolean
 }
@@ -202,16 +210,36 @@ export interface TransferEvents {
 export interface AccountScanner extends TransferEvents {
   /** Reads the balances alone at a fresh anchor and writes them; whether Main's was stored. */
   readBalance(): Promise<boolean>
+  /**
+   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
+   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
+   */
+  readDueAt(): number | undefined
 }
 
 export function accountScanner(
   deps: TransferEventsDeps & { source: WalletSyncSource; balance: BalanceTarget },
 ): AccountScanner {
+  const events = transferEvents(deps)
+  let passesRunning = 0
   return {
-    ...transferEvents(deps),
+    ...events,
+    /** One pass, then a warm-up of the payment's contracts at the anchor it leaves. */
+    async pass(ctx, opts = {}) {
+      passesRunning++
+      try {
+        return await events.pass(ctx, opts)
+      } finally {
+        // Once per anchor in the wallet, so an idle pass's call costs one header read.
+        if (--passesRunning === 0 && !opts.signal?.aborted) deps.source.warm?.()
+      }
+    },
     async readBalance() {
       const { anchorBlock, ...read } = await deps.source.readBalanceSnapshot()
-      return writeBalances(deps.balance, read, anchorBlock)
+      const stored = await writeBalances(deps.balance, read, anchorBlock)
+      // A running pass warms when it ends; a warm-up now would queue ahead of its reads.
+      if (passesRunning === 0) deps.source.warm?.()
+      return stored
     },
   }
 }
@@ -241,9 +269,17 @@ async function writeBalances(
   return stored
 }
 
-export function transferEvents(deps: TransferEventsDeps): TransferEvents {
+export function transferEvents(
+  deps: TransferEventsDeps,
+): TransferEvents & Pick<AccountScanner, "readDueAt"> {
   const sourceTimeoutMs = deps.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
   const catchUpTimeoutMs = deps.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
+  /** The anchor the last scan read up to; undefined lets the next pass read. */
+  let lastScannedAnchor: number | undefined
+  /** When the last scan read, by the page's `now`. */
+  let lastReadAt = 0
+  /** The head the last pass saw. */
+  let lastHead: number | undefined
   /** The last pass failed: the next one reads at head even under a hold. */
   let failed = false
 
@@ -268,11 +304,14 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       const read = await scan(ctx, opts, filed, () => {
         if (!signal?.aborted) endCatchUp ??= (deps.catchUp ?? syncCatchUp).begin()
       })
+      // A pass that reads short leaves the anchor step nothing to hold: its retry reads again.
+      if (read === "deferred" || read === false) lastScannedAnchor = undefined
       if (read === "deferred") return { complete: false, deferred: true, filed }
       if (read === false) failed = true
       return { complete: read !== false, atHead: read || undefined, filed }
     } catch (error) {
       if (signal?.aborted) return { complete: true, filed }
+      lastScannedAnchor = undefined
       failed = true
       return { complete: false, error, filed }
     } finally {
@@ -289,11 +328,17 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
    */
   async function scan(
     ctx: TransferScanContext,
-    { signal, idleAt, holdAnchor }: TransferScanPass,
+    { signal, idleAt, full, holdAnchor }: TransferScanPass,
     filed: Transaction[],
     catchUp: () => void,
   ): Promise<number | "deferred" | false | undefined> {
+    /** Records the anchor a scan read. A held one records none, so the pass after the hold advances. */
+    function scanned(at: number): void {
+      lastScannedAnchor = holdAnchor ? undefined : at
+      lastReadAt = deps.now()
+    }
     const head = await bounded(deps.source.headBlock(), "headBlock", signal)
+    lastHead = head
     let cursor = await loadCursor(ctx)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
@@ -317,6 +362,13 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     if (head < from) return undefined
     // Head static since the last full pass: nothing new to decrypt, so skip the PXE sync.
     if (head === idleAt) return undefined
+    // Each advance clears the PXE's per-contract sync cache, so a pass advances only once head is
+    // `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, or once that read is `ANCHOR_STEP_MS`
+    // old. Until then the anchor stays, so a read finds nothing new.
+    const behind = lastScannedAnchor === undefined ? 0 : head - lastScannedAnchor
+    const stepHeld =
+      behind > 0 && behind < ANCHOR_STEP_BLOCKS && deps.now() - lastReadAt < ANCHOR_STEP_MS
+    if (!full && stepHeld) return undefined
 
     // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
     let readTimeoutMs = sourceTimeoutMs
@@ -362,11 +414,21 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
       filed.push(...(await save(ctx, ingested.writes, covered ? scannedTo : undefined)))
       if (!balanceComplete) return false
       if (!ingested.complete) return "deferred"
-      if (anchor < chunkEnd) return undefined // next pass rescans and re-syncs
+      if (anchor < chunkEnd) {
+        scanned(anchor) // the scan resumes once a pass advances the anchor
+        return undefined
+      }
       from = chunkEnd + 1
     }
+    scanned(anchor)
     deps.milestones?.mark("historyAtHead")
     return head
+  }
+
+  function readDueAt(): number | undefined {
+    const last = lastScannedAnchor
+    if (last === undefined || lastHead === undefined || lastHead <= last) return undefined
+    return lastReadAt + ANCHOR_STEP_MS
   }
 
   /** Writes the snapshot's balances and passes `firstBalance`; a failure fails the pass. */
@@ -707,7 +769,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     return deps.db.write(async (w) => w.put(cursorKey(ctx), String(block)))
   }
 
-  return { pass }
+  return { pass, readDueAt }
 }
 
 /** One row's write in a chunk's transaction; the row when it was filed. */

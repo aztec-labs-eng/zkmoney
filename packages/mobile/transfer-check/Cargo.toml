@@ -1,0 +1,38 @@
+[package]
+name = "transfer-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# cdylib for the Android app (UniFFI), rlib for the CLI. The iOS app links a staticlib.
+crate-type = ["cdylib", "rlib"]
+
+# Generates the apps' Kotlin and Swift bindings.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+acir_field = "1.0.0"
+aes = "0.8"
+ark-bn254 = "0.6"
+ark-ec = "0.6"
+ark-ff = "0.6"
+ark-grumpkin = "0.6"
+bn254_blackbox_solver = "1.0.0"
+cbc = "0.1"
+hex = "0.4.3"
+serde_json = "1.0.157"
+uniffi = "0.33"
+ureq = "2"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+panic = "unwind"

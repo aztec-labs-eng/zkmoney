@@ -42,12 +42,15 @@ export interface BalanceReader {
  * backing off to a minute while passes fail. A pass held only by events it cannot read yet keeps
  * the 5 s cadence. A pass reads no events while head stands where the last full pass left it, until
  * that pass is a minute old. A wake runs a full pass. Until `settled` a pass reads at the boot's
- * anchor: a payment that lands meanwhile shows on the first pass after it.
+ * anchor: a payment that lands meanwhile shows on the first pass after it. After a pass the anchor
+ * step held back, `dueMs` names when its read falls due, and the next run comes then at the latest,
+ * though no wake does.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
   now: () => number,
   pass: (opts: TransferScanPass, ctx: RunCtx<N>) => Promise<TransferScanResult>,
+  dueMs?: () => number | undefined,
 ): Task {
   let last: { head: number; at: number } | undefined
   return task("transferScan", {
@@ -64,15 +67,19 @@ export function transferScanTask<const N extends Needs>(
         {
           signal: ctx.signal,
           idleAt: fresh ? held.head : undefined,
+          full: ctx.woken,
           holdAnchor: !ctx.reached("settled"),
         },
         ctx,
       )
       if (result.error !== undefined) throw result.error
+      const due = dueMs?.()
+      const next = due === undefined ? undefined : { dueMs: due }
       // A new sender's tag in a registry outage holds its row, not the balance: no backoff.
-      if (result.deferred) return
+      if (result.deferred) return next
       if (!result.complete) throw new WalletError("scan.incomplete")
       last = result.atHead === undefined ? held : { head: result.atHead, at }
+      return next
     },
   })
 }
@@ -215,6 +222,10 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
         opts.signal?.removeEventListener("abort", release)
         release()
       }
+    },
+    () => {
+      const at = built?.scanner.readDueAt()
+      return at === undefined ? undefined : at - deps.now()
     },
   )
   return {

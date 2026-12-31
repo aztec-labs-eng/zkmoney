@@ -4,7 +4,7 @@
   "pkg": "@obsidion/web-ds",
   "globalName": "ZkMoneyDS",
   "buildCmd": "pnpm --filter @obsidion/web-ds build",
-  "storybookConfigDir": "packages/design-system/.storybook",
+  "storybookConfigDir": "packages/design/web/.storybook",
   "storybookStatic": ".design-sync/sb-reference",
   "cssEntry": "dist/styles.css",
   "docsDir": "docs",

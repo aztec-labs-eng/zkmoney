@@ -31,5 +31,7 @@ export interface BridgeOutQuote {
   acrossFee: bigint
   /** Output-token units the recipient receives at the conversion's floor. */
   minReceived: bigint
+  /** Across input-token units under which Across refuses the deposit. */
+  minDeposit: bigint
   tip: RelayerTipEstimate
 }

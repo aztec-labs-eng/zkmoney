@@ -4,6 +4,7 @@
  */
 import {
   fulfillingReceive,
+  type ContactRow,
   type OperationRecord,
   type PayMethod,
   type PaymentRequest,
@@ -11,6 +12,9 @@ import {
   type SplitRecord,
   type Transaction,
 } from "@obsidion/front-core/headless"
+import copy from "../../splits/SplitScreen/SplitScreen.copy"
+import { taggedPayerName } from "../../splits/splitPayer"
+import { shortL1Addr } from "../l1Address"
 
 /** Who a row names: a tag, a name, the wallet address that paid an open place, or nobody yet. */
 export type ShareWho = { tag: string } | { name: string } | { address: string } | { open: true }
@@ -133,6 +137,17 @@ export function requestLinkRow(
   const { from, ...how } = paidBy(request, sources)
   return { ...base, ...how, who: "open" in who ? openPayer(how.via, from) : who }
 }
+
+/** Who a share names, as its row's title: a contact's name or @tag, the name, or the short address. */
+export function shareWhoTitle(who: ShareWho, contacts: readonly ContactRow[]): string {
+  if ("tag" in who) return taggedPayerName(who.tag, contacts)
+  if ("name" in who) return who.name
+  return "address" in who ? shortL1Addr(who.address) : copy.someone
+}
+
+/** What of `owed` is paid, in percent to one decimal, as the split page's bar fills. */
+export const paidPercent = (paid: bigint, owed: bigint): number =>
+  owed > 0n ? Number((paid * 1000n) / owed) / 10 : 0
 
 /** Split `record`'s page: each share's status as its request reads, and how it was paid. */
 export function splitPageView(record: SplitRecord, sources: SplitPageSources): SplitPageView {

@@ -18,6 +18,26 @@ export default {
     needsRecovery: "Needs recovery",
     recovered: "Recovered",
   },
+  /** The app's bubble: its pill's words, and its state in place of the time while unsettled. */
+  pill: {
+    owesYou: "Owes you",
+    youOwe: "You owe",
+    youPaid: "You paid",
+    declined: "Declined",
+    sent: "Sent",
+    received: "Received",
+    pending: "Pending",
+    cancelled: "Cancelled",
+    failed: "Failed",
+  },
+  state: {
+    proving: "Proving",
+    pending: "Pending",
+    failed: "Failed",
+    cancelled: "Cancelled",
+    needsRecovery: "Needs recovery",
+    recovered: "Recovered",
+  },
   detecting: "Detecting amount…",
   aria: {
     request: "Request details",

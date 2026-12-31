@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { AztecPaymentRequestCodec } from "../../src/xmtp/AztecPaymentRequestCodec.js"
 import {
   buildPaymentRequest,
+  buildPaymentRequestCancelled,
   buildPaymentRequestDepositAddress,
   buildPaymentRequestPaidAnotherWay,
 } from "../../src/xmtp/buildPaymentRequest.js"
@@ -122,5 +123,17 @@ describe("AztecPaymentRequestContentSchema", () => {
     expect(() =>
       buildPaymentRequestDepositAddress({ requestId, networkId: "sandbox", sipaAddress: "0x01" }),
     ).toThrow()
+  })
+
+  it("carries a requester's cancel across the wire, with its own fallback text", () => {
+    const codec = new AztecPaymentRequestCodec()
+    const cancelled = buildPaymentRequestCancelled({ requestId, networkId: "sandbox" })
+    expect(cancelled).toEqual({
+      kind: "request-cancelled",
+      requestId,
+      networkId: "sandbox",
+    })
+    expect(codec.decode(codec.encode(cancelled))).toEqual(cancelled)
+    expect(codec.fallback(cancelled)).toBe("Request cancelled")
   })
 })

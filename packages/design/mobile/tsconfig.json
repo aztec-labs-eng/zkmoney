@@ -1,0 +1,6 @@
+{
+  // The app compiles this package with its own Metro and Babel, so it typechecks under the app's settings.
+  "extends": "../../mobile/tsconfig.json",
+  "include": ["."],
+  "exclude": ["node_modules", "**/*.test.ts"]
+}

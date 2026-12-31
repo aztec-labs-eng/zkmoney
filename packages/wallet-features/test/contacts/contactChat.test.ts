@@ -6,6 +6,8 @@ import {
   bubbleOf,
   chatContactOf,
   chatMessageOf,
+  roleBubbleOf,
+  roleBubbleTime,
   withDays,
   type ChatMessage,
 } from "../../src/contacts/contactChat"
@@ -108,6 +110,92 @@ describe("bubbleOf", () => {
       label: fmt(label.deposit, { name: "Rainbow" }),
       amount: "+$89.12",
     })
+  })
+})
+
+const pill = copy.pill
+const view = (role: ChatRole) => roleBubbleOf(role)
+const plain = { error: false, struck: false, tick: "none", request: false, settled: false }
+
+describe("roleBubbleOf", () => {
+  it("shows open requests as gold request bubbles on the asker's side", () => {
+    expect(view("request-out")).toEqual({
+      ...plain,
+      side: "right",
+      label: pill.owesYou,
+      icon: "clock",
+      request: true,
+    })
+    expect(view("request-in")).toEqual({
+      ...plain,
+      side: "left",
+      label: pill.youOwe,
+      icon: "clock",
+      request: true,
+    })
+  })
+
+  it("shows a paid request as settled and a declined one struck in red", () => {
+    expect(view("request-paid")).toEqual({
+      ...plain,
+      side: "left",
+      label: pill.youPaid,
+      icon: "check",
+      settled: true,
+    })
+    expect(view("request-declined")).toEqual({
+      ...plain,
+      side: "left",
+      label: pill.declined,
+      icon: "reply-slash",
+      error: true,
+      struck: true,
+    })
+  })
+
+  it("puts sends on the right and receives on the left, two ticks once mined", () => {
+    expect(view("sent-confirmed")).toEqual({
+      ...plain,
+      side: "right",
+      label: pill.sent,
+      icon: "forward",
+      tick: "mined",
+    })
+    expect(view("received-confirmed")).toEqual({
+      ...plain,
+      side: "left",
+      label: pill.received,
+      icon: "reply",
+      tick: "mined",
+    })
+  })
+
+  it("marks a transfer proving with a spinner and pending with one tick", () => {
+    expect(view("sent-proving")).toEqual({
+      ...plain,
+      side: "right",
+      label: pill.pending,
+      icon: "clock-outline",
+      tick: "proving",
+    })
+    expect(view("received-pending")).toEqual({
+      ...plain,
+      side: "left",
+      label: pill.pending,
+      icon: "clock-outline",
+      tick: "sent",
+    })
+  })
+
+  it("strikes a failed or cancelled transfer in red, labeled by which", () => {
+    const struck = { ...plain, icon: "reply-slash", error: true, struck: true }
+    expect(view("sent-failed")).toEqual({ ...struck, side: "right", label: pill.failed })
+    expect(view("received-cancelled")).toEqual({ ...struck, side: "left", label: pill.cancelled })
+  })
+
+  it("shows a transfer's state in place of the time while it has one", () => {
+    expect(roleBubbleTime(message("sent-pending", { status: "proving" }))).toBe(copy.state.proving)
+    expect(roleBubbleTime(message("sent-confirmed"))).toBe(time)
   })
 })
 

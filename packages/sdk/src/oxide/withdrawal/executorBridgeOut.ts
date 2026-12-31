@@ -208,7 +208,7 @@ export async function quoteExecutorBridgeOut(
   const priced = funding(tip.relayerTip)
   const pricedFees = await fetchAcrossFees(priced, api)
   const { acrossFee, minReceived } = quoteAcrossBridge(priced, pricedFees)
-  return { acrossFee, minReceived, tip }
+  return { acrossFee, minReceived, minDeposit: pricedFees.minDeposit, tip }
 }
 
 /**
