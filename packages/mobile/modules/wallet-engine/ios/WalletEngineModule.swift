@@ -160,7 +160,10 @@ public final class WalletEngineModule: Module {
     /// last used account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
-      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      if remembered.first?.credentialId == credentialId {
+        Task { @MainActor in TransferCheck.delete() }
+        try? KeptAccount.shared.forget()
+      }
       RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
     }
 
@@ -231,6 +234,21 @@ public final class WalletEngineModule: Module {
       }
     }
 
+    /// TEST ONLY: how often the background task asks to check for payments, in minutes, as Settings
+    /// picked.
+    Function("checkEvery") { () -> Int in
+      TransferCheck.every
+    }
+
+    /// TEST ONLY: keeps how often the background task asks to check, from the app's next leave.
+    Function("setCheckEvery") { (minutes: Int) throws in
+      guard (1...1440).contains(minutes) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "The check interval must be 1 to 1440 minutes.")
+      }
+      TransferCheck.every = minutes
+    }
+
     /// The app's version and build number, from its bundle.
     Function("appVersion") { () -> [String: String] in
       AppVersion.bundled.fields
@@ -277,6 +295,17 @@ public final class WalletEngineModule: Module {
     Function("changeShowingWork") {
       guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }
       Task { @MainActor in UIApplication.shared.open(settings) }
+    }
+
+    /// Whether iOS lets the app post notifications, as the background check for payments does.
+    Function("canNotify") { () -> Bool in
+      TransferCheck.canNotify()
+    }
+
+    /// Asks the person to allow notifications, or opens the app's notification settings once iOS no
+    /// longer asks. Resolves once they answered or the settings opened.
+    AsyncFunction("changeNotifying") { @MainActor () async in
+      await TransferCheck.changeNotifying()
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user

@@ -5,7 +5,8 @@
     "appDelegateSubscribers": [
       "AppearanceAppDelegateSubscriber",
       "LaunchScreenAppDelegateSubscriber",
-      "UniversalLinkSubscriber"
+      "UniversalLinkSubscriber",
+      "TransferCheckAppDelegateSubscriber"
     ]
   },
   "android": {

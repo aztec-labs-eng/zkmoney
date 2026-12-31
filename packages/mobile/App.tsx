@@ -110,12 +110,34 @@ const paymentProgress = PROGRESS
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
 
+// Whether iOS lets the app post notifications of the payments its background check finds. Android's
+// switch above covers them.
+const notifying =
+  WalletEngine.canNotify && WalletEngine.changeNotifying
+    ? followShowingWork(
+        {
+          canShowWork: () => WalletEngine.canNotify!(),
+          changeShowingWork: () => WalletEngine.changeNotifying!(),
+        },
+        AppState,
+      )
+    : undefined
+
 // How often the phone checks for payments while the app is away, on platforms that implement it.
 const checkPace =
   WalletEngine.checkEvery && WalletEngine.setCheckEvery
     ? {
         checkEvery: () => WalletEngine.checkEvery!(),
         setCheckEvery: (minutes: number) => WalletEngine.setCheckEvery!(minutes),
+      }
+    : undefined
+
+// Whether the phone sends a daily summary, on platforms that implement it.
+const dailyDigest =
+  WalletEngine.dailyDigest && WalletEngine.setDailyDigest
+    ? {
+        on: () => WalletEngine.dailyDigest!(),
+        setOn: (on: boolean) => WalletEngine.setDailyDigest!(on),
       }
     : undefined
 
@@ -210,7 +232,9 @@ function App() {
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
+          notifying={demo ? undefined : notifying}
           checkPace={demo ? undefined : checkPace}
+          dailyDigest={demo ? undefined : dailyDigest}
           paymentProgress={paymentProgress}
           searchDock={searchDock}
           onUpdate={openStore}

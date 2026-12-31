@@ -6,7 +6,7 @@ This package is not a member of the monorepo's pnpm workspace. It has its own `p
 
 ## Run it on a simulator
 
-You need Xcode, CocoaPods (`brew install cocoapods`) and a bootstrapped checkout (`pnpm bootstrap` at the repository root).
+You need Xcode, CocoaPods (`brew install cocoapods`), a bootstrapped checkout (`pnpm bootstrap` at the repository root), and the background payment check's library, which needs Rust ([build it](./transfer-check/README.md#build)). `bootstrap.sh` builds that library itself, once Rust has the iOS targets.
 
 1. Build the page. Its settings are the web wallet's Vite variables, read from `packages/mobile-engine/.env.local`. For a local sandbox (`pnpm sandbox:up`), which the simulator reaches at `localhost`:
 

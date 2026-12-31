@@ -66,6 +66,13 @@ impl<'a> L1<'a> {
             .unwrap_or_default()
     }
 
+    /// What `data` returns when called on `to` at `block`, as hex.
+    pub fn call(&self, to: &str, data: &str, block: u64) -> String {
+        let at = format!("0x{block:x}");
+        let out = self.rpc("eth_call", json!([{ "to": to, "data": data }, at]));
+        out.as_str().unwrap_or_default().to_string()
+    }
+
     fn rpc(&self, method: &str, params: Value) -> Value {
         send_with(&self.agent, self.deadline, self.url, None, method, params)
     }

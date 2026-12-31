@@ -38,7 +38,7 @@ import { SendScreen } from "../SendScreen/SendScreen"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
+import { SettingsScreen, type CheckPace, type DailyDigest } from "../SettingsScreen/SettingsScreen"
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import type { InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
@@ -89,7 +89,9 @@ interface Props {
   appearance: Appearance
   app: { version: string; build: string }
   showingWork?: ShowingWork
+  notifying?: ShowingWork
   checkPace?: CheckPace
+  dailyDigest?: DailyDigest
   onShare(share: boolean): void
   onUnlock(on: boolean): void
   onReceive(): void
@@ -128,7 +130,9 @@ export function RootPage({
   appearance,
   app,
   showingWork,
+  notifying,
   checkPace,
+  dailyDigest,
   onShare,
   onUnlock,
   onReceive,
@@ -541,7 +545,9 @@ export function RootPage({
           protection={keys}
           onProtection={() => open("protection")}
           showingWork={showingWork}
+          notifying={notifying}
           checkPace={checkPace}
+          dailyDigest={dailyDigest}
           network={state?.network}
           app={app}
           pageBuild={state?.build}

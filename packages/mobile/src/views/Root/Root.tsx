@@ -43,7 +43,7 @@ import { BlockedScreen } from "../BlockedScreen/BlockedScreen"
 import { PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
-import type { CheckPace } from "../SettingsScreen/SettingsScreen"
+import type { CheckPace, DailyDigest } from "../SettingsScreen/SettingsScreen"
 import type { InvestOpening } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { Shell } from "../Shell/Shell"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
@@ -73,8 +73,12 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
+  /** Whether iOS tells the person of payments found while the app is away, for Settings. */
+  notifying?: ShowingWork
   /** How often the phone checks for payments while the app is away, for Settings. */
   checkPace?: CheckPace
+  /** Whether the phone sends a daily summary, for Settings' switch. */
+  dailyDigest?: DailyDigest
   /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
@@ -121,7 +125,9 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  notifying,
   checkPace,
+  dailyDigest,
   paymentProgress,
   searchDock,
   onUpdate,
@@ -667,7 +673,9 @@ export function Root({
             appearance={appearance}
             app={app}
             showingWork={showingWork}
+            notifying={notifying}
             checkPace={checkPace}
+            dailyDigest={dailyDigest}
             onShare={onShare}
             onUnlock={onUnlock}
             onReceive={onReceive}

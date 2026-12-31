@@ -308,6 +308,16 @@ class WalletEngineModule : Module() {
       TransferCheck.every(context)
     }
 
+    /** Whether the daily digest is on, as Settings' switch left it. On until Settings turns it off. */
+    Function("dailyDigest") {
+      DailyDigest.on(context)
+    }
+
+    /** Turns the daily digest on or off, booking or cancelling its job. */
+    Function("setDailyDigest") { on: Boolean ->
+      DailyDigest.setOn(context, on)
+    }
+
     /** Keeps how often the background job checks, from the app's next leave. */
     Function("setCheckEvery") { minutes: Int ->
       if (minutes !in 1..1440) throw EngineException("WalletEngineRefused", "The check interval must be 1 to 1440 minutes.")

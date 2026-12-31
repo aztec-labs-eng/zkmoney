@@ -17,4 +17,14 @@ export const copy = {
   },
   stoppedDescription: "See why in Account protection",
   attentionDescription: "Continue in Account protection",
+  /**
+   * Proposed copy, pending review: the daily digest's notification, its parts joined with " · ".
+   * The native job fills `{count}` and `{amount}` and leaves out a part with nothing to tell.
+   */
+  digest: {
+    title: "Your day on zk.money",
+    received: "Payments in: {count}",
+    sent: "Payments out: {count}",
+    earned: "Savings earned {amount}",
+  },
 }

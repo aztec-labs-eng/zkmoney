@@ -248,7 +248,7 @@ final class AppLifecycle {
   final class Hold {
     private var task = UIBackgroundTaskIdentifier.invalid
 
-    fileprivate init(name: String, expired: @escaping @MainActor @Sendable () -> Void) {
+    init(name: String, expired: @escaping @MainActor @Sendable () -> Void) {
       // The handler keeps the hold until the task ends, so iOS always gets its end.
       task = UIApplication.shared.beginBackgroundTask(withName: name) {
         MainActor.assumeIsolated {

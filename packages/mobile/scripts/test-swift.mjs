@@ -22,6 +22,7 @@ const sources = [
   "RememberedAccount.swift",
   "SecurityKeyPasskeys.swift",
   "SignatureWindow.swift",
+  "TransferCheckSeal.swift",
 ]
 
 const has = (command) => spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0

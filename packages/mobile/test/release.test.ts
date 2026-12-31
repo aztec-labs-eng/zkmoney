@@ -202,10 +202,12 @@ test("each variant opens split links on Android exactly when its page reads them
   }
 })
 
-test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
-  const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
+test("EAS builds the app with the Xcode that the release workflow builds its iOS libraries with", () => {
+  const picked = [...workflow.matchAll(/Xcode_(\d+\.\d+)\.app/g)].map((match) => match[1])
+  assert.equal(picked.length, 2)
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
-    assert.equal(profile.ios.image.match(/xcode-(\d+\.\d+)$/)?.[1], prover, name)
+    const eas = profile.ios.image.match(/xcode-(\d+\.\d+)$/)?.[1]
+    for (const xcode of picked) assert.equal(eas, xcode, name)
   }
 })
 
