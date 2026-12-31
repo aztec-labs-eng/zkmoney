@@ -59,3 +59,28 @@ export function rowDate(ms: number, now: number): string {
   const day = `${date.getDate()} ${copy.months[date.getMonth()]!.slice(0, 3)}`
   return date.getFullYear() === new Date(now).getFullYear() ? day : `${day} ${date.getFullYear()}`
 }
+
+/** A calendar day's parts: `YYYY-MM-DD`, or `YYYY-MM` for a month. */
+const partsOf = (day: string) => {
+  const [year, month, date] = day.split("-").map(Number)
+  return { year: year!, month: copy.months[month! - 1]!, date: date! }
+}
+
+/** `5 Nov`, or `5 Nov 2026` with its `year`: a calendar day `YYYY-MM-DD` on a filter. */
+export function shortDay(day: string, year: boolean): string {
+  const parts = partsOf(day)
+  const words = `${parts.date} ${parts.month.slice(0, 3)}`
+  return year ? `${words} ${parts.year}` : words
+}
+
+/** `5 November 2026`: a calendar day `YYYY-MM-DD` in full, as VoiceOver reads it. */
+export function longDay(day: string): string {
+  const { date, month, year } = partsOf(day)
+  return `${date} ${month} ${year}`
+}
+
+/** `November 2026`: a calendar month `YYYY-MM`. */
+export function monthName(month: string): string {
+  const { month: name, year } = partsOf(month)
+  return `${name} ${year}`
+}

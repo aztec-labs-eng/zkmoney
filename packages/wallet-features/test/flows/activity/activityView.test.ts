@@ -3,15 +3,17 @@ import { describe, expect, it } from "vitest"
 import type { Feed, FeedItem, MoveItem } from "@obsidion/front-core"
 import {
   activeFilters,
+  NO_FILTERS,
+  removeFilter,
+  type ActivityFilters,
+} from "../../../src/activity/activityFilters"
+import {
   groupByDay,
   isUnclaimedLink,
-  NO_FILTERS,
   openingFilters,
-  removeFilter,
   selectActivity,
   selectWalletPreview,
   withPaylinks,
-  type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
 import { selectInvestingAssets, type InvestingAssets } from "../../../src/flows/invest/investAsset"
 import { selectInvestPreview } from "../../../src/flows/invest/assetActivity"

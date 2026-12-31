@@ -1041,6 +1041,21 @@ export type PhoneIconName = keyof typeof phoneIcons
  * on its 256 grid; a `-bold` name is the heavier weight the artboards draw small or on a filled button.
  */
 export const redesignIcons = {
+  "equalizer-line": {
+    viewBox: "0 0 16 16",
+    stroke: true,
+    shapes: [
+      [
+        "path",
+        {
+          d: "M2.667 4.667h6.666M12 4.667h1.333M2.667 11.333H4M6.667 11.333h6.666",
+          strokeWidth: "1.33",
+        },
+      ],
+      ["circle", { cx: "10.667", cy: "4.667", r: "1.467", strokeWidth: "1.33" }],
+      ["circle", { cx: "5.333", cy: "11.333", r: "1.467", strokeWidth: "1.33" }],
+    ],
+  },
   "arrows-down-up": {
     viewBox: "0 0 256 256",
     paths: [

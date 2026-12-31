@@ -8,6 +8,7 @@ import { copy } from "./SheetHead.copy"
 import { SHEET_TOP } from "./sheetHeight"
 import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
+import { TextButton } from "./TextButton"
 import { usePalette } from "./theme"
 import { layer, radius, size, space } from "./tokens"
 import { keepTagsWhole } from "./wholeTags"
@@ -25,6 +26,8 @@ export interface SheetHeadProps {
    * would close with what was typed. It takes no room: the words keep clear of it.
    */
   onClose?(): void
+  /** A text button in the head's top corner, in the close button's place, such as Reset. */
+  action?: { label: string; onPress(): void }
 }
 
 /**
@@ -34,7 +37,15 @@ export interface SheetHeadProps {
  * scrolls the sheet toward its end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS
  * and Android set it on a strip of the sheet's color that fades out below it with rounded corners.
  */
-export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
+export function SheetHead({
+  title,
+  subtitle,
+  mark,
+  markAction,
+  onBack,
+  onClose,
+  action,
+}: SheetHeadProps) {
   const { color } = usePalette()
   const scroll = useContext(SheetScroll)
   const rise = useMemo(
@@ -71,7 +82,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
           {scroll && !liquidGlass && <Fade color={color.sheet} />}
         </Animated.View>
       )}
-      <View style={[styles.words, onClose && styles.clear]}>
+      <View style={[styles.words, (onClose || action) && styles.clear]}>
         {markAction ? (
           <Pressable
             accessibilityRole="button"
@@ -103,6 +114,11 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
             onPress={onClose}
             glass
           />
+        </Animated.View>
+      )}
+      {action && !onClose && (
+        <Animated.View style={[styles.close, styles.action, rise]}>
+          <TextButton tone="link" label={action.label} onPress={action.onPress} />
         </Animated.View>
       )}
     </View>
@@ -156,5 +172,6 @@ const styles = StyleSheet.create({
   words: { alignItems: "center", gap: space[4] },
   clear: { paddingHorizontal: size.sheetButton + space[8] },
   close: { position: "absolute", top: 0, right: 0, zIndex: layer.raised },
+  action: { height: size.sheetButton, justifyContent: "center" },
   mark: { marginBottom: space[12] },
 })

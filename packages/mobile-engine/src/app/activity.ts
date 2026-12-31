@@ -67,12 +67,18 @@ import {
   rowFigure,
   type WordsContext,
 } from "@obsidion/wallet-features/flows/activity/entryWords"
+import { activityStatus, activityType } from "@obsidion/wallet-features/flows/activity/activityView"
 import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import {
   isOutstandingLink,
   isUnsettled,
 } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
+import {
+  movesInvesting,
+  NO_INVESTING_ASSETS,
+  type InvestingAssets,
+} from "@obsidion/wallet-features/flows/invest/investAsset"
 import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import {
@@ -135,6 +141,8 @@ export interface ActivityDeps {
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
   /** The investing assets' symbols, which an investing asset's deposit or withdrawal counts in. */
   units: ReadonlyStore<AssetUnits | undefined>
+  /** The investing assets, which tell what moves Investments from what moves Wallet. */
+  investing: ReadonlyStore<InvestingAssets>
   /** Savings' vaults, which name and draw its moves' rows. */
   vaults: ReadonlyStore<VaultFaces>
   /** Who the account's requests ask, and the ways it can be paid outside, which name a paid link. */
@@ -218,8 +226,17 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     buildRequestShareUrl(request, deps.tag ?? "", deps.links.requestOrigin(deps.network)) ??
     undefined
   const read = derived(
-    [selected, names, deps.moveTiming, deps.clock, deps.units, deps.vaults, deps.claims] as const,
-    (selection, ensNames, timing, now, units, vaults, claims) => {
+    [
+      selected,
+      names,
+      deps.moveTiming,
+      deps.clock,
+      deps.units,
+      deps.vaults,
+      deps.claims,
+      deps.investing,
+    ] as const,
+    (selection, ensNames, timing, now, units, vaults, claims, investing) => {
       const { sources, rows, feed, savings } = selection
       const items = activityItems(
         feed.items,
@@ -231,7 +248,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
         units,
-        { vaults, claims, chainName: deps.chainName, requestUrl },
+        { vaults, claims, chainName: deps.chainName, requestUrl, investing },
       )
       const received =
         selection.contacts && sources.requestsLoaded !== false
@@ -239,7 +256,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
               item.kind === "request" && item.role === "incoming" ? [receivedRequest(item)] : [],
             )
           : undefined
-      return { ...selection, items, received, ensNames }
+      return { ...selection, items, received, ensNames, investing }
     },
   )
   const plain = ({
@@ -247,9 +264,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     items,
     received,
     ensNames,
+    investing,
   }: ReturnType<typeof read.get>): EngineActivity => ({
     items,
     ...(received && { received }),
+    ...(investing.status !== "ready" && { investing: investing.status }),
     ...(feed.requestsUnavailable && { requestsUnavailable: true }),
     ...(Object.keys(ensNames).length > 0 && { ensNames }),
     complete: feed.hydrated,
@@ -263,7 +282,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         const splitStore = deps.splits
         let cancels = NO_SPLIT_CANCELS
         const compute = (tick?: number): EngineActivity => {
-          const { sources, feed, items, received, ensNames } = read.get()
+          const current = read.get()
+          const { sources, feed, items } = current
           const splits = splitStore.get().records
           const next = withCancellingSplits(
             withSplitEntries(feed.items, splits),
@@ -273,13 +293,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
             tick ?? deps.now(),
           )
           cancels = next.seen
-          return {
-            items: withSplitRows(items, next.listed),
-            ...(received && { received }),
-            ...(feed.requestsUnavailable && { requestsUnavailable: true }),
-            ...(Object.keys(ensNames).length > 0 && { ensNames }),
-            complete: feed.hydrated,
-          }
+          return { ...plain(current), items: withSplitRows(items, next.listed) }
         }
         let last = compute()
         return liveStore(last, {
@@ -428,6 +442,7 @@ function splitRow(entry: SplitEntry): ActivityEntry {
     index: entry.index,
     ...counts,
     ...(entry.going && { going: entry.going }),
+    filed: { status: "inProgress" },
     listedOn: "requests",
     row: {
       title,
@@ -508,6 +523,8 @@ export interface RowSources {
   chainName(chainId: number): string
   /** The link an unpaid request link shares. */
   requestUrl?(request: PaymentRequest): string | undefined
+  /** None until given: nothing then files under Investments. */
+  investing?: InvestingAssets
 }
 
 /**
@@ -569,6 +586,22 @@ function receivedRequest(item: Extract<FeedItem, { kind: "request" }>): Received
       person: counterparty,
       badge: { state: "waiting", label: statusLabel },
     },
+  }
+}
+
+/** What Activity's filters read of an item, as the web's `activityType` and `activityStatus` file it. */
+function filed(
+  item: FeedItem,
+  investing: InvestingAssets = NO_INVESTING_ASSETS,
+): ActivityEntry["filed"] {
+  const type = activityType(item)
+  const vaults = item.kind === "move" ? [item.move.holdingId, item.move.intoHoldingId] : []
+  return {
+    ...(type && { type }),
+    status: activityStatus(item),
+    ...(investing.status === "ready" &&
+      movesInvesting(item, investing.assets) && { invests: true as const }),
+    ...(vaults.length > 0 && { vaults: vaults.filter((id) => id !== undefined) }),
   }
 }
 
@@ -852,6 +885,7 @@ export function activityItems(
       itemsOf(item).map((listed) => ({
         ...listed,
         ...rowsOf(renamed(item), wordsFor(item)),
+        filed: filed(item, sources.investing),
         ...listedOn(item),
       })),
     )

@@ -1,5 +1,6 @@
 import type { EngineInvestLine, EngineProtection } from "@obsidion/mobile-engine/protocol"
 import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import { NO_FILTERS } from "@obsidion/wallet-features/activity/activityFilters"
 import { useCallback } from "react"
 import type { Appearance, AppearanceChoice } from "../../logic/appearance/appearance"
 import { requestParty, type Person } from "../../logic/contacts/contacts"
@@ -24,6 +25,7 @@ import { NonContactRequestsScreen } from "../NonContactRequests/NonContactReques
 import { OpenPaylinksScreen } from "../OpenPaylinksScreen/OpenPaylinksScreen"
 import { OpenRequestsScreen } from "../OpenRequestsScreen/OpenRequestsScreen"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
+import { vaultChoices } from "../FiltersSheet/FiltersSheet"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
@@ -153,7 +155,8 @@ export function RootPage({
     investAsset,
     sendQuery,
     requestAmount,
-    activityFilter,
+    activityFilters,
+    filterActivity,
     where,
     openSheet,
     openDetail,
@@ -362,7 +365,7 @@ export function RootPage({
           pager={pager}
           onOpen={openDetail}
           onVault={(id) => openSheet({ kind: "vault", id })}
-          onViewAll={() => open("activity", "Savings")}
+          onViewAll={() => open("activity", { ...NO_FILTERS, account: "savings" })}
           moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
         />
       )}
@@ -398,10 +401,13 @@ export function RootPage({
       )}
       {holds === "activity" && (
         <ActivityScreen
-          key={activityFilter}
           activity={account?.activity}
           limit={shown}
-          initialFilter={activityFilter}
+          filters={activityFilters}
+          vaults={vaultChoices(account)}
+          onFilters={filterActivity}
+          onOpenFilters={() => openSheet({ kind: "filters" })}
+          onReadAgain={() => void engine.request("readInvest", null)}
           onOpen={openDetail}
           onOpenList={openList}
           onBack={() => open(bar)}

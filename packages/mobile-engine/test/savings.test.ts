@@ -134,6 +134,7 @@ describe("savingsMoveRow", () => {
         burn: "w9",
         operationId: "op-9",
         tx: { hash: "0xb1", url: "https://explorer.test/tx/0xb1" },
+        filed: { type: "moves", status: "inProgress", vaults: [SKY] },
       },
     ])
   })

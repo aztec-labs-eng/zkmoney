@@ -50,13 +50,15 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import {
   activeFilters,
   dayOf,
-  groupByDay,
   NO_FILTERS,
-  openingFilters,
   removeFilter,
-  selectActivity,
   type ActiveFilter,
   type ActivityFilters as Filters,
+} from "@obsidion/wallet-features/activity/activityFilters"
+import {
+  groupByDay,
+  openingFilters,
+  selectActivity,
 } from "@obsidion/wallet-features/flows/activity/activityView"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces, useVaults } from "../../savings/vaultFaces"
@@ -71,7 +73,7 @@ import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
 import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import entryTilesCopy from "@obsidion/wallet-features/activity/EntryTiles/EntryTiles.copy"
-import copy from "./ActivityScreen.copy"
+import copy from "@obsidion/wallet-features/activity/ActivityScreen/ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 

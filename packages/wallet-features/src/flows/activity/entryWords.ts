@@ -42,13 +42,8 @@ import type { VaultFaces } from "../savings/vaultFaces"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { withdrawalHeroAmount } from "../withdraw/withdrawalHeroAmount"
 import { activityRow, arrivingRowLabel, depositRow, upgradeRowStatusLabel } from "./activityRows"
-import {
-  activityStatus,
-  activityType,
-  isUnclaimedLink,
-  type ActivityStatus,
-  type ActivityType,
-} from "./activityView"
+import type { ActivityStatus, ActivityType } from "../../activity/activityFilters"
+import { activityStatus, activityType, isUnclaimedLink } from "./activityView"
 import type { PaidLinkFace } from "./paidLinkFace"
 
 /** The glyphs an entry's tile draws. */

@@ -54,6 +54,7 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
+import { selectInvestingAssets } from "@obsidion/wallet-features/flows/invest/investAsset"
 import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
 import { investChart, investDepositGate, investMarket, openInvest, readInvest } from "./invest"
@@ -490,6 +491,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       savings: savingsFeed,
       moveTiming,
       units,
+      investing: derived([ctx.page.chain.spotHoldings], selectInvestingAssets),
       vaults: vaultFaces(session.savingsLine, ctx.page.config.holdingCopy),
       claims: splitClaims(session),
       chainName: (chainId) =>
