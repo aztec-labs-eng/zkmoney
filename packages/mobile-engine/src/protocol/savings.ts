@@ -23,7 +23,10 @@ export interface EngineSavingsLine {
   rate?: string
   /** `rate` as the web shows it, to the nearest tenth: "4.8%". */
   rateText?: string
-  /** What its shares are worth; absent until read, and at $0 while the boot sync runs. */
+  /**
+   * What its shares are worth; absent until read, and at $0 while the boot sync runs or Savings is
+   * `rebuilding`.
+   */
   balance?: EngineDollars
   /** Its asset's symbol, such as "USDS", which names its coin; absent until read. */
   symbol?: string
@@ -57,17 +60,23 @@ export interface EngineSavings {
    */
   complete: boolean
   /**
+   * This session has not yet read the account's moves back from the chain, or one it read has not
+   * landed, so money another device moved, or this one before a log-out, may be missing: no $0 is
+   * known, and `balance` and a line's can still grow.
+   */
+  rebuilding?: true
+  /**
    * What Savings holds, with the money moving into it that has left the wallet, so the figure never
    * drops while a move lands. Absent until every line's shares are stored or read, and priced. $0
    * once this session reads that the account holds none of the vaults, with none listed. Absent
-   * at $0 while the boot sync runs.
+   * at $0 while the boot sync runs, and while `rebuilding`.
    */
   balance?: EngineDollars
   /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
   arriving?: EngineDollars
   /**
    * What the shares earned so far; absent until read, while nothing was ever held, and at $0 while
-   * the boot sync runs.
+   * the boot sync runs or Savings is `rebuilding`.
    */
   earned?: EngineDollars
   /** The yearly rate across the lines, weighted by what each holds, at 18 decimals as decimal text. */

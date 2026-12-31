@@ -16,6 +16,7 @@ import type { Retry } from "../../logic/outcome/outcome"
 import { choicesFor } from "../../logic/passkeyChoice/passkeyChoice"
 import { failedKey } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
+import { savingsMovable, savingsRead } from "../../logic/savings/savings"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
@@ -317,7 +318,8 @@ export function rootSheet({
         line={vaultLine}
         moveEta={account?.savings?.moveEta}
         hidden={hidden}
-        incomplete={!account?.savings?.complete}
+        incomplete={!savingsRead(account?.savings)}
+        movable={savingsMovable(account?.savings)}
         moves={{
           onAdd: () => openMove("in", undefined, vaultLine.id),
           onMoveOut: () => openMove("out", undefined, vaultLine.id),

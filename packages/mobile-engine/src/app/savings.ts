@@ -1,8 +1,11 @@
 // The account's Savings: the shared moves and Savings line in the Session, as the app reads them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   derived,
+  isMoveSettled,
+  landsIn,
   memoryStore,
   moveNet,
   moveQuotes,
@@ -26,10 +29,12 @@ import {
   vaultSwapFigures,
   type Arriving,
   type BalanceStore,
+  type Database,
   type FeedContext,
   type HoldingPrice,
   type Milestones,
   type MoveItem,
+  type MoveRecord,
   type QueryState,
   type ReadonlyStore,
   type SavingsAccount,
@@ -37,6 +42,7 @@ import {
   type SavingsMoveTiming,
   type SavingsPriceRead,
   type Service,
+  type Task,
   type TransferScan,
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
@@ -86,7 +92,22 @@ export function savingsWork(
   }
   const moves = openMoves(movesDeps)
   const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
-  const replay = replayMoves({ ...movesDeps, milestones: session.milestones, settle })
+  const passed = memoryStore(false)
+  const replay = replayMoves({
+    ...movesDeps,
+    milestones: {
+      // Marked only once a pass read every rail, while the milestone's own wait also ends on a
+      // timeout. A pass that met a burn the node has not indexed marks it too, so that move can
+      // still be missing. `replayed` waits for such a burn, but also for a landed burn of an ended
+      // move no vault here owns, which no pass reads: that would hold Savings loading for good.
+      mark(milestone) {
+        session.milestones.mark(milestone)
+        if (milestone === "movesReplayed") passed.set(true)
+      },
+    },
+    settle,
+  })
+  dropSavedWait(session.db, replay.task)
   const lookup = savingsLookup({
     wallet: session.wallet,
     account,
@@ -105,21 +126,61 @@ export function savingsWork(
     },
   })
   const moveQuote = moveQuotes(page.query, ports)
+  const line = savingsLine(session, account, balanceStore)
   return {
     moves,
-    line: savingsLine(session, account, balanceStore),
+    line,
     moveQuote,
     // The app offers no switch between vaults, so no swap is priced.
     movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote: null }),
     tasks: [lookup, settle, replay.task],
     /** Whether the moves replayed, which a key's re-root waits on. */
     replayed: replay.replayed,
+    /** Whether Savings holds every move read back from the chain. */
+    movesRead: derived(
+      [passed.readonly, session.moves.view, line] as const,
+      (passed, { records }, { sharesReadAt }) => passed && movesLanded(records, sharesReadAt),
+    ),
     close() {
       ports.close()
       moves.close()
     },
   }
 }
+
+/**
+ * Drops the wait a failed run of `task` saved in `db`, so the task runs again each time the app
+ * opens. A failed rebuild waits up to an hour and the wait outlives a restart, so an app opened
+ * during it would hold Savings loading until it ends. The key is the runtime's own, which reads it
+ * as it starts: call this first.
+ */
+export function dropSavedWait(db: Pick<Database, "write">, { name }: Task) {
+  void bestEffort(
+    "unknown",
+    db.write(async (w) => w.remove(`runtime/backoff/${name}`)),
+  )
+}
+
+/**
+ * Whether Savings' shares hold every rebuilt move into a vault: it has ended, and the vault's shares
+ * were read after its claim. Until then the shared feed counts a rebuilt move nowhere, since another
+ * device may have claimed it already. A vault with no read holds nothing back: a listed one's line
+ * already does, and the deployment may no longer have it.
+ */
+export const movesLanded = (
+  moves: readonly Pick<
+    MoveRecord,
+    "replayedFrom" | "direction" | "holdingId" | "intoHoldingId" | "phase" | "endTime"
+  >[],
+  sharesReadAt: ReadonlyMap<string, number>,
+): boolean =>
+  moves.every((move) => {
+    const holding = landsIn(move)
+    if (move.replayedFrom === undefined || holding === undefined) return true
+    if (!isMoveSettled(move)) return false
+    const readAt = sharesReadAt.get(holding)
+    return move.phase !== "claimed" || readAt === undefined || readAt >= (move.endTime ?? 0)
+  })
 
 /** What the activity's feed reads of Savings, as the web's `useFeed` gives it. */
 export type SavingsFeedContext = Pick<
@@ -191,12 +252,14 @@ export const unlistedHoldings = (
  * once this session reads the account's shares of each and it holds none, so the app shows Savings
  * empty instead of loading. While `syncing`, the boot sync can still claim shares a fresh device
  * lacks, so Savings is incomplete and a zero is left out, as wallet-features' `selectFigure` has
- * it. `moveEta` is how long a move confirmed now takes, in the web's words.
+ * it. That sync also ends on a timeout: until `movesRead`, a move may still be missing, so the view
+ * is `rebuilding` and leaves out a zero too. `moveEta` is how long a move confirmed now takes, in
+ * the web's words.
  */
 export function selectSavingsView(
   line: SavingsLine,
   arriving: Pick<Arriving, "savings" | "savingsInto" | "vaultSwapping">,
-  read: { firstBalance: boolean; syncing: boolean; sessionStart: number },
+  read: { firstBalance: boolean; syncing: boolean; sessionStart: number; movesRead: boolean },
   words: Readonly<Record<string, HoldingWords>>,
   moveEta?: string,
   unlisted?: readonly string[],
@@ -210,14 +273,16 @@ export function selectSavingsView(
     unlisted.every((id) => (line.sharesReadAt.get(id) ?? 0) > read.sessionStart)
   const total = none ? 0n : value
   const readThisSession = (line.hydrated && sharesReadSince(line, read.sessionStart)) || none
+  const canRise = read.syncing || !read.movesRead
   const known = (atomic: bigint | undefined) =>
-    dollars(selectFigure(atomic, { syncing: read.syncing, readThisSession }).value)
+    dollars(selectFigure(atomic, { syncing: canRise, readThisSession }).value)
   const balance = known(total === undefined ? undefined : total + arriving.savings)
   const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = known(earned)
   return {
     shown: selectSavingsShown(line, read.firstBalance || sharesStored(line)),
     complete: !read.syncing && readThisSession,
+    ...(!read.movesRead && { rebuilding: true as const }),
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
@@ -263,8 +328,9 @@ function selectMoveEta(timing: QueryState<SavingsMoveTiming>, now: number): stri
 /**
  * The Savings view's Store. With no shares stored it holds back `shown` until the account's first
  * balance is read, and it holds back `complete` until the boot sync ends and this session, from
- * `sessionStart`, reads every line's shares. `moveTiming` and `clock` time a move confirmed now,
- * which each vault's Move back names.
+ * `sessionStart`, reads every line's shares. `movesRead` holds once Savings holds the moves read
+ * back from the chain. `moveTiming` and `clock` time a move confirmed now, which each vault's Move
+ * back names.
  */
 export function openSavings(
   milestones: Pick<Milestones, "after" | "sync">,
@@ -275,6 +341,7 @@ export function openSavings(
   clock: ReadonlyStore<number>,
   sessionStart: number,
   unlisted: ReadonlyStore<readonly string[] | undefined>,
+  movesRead: ReadonlyStore<boolean>,
 ): { view: ReadonlyStore<EngineSavings>; close(): void } {
   const firstBalance = memoryStore(false)
   const closed = new AbortController()
@@ -285,12 +352,12 @@ export function openSavings(
   const moveEta = derived([moveTiming, clock] as const, selectMoveEta)
   return {
     view: derived(
-      [line, arriving, firstBalance.readonly, bootSyncing, moveEta, unlisted] as const,
-      (savings, coming, first, syncing, eta, ids) =>
+      [line, arriving, firstBalance.readonly, bootSyncing, moveEta, unlisted, movesRead] as const,
+      (savings, coming, first, syncing, eta, ids, movesRead) =>
         selectSavingsView(
           savings,
           coming,
-          { firstBalance: first, syncing, sessionStart },
+          { firstBalance: first, syncing, sessionStart, movesRead },
           words,
           eta,
           ids,

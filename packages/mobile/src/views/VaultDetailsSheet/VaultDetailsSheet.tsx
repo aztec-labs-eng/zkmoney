@@ -30,11 +30,10 @@ interface Props {
   moveEta?: string
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
-  /**
-   * Savings is still reading this session's figures, so the figure shimmers as its row does and
-   * its moves stay off, as on the Savings head.
-   */
+  /** Savings is still reading this session's figures, so the figure shimmers as its row does. */
   incomplete: boolean
+  /** A move can start, as on the Savings head. */
+  movable: boolean
   /** Opens Add to Savings and Move to Wallet through this vault. */
   moves: SavingsMoves
   onClose(): void
@@ -47,7 +46,15 @@ interface Props {
  * to Wallet stays off while the vault holds nothing, as on the web. It holds no input, so it has
  * no close button.
  */
-export function VaultDetailsSheet({ line, moveEta, hidden, incomplete, moves, onClose }: Props) {
+export function VaultDetailsSheet({
+  line,
+  moveEta,
+  hidden,
+  incomplete,
+  movable,
+  moves,
+  onClose,
+}: Props) {
   const styles = useStyles()
   const { name, rate, figure, spoken } = vaultWords(line, hidden, line.isNew && copy.new)
   const facts = vaultFacts(line, moveEta)
@@ -95,7 +102,7 @@ export function VaultDetailsSheet({ line, moveEta, hidden, incomplete, moves, on
             </View>
           </View>
         )}
-        <MoveButtons moves={moves} add={line.open} outDisabled={!line.held} disabled={incomplete} />
+        <MoveButtons moves={moves} add={line.open} outDisabled={!line.held} disabled={!movable} />
       </View>
     </Sheet>
   )

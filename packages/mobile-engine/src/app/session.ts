@@ -267,6 +267,8 @@ declare module "@obsidion/front-core/headless" {
     registrationFront: PaylinkSession["registrationFront"]
     moveCommands: ReturnType<typeof openMoves> | null
     savingsLine: ReadonlyStore<SavingsLine>
+    /** Whether Savings holds every move read back from the chain. */
+    savingsMovesRead: ReadonlyStore<boolean>
     investLine: ReadonlyStore<InvestLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
@@ -1081,6 +1083,7 @@ const mobileFront =
         moveQuote: savings.moveQuote,
         movePrice: savings.movePrice,
         savingsLine: savings.line,
+        savingsMovesRead: savings.movesRead,
         investLine: investLine(page, account, balanceStore),
         investWithdrawQuote: investWithdrawQuotes(page.query, page),
         fasterOffer,

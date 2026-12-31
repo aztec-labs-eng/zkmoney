@@ -177,8 +177,10 @@ export type * from "./protocol/withdraw"
  * and the `linkSplit` Store holds the split.
  * Version 61 splits a bill as its requester: the `splitForm`, `splitPage` and `payWays` Stores,
  * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
+ * Version 62 says while Savings' moves are still read back from the chain, `rebuilding`, when a
+ * figure of $0 is left out.
  */
-export type ProtocolVersion = 61
+export type ProtocolVersion = 62
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
