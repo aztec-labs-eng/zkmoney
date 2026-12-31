@@ -10,7 +10,11 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { createPace } from "@obsidion/core/cadence"
-import { MAX_SPONSORED_CALLS, type WithdrawalFinalizationReader } from "@obsidion/sdk"
+import {
+  MAX_SPONSORED_CALLS,
+  RELAY_EXPIRY_MARGIN_MS,
+  type WithdrawalFinalizationReader,
+} from "@obsidion/sdk"
 import {
   encodeFinalizationData,
   type WithdrawalFinalizationData,
@@ -18,10 +22,7 @@ import {
 import type { Address, Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import {
-  RELAY_EXPIRY_MARGIN_MS,
-  UNRECORDED_REQUEST_WAIT_MS,
-} from "../../../src/engine/deposits/broadcastRelays"
+import { UNRECORDED_REQUEST_WAIT_MS } from "../../../src/engine/deposits/broadcastRelays"
 import { WalletError } from "../../../src/engine/errors"
 import { createOperations, type Operations } from "../../../src/engine/operations/operations"
 import { reorgPass } from "../../../src/engine/runtime/reorgPass"
@@ -83,11 +84,14 @@ const on = (portal: Address) => ({ portal, l2Token: L2_TOKEN.toString() })
 
 let backend: MemoryBackend
 let clock: number
+/** How far the device's clock runs ahead of L1's, in ms. */
+let ahead: number
 const runtimes: Runtime[] = []
 
 beforeEach(() => {
   backend = memoryBackend()
   clock = EXPIRED
+  ahead = 0
 })
 afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.stop()
@@ -126,6 +130,7 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
   }
   const reads = {
     rails: 0,
+    l1Time: 0,
     deployments: [] as Address[],
     spent: [] as Hex[],
     /** The burn txs whose recovery events were read. */
@@ -174,6 +179,12 @@ async function page(records: readonly ReturnType<typeof provenBurn>[]) {
       reads.deployments.push(portal)
       return portal === UNSERVED_PORTAL ? undefined : deploymentOf(portal)
     },
+    l1: () => ({
+      getBlock: async () => {
+        reads.l1Time++
+        return { timestamp: BigInt(Math.ceil((clock - ahead) / 1000)) } as never
+      },
+    }),
     recoveredData: async (_services, { record }) => {
       reads.recovered.push(record.l2TxHash)
       return chain.recovered.get(record.l2TxHash)
@@ -298,7 +309,25 @@ describe("releaseRequests", () => {
     const p = await page([requested(1), requested(2, { relay: second })])
     await p.pass()
     expect(p.sponsor.planned).toEqual([])
-    expect(p.reads).toEqual({ rails: 0, deployments: [], spent: [], recovered: [] })
+    expect(p.reads).toEqual({ rails: 0, l1Time: 0, deployments: [], spent: [], recovered: [] })
+  })
+
+  it("asks once for each request that L1 let expire, on a device whose clock is days ahead", async () => {
+    ahead = 2 * 86_400_000
+    clock = PROVEN_AT + ahead
+    const p = await page([requested(1)])
+    await p.pass()
+    clock += 60 * MINUTE
+    await p.pass()
+    expect(p.sponsor.planned).toEqual([])
+
+    clock = EXPIRED + ahead
+    await p.pass()
+    await p.settle(1, "included")
+    await p.pass()
+    clock += 60 * MINUTE
+    await p.pass()
+    expect(p.sponsor.planned).toEqual([[{ localId: "w1", attempt: 1 }]])
   })
 
   it("asks a proven burn no tx requested for its first request, once a relayer has had its time", async () => {

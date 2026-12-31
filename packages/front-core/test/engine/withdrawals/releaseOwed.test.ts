@@ -6,10 +6,8 @@
  * finalization data a request is built from, or once the burn is too old for a relayer to run it.
  */
 import { describe, expect, it } from "vitest"
-import {
-  RELAY_EXPIRY_MARGIN_MS,
-  UNRECORDED_REQUEST_WAIT_MS,
-} from "../../../src/engine/deposits/broadcastRelays"
+import { RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
+import { UNRECORDED_REQUEST_WAIT_MS } from "../../../src/engine/deposits/broadcastRelays"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
 import { operationIndex } from "../../../src/engine/operations/operations"
@@ -121,7 +119,13 @@ describe("releaseOwed", () => {
     ["nothing for an expired request of a burn that old", requested(1), TOO_OLD_AT, undefined],
     ["nothing for an unrequested burn that old", proven(), TOO_OLD_AT, undefined],
   ])("owes %s", (_, burn, now, owed) => {
-    expect(releaseOwed(burn, now)).toEqual(owed)
+    expect(releaseOwed(burn, now, now)).toEqual(owed)
+  })
+
+  it("judges a request at L1's time, and the wait of a burn with none at the device's", () => {
+    const wait = PROVEN_AT + UNRECORDED_REQUEST_WAIT_MS
+    expect(releaseOwed(requested(), EXPIRED_AT + 1, EXPIRED_AT)).toBeUndefined()
+    expect(releaseOwed(proven(), wait, PROVEN_AT)).toEqual({ attempt: 0 })
   })
 })
 

@@ -42,7 +42,7 @@ import {
   type PublicClient,
 } from "viem"
 import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
-import type { MigrationRelay, OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
 import type { ClaimFpcGateWitness } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import type { ClaimSponsorContext } from "../claimFpc/claimSponsor.js"
 
@@ -51,26 +51,6 @@ export type UpgradeRailContext = ClaimSponsorContext & { user: AztecAddress }
 
 /** The migration gate's witness: the bootstrap key's proof and the account's NameClaim. */
 export type MigrationGateWitness = Extract<ClaimFpcGateWitness, { kind: "migration" }>
-
-/** How long past its deadline a request still counts as live: a read of L1 may lag its head. */
-export const MIGRATION_RELAY_EXPIRY_MARGIN_MS = 10 * 60_000
-
-/** Whether no relayer can run `relay` at `now`, in ms. */
-export function migrationRelayExpired(relay: MigrationRelay, now: number): boolean {
-  return now > relay.deadline * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS
-}
-
-/**
- * Whether L1 no longer runs `relay`. The device's clock only says when to look and L1's decides,
- * so a device that runs ahead neither asks again nor stops a run for a request that is live.
- */
-export async function migrationRelayEnded(
-  client: Pick<PublicClient, "getBlock">,
-  relay: MigrationRelay,
-): Promise<boolean> {
-  if (!migrationRelayExpired(relay, Date.now())) return false
-  return migrationRelayExpired(relay, Number((await client.getBlock()).timestamp) * 1000)
-}
 
 export interface MetadataDestination {
   chainId: bigint

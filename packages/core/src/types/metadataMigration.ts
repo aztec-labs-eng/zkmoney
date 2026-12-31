@@ -1,3 +1,5 @@
+import type { TrackedRelay } from "./relay.js"
+
 /**
  * What a frozen source refunds in one batch: the account's notes together, one payment link's notes
  * together, a deposit alone.
@@ -54,16 +56,6 @@ export interface MigrationSavedCall {
   data: `0x${string}`
 }
 
-/** A relay request as a migration record tracks it. */
-export interface MigrationRelay {
-  /** Its key on the `RelayExecutor`. */
-  requestId: `0x${string}`
-  /** The L1 time after which no relayer can run it, in seconds. */
-  deadline: number
-  /** The requests of the same call that expired unrun before it. */
-  attempt: number
-}
-
 /** Public recovery coordinates. Never contains source keys or a destination message secret. */
 export interface MigrationFundingBatch {
   binding: string
@@ -107,7 +99,7 @@ export interface MigrationFundingBatch {
   /** The old portal's refund call, proof included, as first asked. */
   call?: MigrationSavedCall
   /** The latest relay request for `call`. */
-  relay?: MigrationRelay
+  relay?: TrackedRelay
   /** What an older build broadcast for the batch: its `calldata` is the old portal's refund. */
   operation?: MigrationSavedOperation
   /** The migration executor deposit that carries the batch, with no SIPA. Absent on records saved by older builds. */

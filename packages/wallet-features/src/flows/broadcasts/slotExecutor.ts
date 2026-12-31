@@ -34,7 +34,7 @@ import {
   broadcastDeferral,
   relayOpen,
   relaysOwed,
-  relaysRun,
+  readRelays,
   requestSipaSweeps,
   sipaDeployArgCandidates,
   WalletError,
@@ -223,11 +223,12 @@ async function sweepsCovered(
   const record = await session.sipaDeposits.get(job.address)
   if (!job.relays || !record || keys?.status !== "ready") return false
   const tuple = await session.page.chain.oxideTuple.read()
-  const [{ held }, ran] = await Promise.all([
+  const { chain, now } = session.page
+  const [{ held }, read] = await Promise.all([
     publishState(session, wallet, tuple, keys.value, record),
-    relaysRun(session.page.chain.l1Client(), tuple, job.relays),
+    readRelays(chain.l1Client(), tuple, job.relays, now()),
   ])
-  return relaysOwed(job.relays, held, ran, session.page.now()).length === 0
+  return relaysOwed(job.relays, held, read.ran, read.now).length === 0
 }
 
 /**
@@ -262,18 +263,18 @@ async function broadcastSipa(
   const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
   // The funds left since the broadcast was owed: nothing is left to sweep.
   if (held.length === 0) throw new WalletError("deposit.addressRetired")
-  const [deployed, ran] = await Promise.all([
+  const [deployed, read] = await Promise.all([
     readSipaDeployed(publicClient, address),
-    relaysRun(publicClient, tuple, opts.relays),
+    readRelays(publicClient, tuple, opts.relays, now()),
   ])
-  const owed = relaysOwed(opts.relays, held, ran, now())
+  const owed = relaysOwed(opts.relays, held, read.ran, read.now)
   const deployAndSweep = isCurrentFactory(sipaFactory, tuple)
   // Without `deployAndSweep`, the first request's batch deploys the address and sweeps one token:
   // the others are asked once it ran, since no second batch can deploy it.
   const deploying =
     !deployed &&
     !deployAndSweep &&
-    (opts.relays ?? []).some((relay) => relayOpen(relay, ran, now()))
+    (opts.relays ?? []).some((relay) => relayOpen(relay, read.ran, read.now))
   if (owed.length === 0 || deploying) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "relay")
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertFactoryDeploysSipa(publicClient, {

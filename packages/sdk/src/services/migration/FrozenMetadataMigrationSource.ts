@@ -11,6 +11,7 @@ import type {
 import { isSponsorshipRefusal, WalletError } from "@obsidion/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
+import { relayEnded } from "../../relay/relayExpiry.js"
 import type { RequestedRelay } from "../../relay/sponsoredRelays.js"
 import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
 import type {
@@ -26,7 +27,6 @@ import {
   ApprovalNeededError,
   ApprovalSavedError,
   MigrationHaltedError,
-  migrationRelayEnded,
   StalePlanError,
 } from "./metadataMigration.js"
 import { trackedRelay, UpgradeRail, type UpgradeBatch } from "./migrationRail.js"
@@ -892,14 +892,12 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     if (!this.onRoute(batch)) return false
     if (!batch.relay) return failed || late(batch)
     if ((batch.resends ?? 0) >= MAX_MIGRATION_RESENDS) return false
-    return failed || migrationRelayEnded(this.o.client, batch.relay)
+    return failed || relayEnded(this.o.client, batch.relay)
   }
 
   /** Whether no relayer can run a sent refund: its carrier failed or its request expired. */
   private async unrunnable(batch: MigrationFundingBatch, carrier: CarrierState) {
-    return (
-      carrier === "failed" || (!!batch.relay && migrationRelayEnded(this.o.client, batch.relay))
-    )
+    return carrier === "failed" || (!!batch.relay && relayEnded(this.o.client, batch.relay))
   }
 
   /** The refund call a sent batch saved; an older build saved it in its Broadcaster operation. */

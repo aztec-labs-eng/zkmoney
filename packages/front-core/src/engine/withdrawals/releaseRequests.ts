@@ -8,6 +8,8 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { withdrawalGasLimit } from "@obsidion/l1-contracts/relay_gas.js"
 import {
   MAX_SPONSORED_CALLS,
+  relayClock,
+  relayExpired,
   withdrawalReleaseRelay,
   type PlannedRelay,
   type ReleaseDeployment,
@@ -17,10 +19,10 @@ import {
   decodeFinalizationData,
   type WithdrawalFinalizationData,
 } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
-import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
+import { getAddress, isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
 import type { WithdrawalRecord, WithdrawalRelay } from "../../core/services/bridge/types"
 import { canBuildRelease } from "../../core/services/bridge/withdrawalPhases"
-import { relayExpired, UNRECORDED_REQUEST_WAIT_MS } from "../deposits/broadcastRelays"
+import { UNRECORDED_REQUEST_WAIT_MS } from "../deposits/broadcastRelays"
 import { WalletError } from "../errors"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../moves/moveState"
 import {
@@ -62,13 +64,18 @@ export interface ReleaseFacts {
 const mayLand = (batch: OperationState | undefined) => batch === "local" || batch === "sent"
 
 /**
- * The request a proven, unreleased burn is owed at `now`, in ms, as the attempt it is. A request
- * that can still run, or whose batch may still land, owes nothing. An expired one owes the next
- * attempt, and one whose batch failed never landed and owes the same attempt. A burn with no
- * request on record owes its first after `UNRECORDED_REQUEST_WAIT_MS`. Nothing is owed from
- * `RELAYER_MAX_PENDING_AGE_MS` after the burn.
+ * The request a proven, unreleased burn is owed at `now`, the device's time, as the attempt it is.
+ * A request that can still run at `relayNow` (`relayClock`), or whose batch may still land, owes
+ * nothing. An expired one owes the next attempt, and one whose batch failed never landed and owes
+ * the same attempt. A burn with no request on record owes its first after
+ * `UNRECORDED_REQUEST_WAIT_MS`. Nothing is owed from `RELAYER_MAX_PENDING_AGE_MS` after the burn.
+ * Both times are in ms.
  */
-export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number } | undefined {
+export function releaseOwed(
+  burn: ReleaseFacts,
+  now: number,
+  relayNow: number,
+): { attempt: number } | undefined {
   if (burn.provenAtMs === undefined || !burn.hasFinalizationData) return undefined
   if (now - burn.burnedAtMs >= RELAYER_MAX_PENDING_AGE_MS) return undefined
   const { relay } = burn
@@ -76,7 +83,7 @@ export function releaseOwed(burn: ReleaseFacts, now: number): { attempt: number 
     return now - burn.provenAtMs >= UNRECORDED_REQUEST_WAIT_MS ? { attempt: 0 } : undefined
   if (mayLand(relay.batch)) return undefined
   if (relay.batch === "failed") return { attempt: relay.attempt }
-  return relayExpired(relay, now) ? { attempt: relay.attempt + 1 } : undefined
+  return relayExpired(relay, relayNow) ? { attempt: relay.attempt + 1 } : undefined
 }
 
 /** A record whose release this wallet can request: one of a proven burn. */
@@ -183,6 +190,8 @@ export interface ReleaseRequestsDeps<N extends Needs> {
   > | null>
   /** Where a burn that left `portal` is released; undefined where no relayer serves it. */
   releaseDeployment(portal: Address): Promise<ReleaseDeployment | undefined>
+  /** L1, whose time says whether a request expired. */
+  l1(): Pick<PublicClient, "getBlock">
   /**
    * The finalization data of a burn whose record keeps none, from its owner's recovery events.
    * Undefined while they do not hold the withdrawal. It reads a fixed number of things per burn.
@@ -225,12 +234,14 @@ export function releaseRequests<const N extends Needs>(deps: ReleaseRequestsDeps
   const owedBurns = async (at: number, signal: AbortSignal): Promise<OwedBurn[]> => {
     const batches = operationIndex(operations.view.get().records)
     if (records().some((record) => mayLand(releaseFacts(record, batches).relay?.batch))) return []
-    const owed = records()
-      .filter(requestable)
-      .flatMap((record) => {
-        const need = releaseOwed(releaseFacts(record, batches), at)
+    const proven = records().filter(requestable)
+    const owedAt = (relayNow: number) =>
+      proven.flatMap((record) => {
+        const need = releaseOwed(releaseFacts(record, batches), at, relayNow)
         return need ? [{ record, attempt: need.attempt }] : []
       })
+    const asked = owedAt(at).flatMap(({ record }) => record.relay ?? [])
+    const owed = owedAt(await within(relayClock(deps.l1(), asked, at), "L1 time", { signal }))
     if (owed.length === 0) return []
     const rails = await within(deps.rails(), "withdrawal rails", { signal })
     if (!rails) return []

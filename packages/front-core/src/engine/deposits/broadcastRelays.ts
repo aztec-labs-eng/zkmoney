@@ -1,20 +1,12 @@
-import { REGISTERED_REQUEST_LIFETIME_S } from "@obsidion/sdk"
+import type { TrackedRelay } from "@obsidion/core/types"
+import { REGISTERED_REQUEST_LIFETIME_S, RELAY_EXPIRY_MARGIN_MS, relayExpired } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 
 /** The latest relay request a landed broadcast made for one token of an address. */
-export interface BroadcastRelay {
+export interface BroadcastRelay extends TrackedRelay {
   /** Lowercase. */
   token: Address
-  /** Its key on the `RelayExecutor`. */
-  requestId: Hex
-  /** The L1 time after which no relayer can run it, in seconds. */
-  deadline: number
-  /** The requests for the token that went unrun before it. */
-  attempt: number
 }
-
-/** How long past its deadline a request still counts as able to run: the device's clock is not L1's. */
-export const RELAY_EXPIRY_MARGIN_MS = 10 * 60_000
 
 /**
  * How long a sweep or a release with no request on record waits before this device requests it: one
@@ -34,11 +26,6 @@ export function mergeRelays(
     (relay) => !sent.some((next) => sameToken(next.token, relay.token)),
   )
   return [...kept, ...sent]
-}
-
-/** Whether the request with `deadline`, in seconds, can no longer run at `now`, in ms. */
-export function relayExpired({ deadline }: { deadline: number }, now: number): boolean {
-  return now > deadline * 1000 + RELAY_EXPIRY_MARGIN_MS
 }
 
 /** Whether `relay` has neither run nor expired at `now`, in ms. */

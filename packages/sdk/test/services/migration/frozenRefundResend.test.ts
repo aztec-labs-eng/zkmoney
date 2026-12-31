@@ -3,15 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
+import { RELAY_EXPIRY_MARGIN_MS } from "../../../src/relay/relayExpiry.js"
 import { relayDeadline } from "../../../src/relay/relayRequest.js"
 import {
   MAX_MIGRATION_RESENDS,
   MIGRATION_RESEND_AFTER_MS,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
-import {
-  MIGRATION_RELAY_EXPIRY_MARGIN_MS,
-  MigrationHaltedError,
-} from "../../../src/services/migration/metadataMigration.js"
+import { MigrationHaltedError } from "../../../src/services/migration/metadataMigration.js"
 import { addr, frozenSourceFixture, refundCall, ROUTE } from "./frozenSourceFixture.js"
 import { CHECKPOINTED, DEADLINE, DROPPED, NOW_MS, txHash, USER } from "./migrationRailFixture.js"
 
@@ -21,7 +19,7 @@ const CALL = refundCall([ID])
 const GAS = RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT
 const FIRST_ASK = { requestId: `0x${"01".repeat(32)}` as const, deadline: DEADLINE, attempt: 0 }
 /** The last instant at which a request sent at the fixture's start counts as live. */
-const LIVE_UNTIL = DEADLINE * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS
+const LIVE_UNTIL = DEADLINE * 1000 + RELAY_EXPIRY_MARGIN_MS
 /** The first L1 second at which that request counts as ended. */
 const ENDED_AT = LIVE_UNTIL + 1000
 
@@ -74,6 +72,13 @@ describe("a refund whose relay request expired unrun", () => {
   it.each<[string, (f: Fixture) => void]>([
     ["it was just sent", (f) => f.at(NOW_MS)],
     ["a relayer may still run it", (f) => f.at(LIVE_UNTIL)],
+    [
+      "a relayer may still run it, and L1's time cannot be read",
+      (f) => {
+        f.at(LIVE_UNTIL)
+        f.client.getBlock = () => Promise.reject(new Error("L1 is down"))
+      },
+    ],
     ["only the device's clock is past its deadline", () => void vi.setSystemTime(ENDED_AT)],
   ])("is not asked while %s", async (_, pass) => {
     const f = await fixture({ call: CALL, relay: FIRST_ASK })
@@ -88,7 +93,7 @@ describe("a refund whose relay request expired unrun", () => {
 
   it("is asked for more each time, and stops the run once its last request expired too", async () => {
     const f = await fixture({ call: CALL, relay: FIRST_ASK })
-    const ended = () => f.first().relay!.deadline * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS + 1000
+    const ended = () => f.first().relay!.deadline * 1000 + RELAY_EXPIRY_MARGIN_MS + 1000
     const expire = () => f.at(ended())
 
     // Each ask lands on L2, and no relayer runs it.

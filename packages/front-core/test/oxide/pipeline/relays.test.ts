@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
+import { RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
 import {
-  RELAY_EXPIRY_MARGIN_MS,
   UNRECORDED_REQUEST_WAIT_MS,
   type BroadcastRelay,
 } from "../../../src/engine/deposits/broadcastRelays"
@@ -44,16 +44,18 @@ const SIGN_UP = {
 /**
  * A world whose address 1 holds `held`, after its funded broadcast, `owes`, landed with `relays`. A
  * broadcast with no requests on record is owed again once it is `overdue`, so each case sets the
- * age at which that rule would answer the other way.
+ * age at which that rule would answer the other way. The device's clock runs `ahead` ms before L1's.
  */
 async function landed(
   relays: BroadcastRelay[],
   held: Address[],
   overdue: boolean,
   owes: typeof DEPOSIT | typeof SIGN_UP = DEPOSIT,
+  ahead = 0,
 ) {
   const w = await pipelineWorld()
   w.l1.relayExecutor(EXECUTOR)
+  w.l1.genesis = BigInt(seconds(Date.now() - ahead)) - w.l1.timeOf(w.l1.head) + w.l1.genesis
   await w.db.write(async (tx) =>
     tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(w.l1.head - 1n)),
   )
@@ -116,6 +118,14 @@ describe("a landed broadcast's relay requests", () => {
 
     expect(await scan(w)).toMatchObject({ republished: republished ? 1 : 0 })
     expect((await w.get(sipa.address))?.broadcast?.state).toBe(republished ? "queued" : "landed")
+  })
+
+  it("leaves a token whose request L1 can still run, on a device whose clock is hours ahead", async () => {
+    const past = expired(DAI, ID_A)
+    const { w, sipa } = await landed([past], [DAI], false, DEPOSIT, 2 * RELAY_EXPIRY_MARGIN_MS)
+
+    expect(await scan(w)).toMatchObject({ republished: 0 })
+    expect((await w.get(sipa.address))?.broadcast?.state).toBe("landed")
   })
 
   it("reads the receipts of a pass in one request, however many requests the records hold", async () => {

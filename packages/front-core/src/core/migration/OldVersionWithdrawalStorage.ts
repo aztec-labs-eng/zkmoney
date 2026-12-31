@@ -1,4 +1,4 @@
-import type { MigrationRelay } from "@obsidion/core/types"
+import type { TrackedRelay } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { RecordStorage } from "./RecordStorage"
 
@@ -19,7 +19,7 @@ export interface OldVersionRefund {
   /** When that transaction was sent. */
   sentAt?: number
   /** Its relay request. Absent on a refund an older build broadcast. */
-  relay?: MigrationRelay
+  relay?: TrackedRelay
   /** Set once the portal ran it. */
   l1TxHash?: string
   /**

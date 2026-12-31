@@ -48,7 +48,6 @@ import {
   readSipaCloneArgs,
   readSipaCloneImplementation,
   readSipaDepositsConsumed,
-  readRelayReceipts,
   readSipaIntent,
   readSweepEmitters,
   type PortalDeposit,
@@ -124,6 +123,7 @@ import {
   relaysOwed,
   UNRECORDED_REQUEST_WAIT_MS,
 } from "../engine/deposits/broadcastRelays"
+import { readRelays, type RelaysRead } from "../engine/deposits/sipaSweepTokens"
 import type { Database } from "../engine/store/database"
 
 /**
@@ -433,7 +433,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   }
   const recordWrites: (() => void)[] = []
   let l2HeadRead: Promise<number> | undefined
-  let relaysRunRead: Promise<ReadonlySet<Hex>> | undefined
+  let relaysRead: Promise<RelaysRead> | undefined
   const run: SyncRunContext = {
     retryFrom: new Map(),
     head,
@@ -451,7 +451,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       complete = false
     },
     l2Head: () => (l2HeadRead ??= deps.node.getBlockNumber().then(Number)),
-    relaysRun: () => (relaysRunRead ??= readRunRelays(deps)),
+    relays: () => (relaysRead ??= readUnsettledRelays(deps, now)),
   }
 
   result.replaying = events.some((_, i) => !localByKey.has(eventKey(i)))
@@ -1080,8 +1080,8 @@ interface SyncRunContext {
   retryFrom: Map<string, bigint>
   /** The L2 head, read once per pass when a broadcast is owed again. */
   l2Head: () => Promise<number>
-  /** The relay requests of the pass's unsettled records that have a receipt on L1, read once. */
-  relaysRun: () => Promise<ReadonlySet<Hex>>
+  /** What L1 says of the relay requests of the pass's unsettled records, read once. */
+  relays: () => Promise<RelaysRead>
 }
 
 /** The pass's L1 client: a block is read once however many steps need it. A failed read is dropped. */
@@ -2115,9 +2115,9 @@ async function sweepOverdue(
 ): Promise<boolean> {
   const job = record.broadcast
   if (job?.state === "landed" && job.relays) {
-    const ran = await run.relaysRun()
+    const { ran, now } = await run.relays()
     const owed = job.kind === "registration" ? registrationRelaysOwed : relaysOwed
-    return owed(job.relays, sweepableTokens, (id) => ran.has(id), run.now).length > 0
+    return owed(job.relays, sweepableTokens, ran, now).length > 0
   }
   const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
   const overdue = missing || run.now - record.startTime >= UNRECORDED_REQUEST_WAIT_MS
@@ -2125,16 +2125,14 @@ async function sweepOverdue(
   return !asked && overdue
 }
 
-/** The relay requests of the unsettled records that a relayer has run, in one L1 read. */
-async function readRunRelays(deps: PassDeps): Promise<ReadonlySet<Hex>> {
-  const requestIds = deps.store
+/** Reads the relay requests of the unsettled records; `now` is the device's time, in ms. */
+async function readUnsettledRelays(deps: PassDeps, now: number): Promise<RelaysRead> {
+  const relays = deps.store
     .list()
     .filter((record) => !isSettledSipaPhase(record.phase))
-    .flatMap((record) => record.broadcast?.relays?.map((relay) => relay.requestId) ?? [])
-  const executor = deps.tuple.relayExecutor
-  if (requestIds.length === 0 || !executor) return new Set()
-  const receipts = await readRelayReceipts(deps.publicClient, executor as Address, requestIds)
-  return new Set(requestIds.filter((_, i) => receipts[i] !== undefined))
+    .flatMap((record) => record.broadcast?.relays ?? [])
+  if (relays.length === 0 || !deps.tuple.relayExecutor) return { ran: () => false, now }
+  return readRelays(deps.publicClient, deps.tuple, relays, now)
 }
 
 /**

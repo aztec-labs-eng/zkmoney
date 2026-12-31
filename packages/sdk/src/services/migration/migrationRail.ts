@@ -2,7 +2,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { WalletError } from "@obsidion/core/errors"
-import type { MigrationRelay } from "@obsidion/core/types"
+import type { TrackedRelay } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import {
   buildClaimSponsorPayload,
@@ -34,7 +34,7 @@ export interface UpgradeBatch {
 }
 
 /** `request` as a record tracks it, as the one after `attempt` expired ones. */
-export function trackedRelay(request: RequestedRelay, attempt: number): MigrationRelay {
+export function trackedRelay(request: RequestedRelay, attempt: number): TrackedRelay {
   return { requestId: request.requestId, deadline: Number(request.deadline), attempt }
 }
 

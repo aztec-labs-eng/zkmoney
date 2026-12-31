@@ -13,6 +13,7 @@ import {
   planSipaSweeps,
   readRelayReceipts,
   readTokenBalanceAt,
+  relayClock,
   type ClaimSponsorContext,
   type SipaSweepDeployArgs,
   type SipaSweepParams,
@@ -101,20 +102,32 @@ export interface OwedSweep {
   attempt: number
 }
 
-/** The requests of `relays` that a relayer has run, in one L1 read. */
-export async function relaysRun(
+/** What L1 says of relay requests. */
+export interface RelaysRead {
+  /** Whether a relayer has run the request. */
+  ran(requestId: Hex): boolean
+  /** The time to judge the others' deadlines at, in ms. */
+  now: number
+}
+
+/**
+ * Reads `relays` on L1: their receipts in one read, and L1's time once one that did not run looks
+ * expired at `now`, the device's.
+ */
+export async function readRelays(
   l1: PublicClient,
   tuple: OxideEnvTuple,
-  relays: readonly BroadcastRelay[] | undefined,
-): Promise<(requestId: Hex) => boolean> {
-  const ids = (relays ?? []).map((relay) => relay.requestId)
+  relays: readonly BroadcastRelay[] = [],
+  now: number,
+): Promise<RelaysRead> {
   const receipts = await readRelayReceipts(
     l1,
     requireTupleField(tuple, "relayExecutor") as Address,
-    ids,
+    relays.map((relay) => relay.requestId),
   )
-  const ran = new Set(ids.filter((_, i) => receipts[i] !== undefined))
-  return (requestId) => ran.has(requestId)
+  const ran = new Set(relays.flatMap(({ requestId }, i) => (receipts[i] ? [requestId] : [])))
+  const unrun = relays.filter(({ requestId }) => !ran.has(requestId))
+  return { ran: (requestId) => ran.has(requestId), now: await relayClock(l1, unrun, now) }
 }
 
 /** The tokens of `tokens` that `sipa` holds and that `owed` says need a request beside `relays`. */
@@ -127,11 +140,11 @@ export async function sipaSweepsOwed(
   owed = relaysOwed,
 ): Promise<OwedSweep[]> {
   const l1 = page.chain.l1Client()
-  const [held, ran] = await Promise.all([
+  const [held, { ran, now }] = await Promise.all([
     heldSipaSweepTokens(l1, sipa, tokens),
-    relaysRun(l1, tuple, relays),
+    readRelays(l1, tuple, relays, page.now()),
   ])
-  return owed(relays, held, ran, page.now())
+  return owed(relays, held, ran, now)
 }
 
 /** One batch's sweep requests, as the batch carries them and as the address's job keeps them. */

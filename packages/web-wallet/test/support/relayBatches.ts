@@ -40,7 +40,7 @@ const ROLLUP = `0x${"70".repeat(20)}`
 /** The hash the fake wallet gives every transaction. */
 export const TX_HASH = `0x${"0c".repeat(32)}`
 
-/** The latest L2 block's timestamp on the fake node, in seconds: 2033, so a request dated by it is live. */
+/** The latest block's timestamp on the fake node and the fake L1, in seconds: 2033, so a request dated by it is live. */
 const CHAIN_NOW = 2_000_000_000n
 /** The deadline of a request made at `CHAIN_NOW`: the longest the ledger takes. */
 export const RELAY_DEADLINE = 2_000_085_800
@@ -131,7 +131,7 @@ export function relayL1(sipa: Address) {
       contracts.map(({ args: [requestId] }) =>
         l1.ran.has(requestId) ? ([`0x${"5e".repeat(20)}`, 1n] as const) : [zeroAddress, 0n],
       ),
-    getBlock: async () => ({ baseFeePerGas: FEES.baseFee }),
+    getBlock: async () => ({ baseFeePerGas: FEES.baseFee, timestamp: CHAIN_NOW }),
     estimateMaxPriorityFeePerGas: async () => FEES.priorityFee,
     getBlockNumber: async () => 0n,
     // The newest entry is the next block's, which a claim's base fee leaves out.

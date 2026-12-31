@@ -9,6 +9,7 @@
  */
 
 import type {
+  TrackedRelay,
   WithdrawalGroupLeg,
   WithdrawalPhase,
   WithdrawalReceiveAsset,
@@ -54,13 +55,7 @@ export interface WithdrawalDeployment {
 export const WITHDRAWAL_RECORD_VERSION = 2
 
 /** A relay request for a burn's release. */
-export interface WithdrawalRelay {
-  /** Its key on the `RelayExecutor`. */
-  requestId: Hex
-  /** The L1 time after which no relayer can run it, in seconds. */
-  deadline: number
-  /** The requests made for the release before it. */
-  attempt: number
+export interface WithdrawalRelay extends TrackedRelay {
   /** The Operation of the batch that made it. Absent where the burn's own tx did. */
   operationId?: string
 }

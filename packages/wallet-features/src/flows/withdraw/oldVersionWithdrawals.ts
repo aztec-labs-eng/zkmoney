@@ -12,7 +12,7 @@ import {
   type RefundedMoves,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { migrationRelayExpired, OxidePortalAbi } from "@obsidion/sdk"
+import { relayExpired, OxidePortalAbi } from "@obsidion/sdk"
 
 /** How long a refund may stay unseen on L1 before the user can send it themselves. */
 const REFUND_STUCK_MS = 5 * 60 * 1000
@@ -135,7 +135,7 @@ export async function settleOldVersionWithdrawal(
         checked.set(refund.l2TxHash, { l1TxHash })
         ran.push({ deposits: refund.deposits ?? [], l1TxHash })
       } else if (
-        (refund.relay && migrationRelayExpired(refund.relay, now)) ||
+        (refund.relay && relayExpired(refund.relay, now)) ||
         (await l2State?.(refund.l2TxHash)) === "dropped"
       )
         checked.set(refund.l2TxHash, { dropped: true })

@@ -12,7 +12,7 @@ import {
   type OldVersionWithdrawal,
 } from "@obsidion/front-core/headless"
 import {
-  MIGRATION_RELAY_EXPIRY_MARGIN_MS,
+  RELAY_EXPIRY_MARGIN_MS,
   MIGRATION_RESEND_AFTER_MS,
   MINIMUM_RELAYED_REFUND,
 } from "@obsidion/sdk"
@@ -44,7 +44,7 @@ const SAVINGS = addr("a2")
 const REQUEST = `0x${"0b".repeat(32)}` as const
 const REQUEST_ID = expect.stringMatching(/^0x[0-9a-f]{64}$/)
 /** The device's and Ethereum's time once a request sent at the start can no longer run. */
-const EXPIRED_AFTER_MS = DEADLINE * 1000 - NOW_MS + MIGRATION_RELAY_EXPIRY_MARGIN_MS + 1_000
+const EXPIRED_AFTER_MS = DEADLINE * 1000 - NOW_MS + RELAY_EXPIRY_MARGIN_MS + 1_000
 /** A refund asked of a relayer at the start, after `attempt` asks that expired. */
 const asked = (attempt = 0): Partial<OldVersionRefund> => ({
   sentAt: NOW_MS,

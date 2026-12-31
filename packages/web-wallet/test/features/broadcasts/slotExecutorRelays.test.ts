@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A deposit address's broadcast asks a relayer to sweep each token the address holds. */
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { toFunctionSelector, type Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
@@ -186,7 +186,10 @@ async function owing(held: Address[], set: SipaGeneration = TUPLE) {
   }
 }
 
-afterEach(closeTestSession)
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await closeTestSession()
+})
 
 describe("a deposit address's send", () => {
   it("carries the event and one relay per held token, and reports their requests", async () => {
@@ -271,6 +274,21 @@ describe("a deposit address's send", () => {
     expect(await send([live(DAI)])).toEqual(WAITS_ON_RELAY)
     expect(batches()).toEqual([])
   })
+
+  it.each<[string, Address[], SipaGeneration]>([
+    ["for its token", [DAI], TUPLE],
+    ["that deploys the address, for its other token", [DAI, USDC], EARLIER],
+  ])(
+    "waits for a request L1 can still run %s, on a device whose clock is hours ahead",
+    async (_, held, set) => {
+      const { landed, send, batches } = await owing(held, set)
+      vi.spyOn(Date, "now").mockReturnValue((REGISTERED_RELAY_DEADLINE + 10_800) * 1000)
+
+      expect(await landed([live(DAI)])).toBe(held.length === 1)
+      expect(await send([live(DAI)])).toEqual(WAITS_ON_RELAY)
+      expect(batches()).toEqual([])
+    },
+  )
 
   it("asks an expired request again as the next attempt, with a quarter more gas each", async () => {
     const { send, batches, reported } = await owing([DAI])

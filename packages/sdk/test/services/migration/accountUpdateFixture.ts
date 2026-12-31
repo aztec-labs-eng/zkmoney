@@ -18,9 +18,9 @@ import {
   type Hex,
 } from "viem"
 import type { L1Function } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
+import { RELAY_EXPIRY_MARGIN_MS } from "../../../src/relay/relayExpiry.js"
 import {
   checkRecordUpdate,
-  MIGRATION_RELAY_EXPIRY_MARGIN_MS,
   restoreRecordUpdate,
   type MetadataDestination,
 } from "../../../src/services/migration/metadataMigration.js"
@@ -42,7 +42,7 @@ export const RECIPIENT = AztecAddress.fromBigIntUnsafe(14n)
 export const MIGRATION_RAIL = 3
 export const REGISTERED_RAIL = 2
 /** The last instant at which a request sent at the fixture's start counts as live. */
-export const LIVE_UNTIL = DEADLINE * 1000 + MIGRATION_RELAY_EXPIRY_MARGIN_MS
+export const LIVE_UNTIL = DEADLINE * 1000 + RELAY_EXPIRY_MARGIN_MS
 /** The first L1 second at which that request counts as ended. */
 export const ENDED_AT = LIVE_UNTIL + 1000
 /** The EntryPoint call that runs an account's record update. */

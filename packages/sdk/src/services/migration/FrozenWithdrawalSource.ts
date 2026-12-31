@@ -1,4 +1,4 @@
-import type { MigrationRelay } from "@obsidion/core/types"
+import type { TrackedRelay } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
   migrationRefundGasLimit,
@@ -29,7 +29,7 @@ export interface FrozenAddressRefund {
   amount: bigint
   txHash: string
   /** The relay request that runs the refund. */
-  relay: MigrationRelay
+  relay: TrackedRelay
 }
 
 const NO_UPGRADE = "A frozen source opened for a withdrawal moves nothing in an upgrade run"

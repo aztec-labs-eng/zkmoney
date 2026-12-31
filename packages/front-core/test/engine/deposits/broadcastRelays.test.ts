@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
+import { RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
 import {
-  RELAY_EXPIRY_MARGIN_MS,
   mergeRelays,
   relaysOwed,
   type BroadcastRelay,

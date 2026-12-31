@@ -3,7 +3,7 @@
  * A registration's broadcasts: the first posts the recovery entries, and each asks a relayer for one
  * sweep that registers the name.
  */
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { keccak256, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -350,7 +350,10 @@ async function owing({
   }
 }
 
-afterEach(closeTestSession)
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await closeTestSession()
+})
 
 describe("a registration's first broadcast", () => {
   it("subscribes with the event, the recovery entries and the sweep of one held token", async () => {
@@ -477,6 +480,15 @@ describe("a registration's later broadcast", () => {
     const { send, batches } = await owing({ posted: true, held, payload: null })
 
     expect(await send(relays)).toEqual(WAITS_ON_RELAY)
+    expect(batches()).toEqual([])
+  })
+
+  it("waits for a request L1 can still run, on a device whose clock is hours ahead", async () => {
+    const { landed, send, batches } = await owing({ posted: true, held: [DAI] })
+    vi.spyOn(Date, "now").mockReturnValue((RELAY_DEADLINE + 10_800) * 1000)
+
+    expect(await landed([live(DAI)])).toBe(true)
+    expect(await send([live(DAI)])).toEqual(WAITS_ON_RELAY)
     expect(batches()).toEqual([])
   })
 

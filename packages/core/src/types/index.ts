@@ -661,10 +661,10 @@ export type {
   FrozenRefundKind,
   MigrationDirectDeposit,
   MigrationFundingBatch,
-  MigrationRelay,
   MigrationSavedCall,
   MigrationSavedOperation,
 } from "./metadataMigration.js"
+export type { TrackedRelay } from "./relay.js"
 export type {
   SourceSavingsMove,
   SourceAccountKeys,

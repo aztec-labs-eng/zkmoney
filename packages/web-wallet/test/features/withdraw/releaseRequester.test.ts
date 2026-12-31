@@ -12,7 +12,6 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxExecutionResult, TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import { createPace } from "@obsidion/core/cadence"
 import {
-  RELAY_EXPIRY_MARGIN_MS,
   WalletError,
   fixed,
   memoryBackend,
@@ -30,6 +29,7 @@ import {
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import {
   BATCH_FEE_ROOM,
+  RELAY_EXPIRY_MARGIN_MS,
   type ClaimFpcGateWitness,
   type ClaimSponsorContext,
   type ContractService,
@@ -309,6 +309,7 @@ describe("a batch's Operation", () => {
         readerForDeployment: undefined,
       }),
       releaseDeployment: async () => DEPLOYMENT,
+      l1: () => ({ getBlock: async () => ({ timestamp: BigInt(NOW / 1000) } as never) }),
       recoveredData: async () => FINALIZATION_DATA,
       busy: () => provingBusy(session.page.prover.state.get()),
       plan: (_, burns) => planReleaseRequests(session, { wallet, account, contractService }, burns),

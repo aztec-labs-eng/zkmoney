@@ -9,7 +9,7 @@ import {
   type OldVersionWithdrawal,
   type OldVersionWithdrawalStorage,
 } from "@obsidion/front-core"
-import { MIGRATION_RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
+import { RELAY_EXPIRY_MARGIN_MS } from "@obsidion/sdk"
 import {
   getOldVersionWithdrawalStore,
   noteSelfRefunded,
@@ -149,7 +149,7 @@ describe("following a withdrawal of old-version funds", () => {
 describe("ending a refund whose relay request expired unrun", () => {
   /** The requests' deadline on L1, in seconds, and the last second at which they count as live. */
   const DEADLINE = 1_800_000_000
-  const LIVE_UNTIL = DEADLINE + MIGRATION_RELAY_EXPIRY_MARGIN_MS / 1000
+  const LIVE_UNTIL = DEADLINE + RELAY_EXPIRY_MARGIN_MS / 1000
   const relay = { requestId: `0x${"0b".repeat(32)}`, deadline: DEADLINE, attempt: 0 }
   const requested = { ...record, refunds: record.refunds.map((refund) => ({ ...refund, relay })) }
   /** Sets the device's clock and L1's, in seconds. */

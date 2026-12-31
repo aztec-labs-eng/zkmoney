@@ -11,14 +11,14 @@ import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contrac
 import type { R1PublicKeyArg, WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
 import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
-import type { MigrationRelay } from "@obsidion/core/types"
+import type { TrackedRelay } from "@obsidion/core/types"
 import { keccak256, toHex, type Address, type Hex } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { relayEnded } from "../../relay/relayExpiry.js"
 import { MAX_MIGRATION_RESENDS } from "./FrozenMetadataMigrationSource.js"
 import {
   checkRecordUpdate,
   MigrationHaltedError,
-  migrationRelayEnded,
   prepareRecordUpdate,
   readMetadataDestinationState,
   restoreRecordUpdate,
@@ -57,7 +57,7 @@ export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" |
 export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "update" }
 
 /** The account update's relay request, with the signed update it carries. */
-export interface AccountUpdateRelay extends MigrationRelay {
+export interface AccountUpdateRelay extends TrackedRelay {
   /** The signed record update as sent, so asking again needs no new signature. */
   recordUpdate: string
 }
@@ -401,7 +401,7 @@ export class MetadataMigrationService {
     onTxHash: SaveAccountUpdate,
     operationId?: string,
   ): Promise<void> {
-    const ended = await migrationRelayEnded(this.options.client, sent)
+    const ended = await relayEnded(this.options.client, sent)
     const attempt = ended ? sent.attempt + 1 : sent.attempt
     await this.sendUpdate(sent.recordUpdate, attempt, onTxHash, operationId)
   }
@@ -463,7 +463,7 @@ export class MetadataMigrationService {
    * expires after every allowed ask stops the run.
    */
   private async updateExpired(sent: AccountUpdateRelay | undefined): Promise<boolean> {
-    if (!sent || !(await migrationRelayEnded(this.options.client, sent))) return false
+    if (!sent || !(await relayEnded(this.options.client, sent))) return false
     if (sent.attempt >= MAX_MIGRATION_RESENDS)
       throw new MigrationHaltedError("reverted", "No relayer ran the upgrade's account update")
     return true

@@ -114,6 +114,8 @@ const ETH = zeroAddress
 
 export class FakeL1 {
   head = 1_000_000n
+  /** Block 0's timestamp, seconds. */
+  genesis = 1_700_000_000n
   /** Every request the client sent, in order. */
   readonly calls: L1Call[] = []
   /** Answers `true` to fail a request: the node errors as an outage would. */
@@ -179,7 +181,7 @@ export class FakeL1 {
 
   /** A block's timestamp, seconds. */
   timeOf(block: bigint): bigint {
-    return 1_700_000_000n + block * 12n
+    return this.genesis + block * 12n
   }
 
   token(address: Address, symbol: string, decimals: number): void {

@@ -761,6 +761,7 @@ export function sessionFront(
           operations: session.operations,
           rails: () => page.chain.withdrawalRails().ready(),
           releaseDeployment: (portal) => releaseDeploymentOf(page.chain, portal),
+          l1: () => page.chain.l1Client(),
           recoveredData: recoveredFinalizationData,
           busy: () => provingBusy(page.prover.state.get()),
           plan: (services, burns) => planReleaseRequests(session, services, burns),
