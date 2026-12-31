@@ -8,6 +8,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import type { Hex } from "viem"
 import type { ContractClasses } from "../helpers/contractClasses.js"
 import { classSiloedTags } from "../noticeboard/classSiloedTags.js"
+import { logOrder } from "../noticeboard/logOrder.js"
 import {
   type AccountRecord,
   assembleAccountRecords,
@@ -41,11 +42,6 @@ export class RecoveryLogsOverflowError extends Error {
 }
 
 type LogReader = Pick<AztecNode, "getPrivateLogsByTags">
-
-const logOrder = (a: LogResult, b: LogResult): number =>
-  Number(a.blockNumber) - Number(b.blockNumber) ||
-  a.txIndexWithinBlock - b.txIndexWithinBlock ||
-  a.logIndexWithinTx - b.logIndexWithinTx
 
 /**
  * The sealed payload of every log under `key`'s tag at each Noticeboard address, oldest first. A
