@@ -4,7 +4,8 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
   savingsVaultSwapGain,
-  termsAccepted,
+  termsAtDates,
+  termsStanding,
   UNREAD,
   type MoveDirection,
   type SavingsMoveTiming,
@@ -69,6 +70,7 @@ import { moveNowEta } from "@obsidion/front-core"
 import { etaPhrase, savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { acceptTerms, useTermsDates } from "@obsidion/wallet-features/flows/useTermsDates"
 import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
@@ -168,8 +170,9 @@ export function MoveFundsSheet({
   const [into, setInto] = useState<string>()
   const intoFigures = destinations.find((figures) => figures.line.id === into)
   const intoRow = intoFigures && holdingRow(intoFigures, holdingCopy)
-  // The vault whose terms the move accepts: the one a move in or a switch puts funds into.
-  const termsRow = direction === "in" ? row : intoRow
+  // The vault whose terms the move accepts: the one a move in or a switch puts funds into, at the
+  // newest date its provider's pages carry.
+  const termsRow = termsAtDates(direction === "in" ? row : intoRow, useTermsDates(session.page))
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
@@ -184,9 +187,10 @@ export function MoveFundsSheet({
   // Funds going into a vault need its terms accepted, here or on an earlier move into it; a move
   // out is the user's own funds coming back. Kept by that vault: one provider's terms never stand
   // for another's.
-  const remembered = useStore(session.termsAcceptances.view, ({ records }) =>
-    termsAccepted(records, termsRow),
+  const standing = useStore(session.termsAcceptances.view, ({ records }) =>
+    termsStanding(records, termsRow),
   )
+  const remembered = standing === "accepted"
   const [acceptedFor, setAcceptedFor] = useState<string>()
   const accepted = termsRow !== undefined && (remembered || acceptedFor === termsRow.id)
   const termsNeeded = (direction === "in" || intoRow !== undefined) && !accepted
@@ -366,7 +370,7 @@ export function MoveFundsSheet({
     setPhase("working")
     const operationId = moveOperationId()
     try {
-      if (termsRow) await bestEffort("unknown", session.termsAcceptances.accept(termsRow))
+      if (termsRow) await acceptTerms(session, termsRow)
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
       if (intoFigures) {
@@ -711,6 +715,7 @@ export function MoveFundsSheet({
               <SavingsTermsAccept
                 words={termsRow.words}
                 remembered={remembered}
+                updated={standing === "updated" ? termsRow.words.version : undefined}
                 accepted={accepted}
                 onChange={(on) => setAcceptedFor(on ? termsRow.id : undefined)}
               />

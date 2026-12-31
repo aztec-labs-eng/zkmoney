@@ -304,6 +304,8 @@ export type ErrorCode =
   | "bridge.statusMalformed"
   /** A token's USD price could not be read, or its feed is stale. */
   | "price.unavailable"
+  /** zkmoney-api did not answer the dates on the providers' terms pages. */
+  | "terms.unavailable"
   /** The screening service gave no attestation; `detail` holds its HTTP status. */
   | "screening.unavailable"
   /** A bridge-out under the least burn that pays its route; `data.floor` is that burn, atomic. */

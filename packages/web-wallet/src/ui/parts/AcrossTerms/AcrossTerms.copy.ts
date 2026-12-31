@@ -11,6 +11,7 @@ export default {
   zkMoneyTerms: "zk.money's Terms of Use",
   acrossPrivacy: "Across Privacy Policy",
   links: "{acrossTerms} · {acrossPrivacy}",
+  updated: "Across updated its terms on {date}.",
   about: {
     title: "What is Across?",
     body: "Across is an independent cross-chain bridge run by Risk Labs. zk.money integrates it to allow you to move money between Ethereum and other networks. Across's relayers deliver your funds on the other network and keep Across's fee. zk.money doesn't run Across, hold your funds while they're in transit, or control when a transfer completes. Across may refuse transfers for sanctioned persons or from restricted territories.",

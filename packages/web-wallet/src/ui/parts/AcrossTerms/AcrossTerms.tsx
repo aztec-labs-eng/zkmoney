@@ -5,7 +5,8 @@ import {
   ACROSS_TERMS_URL,
   type AcrossTermsState,
 } from "@obsidion/wallet-features/flows/useAcrossTerms"
-import { fmtNodes } from "../../../lib/fmt"
+import { calendarDateLabel } from "@obsidion/wallet-features/dateLabels"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { TERMS_URL } from "../../../lib/links"
 import { CornerButton } from "../flow/CornerButton/CornerButton"
 import { InfoButton } from "../InfoButton/InfoButton"
@@ -78,6 +79,7 @@ export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
         }
         // The box's label links the terms; once accepted, the links stand alone.
         terms={terms.remembered ? policyLinks() : undefined}
+        notice={terms.updated && fmt(copy.updated, { date: calendarDateLabel(terms.updated) })}
         accept={fmtNodes(copy.accept, {
           acrossTerms: link(ACROSS_TERMS_URL, copy.acrossTerms),
           zkMoneyTerms: link(ACROSS_SECTION_URL, copy.zkMoneyTerms),

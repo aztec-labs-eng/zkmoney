@@ -286,7 +286,11 @@ export function testPage(
     chain,
     demo: testDemo(),
     dialogs: testDialogs(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
+    ...createPageReads({ config, chain }, query, {
+      bridgeOut: chain.bridgeOut,
+      now,
+      loaders: { termsDates: async () => ({}) },
+    }),
     auth: pageAuth,
     visible,
     pace,
