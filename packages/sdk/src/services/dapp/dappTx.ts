@@ -1,9 +1,22 @@
 /**
- * How the wallet shows a dapp's contract call to the user: the function is named from the
- * contract's registered artifact, never from a label the dapp sends, and the arguments are decoded
- * with that artifact's ABI. The raw fields stay beside the decoded values.
+ * A dapp's transaction, sent the way every zk.money transaction goes: sponsored by the ClaimFPC.
+ *
+ * A dapp hands the wallet an aztec.js `ExecutionPayload`. zk.money accounts hold no fee juice, so
+ * the ClaimFPC dispatches the dapp's calls and `msg_sender` of each top-level call is the FPC.
+ * Each authorization the calls ask for (aztec-nr `authorize_once` emits a `CallAuthorizationRequest`
+ * offchain effect) becomes an intent. The user signs the intent list once, with one passkey prompt.
+ *
+ * `planDappTx` finds every authorization in a sponsored-shape simulation with the user's account
+ * stubbed, and describes each one (contract, function by selector, caller, decoded arguments) for
+ * the approval screen. It also checks the batch limits and refuses what the pipeline cannot send,
+ * all before the passkey.
  */
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import {
+  CallAuthorizationRequest,
+  computeAuthWitMessageHash,
+} from "@aztec-labs/aztec.js/authorization"
+import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   type ContractArtifact,
   countArgumentsSize,
@@ -12,8 +25,67 @@ import {
   type FunctionSelector,
 } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { collectOffchainEffects, ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import { buildSeedCapsule } from "@oxide/oxide-client/capsules.js"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 
+import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { collectAccountingEffects } from "../../oxide/index.js"
+import {
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+} from "../../feePaymentMethod/index.js"
+import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import {
+  INTENT_HASHES_LEN,
+  MAX_SPONSORED_CALLS,
+} from "../../feePaymentMethod/claimFpc/sponsoredCall.js"
+import {
+  type ClaimSponsorContext,
+  chainInfoFields,
+  registerSponsorFpc,
+} from "../claimFpc/claimSponsor.js"
+import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
+import type { ContractService } from "@obsidion/contracts"
+
+export interface DappTxContext {
+  wallet: ObsidionWallet
+  contractService: ContractService
+  account: ObsidionAccount
+  sponsor: ClaimSponsorContext
+  /** The Oxide tokens a dapp call may move. */
+  tokens: Contract[]
+  /** The co-signer of a token's notes. */
+  teeSignerOf: (token: Contract) => Promise<RegisteredTeeSigner>
+}
+
+export class DappTxRefusedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "DappTxRefusedError"
+  }
+}
+
+/**
+ * The ClaimFPC batch: `sponsor` on a rail the account subscribes to, or `subscribe` with the rail's
+ * gate witnesses on the account's first sponsored transaction, as `sendTokenSponsored` does.
+ */
+function sponsorPayload(
+  sponsor: ClaimSponsorContext,
+  opts: Parameters<typeof buildClaimSponsorPayload>[0],
+): Promise<ExecutionPayload> {
+  const gate = sponsor.subscribe?.gate
+  return gate ? buildClaimSubscribePayload({ ...opts, gate }) : buildClaimSponsorPayload(opts)
+}
+
+function assertSendable(payload: ExecutionPayload) {
+  if (payload.calls.length === 0) throw new DappTxRefusedError("the dapp sent no calls")
+  if (payload.feePayer) throw new DappTxRefusedError("a dapp cannot choose the fee payer")
+  if (payload.extraHashedArgs.length > 0) {
+    throw new DappTxRefusedError("dapp calls with extra hashed args are not supported")
+  }
+}
 
 /** A call or an authorization as the approval screen shows it. */
 export interface DescribedCall {
@@ -28,6 +100,20 @@ export interface DescribedCall {
   /** The exact fields the call or authorization carries: decoding can hide some (an Option's
    *  unused value, a bool's encoding), so the approval shows these too. */
   fields: string[]
+}
+
+/** One authorization the user signs: who may call what, on whose contract. */
+export interface DescribedAuthorization extends DescribedCall {
+  /** The caller the authorization admits: the FPC for a top-level call, the calling contract else. */
+  caller: string
+}
+
+export interface DappTxPlan {
+  intents: Fr[]
+  calls: DescribedCall[]
+  authorizations: DescribedAuthorization[]
+  /** The ox token whose authorization the calls ask for, if any. */
+  spends?: Contract
 }
 
 /** A decoded ABI value as text, with every nested field: bigints, addresses, arrays, structs. */
@@ -86,4 +172,179 @@ export async function describeCall(
     args: decoded ?? args.map((a, i) => ({ name: `field ${i}`, value: a.toString() })),
     fields: args.map((a) => a.toString()),
   }
+}
+
+/** An offchain effect as the simulation reports it: the emitting contract and its fields. */
+export interface OffchainEffect {
+  contractAddress: AztecAddress
+  data: Fr[]
+}
+
+/**
+ * The authorizations the calls ask the user for, from aztec-nr's `CallAuthorizationRequest`
+ * offchain effects: each one's intent, once, and its description. Other effects are skipped. An
+ * authorization for any other account is refused: this wallet signs only for the user.
+ */
+export async function readAuthorizations(
+  effects: readonly OffchainEffect[],
+  user: AztecAddress,
+  chainInfo: { chainId: Fr; version: Fr },
+  describe: (to: AztecAddress, selector: FunctionSelector, args: Fr[]) => Promise<DescribedCall>,
+): Promise<{ intents: Fr[]; authorizations: DescribedAuthorization[] }> {
+  const intents: Fr[] = []
+  const authorizations: DescribedAuthorization[] = []
+  for (const effect of effects) {
+    let request: CallAuthorizationRequest
+    try {
+      request = await CallAuthorizationRequest.fromFields(effect.data)
+    } catch {
+      continue // another kind of offchain effect
+    }
+    if (!request.onBehalfOf.equals(user)) {
+      throw new DappTxRefusedError(
+        `a call asks ${request.onBehalfOf.toString()} for an authorization this wallet cannot give`,
+      )
+    }
+    const intent = await computeAuthWitMessageHash(
+      { consumer: effect.contractAddress, innerHash: request.innerHash },
+      chainInfo,
+    )
+    if (intents.some((i) => i.equals(intent))) continue
+    intents.push(intent)
+    authorizations.push({
+      ...(await describe(effect.contractAddress, request.functionSelector, request.args)),
+      caller: request.msgSender.toString(),
+    })
+  }
+  return { intents, authorizations }
+}
+
+/** A token's accounting effects in a simulation, as `collectAccountingEffects` reads them. */
+type Accounting = Pick<
+  ReturnType<typeof collectAccountingEffects>,
+  "nullifiedNotes" | "createdNotes" | "withdrawals" | "deposits"
+>
+
+/**
+ * The tokens the calls move, and whether any of them leaves for L1, from the simulation's
+ * accounting effects. `collect` throws for a token the calls never touched.
+ */
+export function tokensMoved<T extends { address: AztecAddress }>(
+  tokens: readonly T[],
+  offchainEffects: Parameters<typeof collectAccountingEffects>[1],
+  collect: (
+    token: AztecAddress,
+    effects: typeof offchainEffects,
+  ) => Accounting = collectAccountingEffects,
+): { moved: T[]; withdraws: boolean } {
+  const moved: T[] = []
+  let withdraws = false
+  for (const t of tokens) {
+    let c: Accounting
+    try {
+      c = collect(t.address, offchainEffects)
+    } catch (err) {
+      if (String(err).includes("No accounting effects found")) continue
+      throw err
+    }
+    if (c.withdrawals.length > 0) withdraws = true
+    if (
+      c.nullifiedNotes.length + c.createdNotes.length + c.withdrawals.length + c.deposits.length >
+      0
+    )
+      moved.push(t)
+  }
+  return { moved, withdraws }
+}
+
+/** The one token a batch moves, if any: the TEE pipeline signs for one token per batch. */
+export function singleToken<T>(moved: readonly T[]): T | undefined {
+  if (moved.length > 1) {
+    throw new DappTxRefusedError("a dapp transaction may move one Oxide token, not several")
+  }
+  return moved[0]
+}
+
+/**
+ * Refuses a batch the current ClaimFPC cannot send: one with no authorization to bind the user,
+ * more intents than it holds, or more calls than a sponsored batch takes. The batch is the
+ * account's `authorize_intents`, the dapp's calls, and `publish_da` when a token moves.
+ */
+export function checkBatch(intents: number, dappCalls: number, movesToken: boolean): void {
+  if (intents === 0) {
+    // A sponsored batch binds the user only through a signed intent list, and the account stores
+    // each list once: an empty list would be the same all-zero list every time.
+    throw new DappTxRefusedError(
+      "the calls ask you for no authorization, so zk.money cannot bind the sponsored batch to you",
+    )
+  }
+  if (intents > INTENT_HASHES_LEN) {
+    throw new DappTxRefusedError(
+      `the calls ask for ${intents} authorizations; a zk.money transaction holds ${INTENT_HASHES_LEN}`,
+    )
+  }
+  const batchCalls = 1 + dappCalls + (movesToken ? 1 : 0)
+  if (batchCalls > MAX_SPONSORED_CALLS) {
+    throw new DappTxRefusedError(
+      `the transaction needs ${batchCalls} calls; a sponsored zk.money batch holds ${MAX_SPONSORED_CALLS}`,
+    )
+  }
+}
+
+/**
+ * Finds and describes every authorization the dapp's calls ask the user for, and checks that the
+ * batch can be sent, all before the user is asked to sign.
+ *
+ * The calls run in the sponsored shape, so each top-level call sees the FPC as `msg_sender` and each
+ * nested call sees its calling contract. The user's account is stubbed, so every authorization
+ * passes, and aztec-nr's `authorize_once` reports each request as an offchain effect whose fields
+ * (`CallAuthorizationRequest.fromFields` checks them against the hash) say who may call what.
+ */
+export async function planDappTx(
+  ctx: DappTxContext,
+  payload: ExecutionPayload,
+): Promise<DappTxPlan> {
+  assertSendable(payload)
+  const { wallet, account, sponsor } = ctx
+  const user = account.getAddress()
+  const paying = sponsoredAccounts(sponsor, user)
+  const fpcArtifact = await registerSponsorFpc(wallet, sponsor)
+  const probe = await sponsorPayload(sponsor, {
+    fpcAddress: sponsor.fpcAddress,
+    fpcArtifact,
+    railId: sponsor.railId,
+    policy: sponsor.policy,
+    ...paying.args,
+    innerCalls: payload.calls,
+    // The FPC reads an intent capsule; the stubbed account never checks the list.
+    intentHashes: [Fr.random()],
+    extraCapsules: [...payload.capsules, ...ctx.tokens.map((t) => buildSeedCapsule(t.address))],
+  })
+  const sim = await wallet.simulateWithStubbedAccounts(probe, {
+    stubbed: paying.scopes,
+    additionalScopes: paying.scopes,
+    sendMessagesAs: user,
+    fee: claimFpcSponsoredFee(sponsor.policy, payload.calls),
+  })
+  const { intents, authorizations } = await readAuthorizations(
+    collectOffchainEffects(sim.privateExecutionResult),
+    user,
+    await chainInfoFields(wallet),
+    (to, selector, args) => describeCall(wallet, to, selector, args),
+  )
+  // A contract may spend its own notes, with no authorization of the user's, so the tokens the
+  // calls move come from their accounting effects.
+  const { moved, withdraws } = tokensMoved(ctx.tokens, sim.offchainEffects)
+  if (withdraws) {
+    throw new DappTxRefusedError(
+      "dapp transactions that withdraw an ox token to L1 are not supported",
+    )
+  }
+  const spends = singleToken(moved)
+  checkBatch(intents.length, payload.calls.length, !!spends)
+
+  const calls = await Promise.all(
+    payload.calls.map((c) => describeCall(wallet, c.to, c.selector, c.args)),
+  )
+  return { intents, calls, authorizations, spends }
 }
