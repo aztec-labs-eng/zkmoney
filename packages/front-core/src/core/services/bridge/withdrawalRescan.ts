@@ -1,10 +1,9 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
  * the account made delivered its finalization data to it, which names the executor and the L1
- * address the burn pays, the amount and the relayer tip. A swap's, a Sky move's or an escrow
- * bridge-out's memo also carries the escrow args, and an executor route's memo carries the nonce
- * its recovery derives from, so a fresh device gets its history back — and with it a stuck
- * escrow's exits — from chain alone. A link's escrow is such an account: whoever holds the link
+ * address the burn pays, the amount and the relayer tip. An executor route's memo also carries the
+ * nonce its recovery derives from, so a fresh device gets its history back — and with it a stuck
+ * withdrawal's exits — from chain alone. A link's escrow is such an account: whoever holds the link
  * rebuilds its cash-out the same way.
  * Records the store already holds (by burn tx hash) keep their state, and one written before
  * executor stamps gets its burn's executor; the rest are created at `l2_mined` for the tracker to
@@ -12,7 +11,6 @@
  */
 
 import { formatUnits, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   type ScannedWithdrawEvent,
@@ -22,10 +20,6 @@ import { syncCatchUp } from "../../../engine/store/catchUp"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
-
-/** Whether a scanned burn funds a Savings move: a Sky one, since the scan leaves vault moves out. */
-export const isMoveBurn = (burn: Pick<ScannedWithdrawEvent, "sky">): boolean =>
-  burn.sky !== undefined
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
@@ -38,8 +32,6 @@ export interface WithdrawalRescanDeps {
   deployment?: Omit<WithdrawalDeployment, "executor">
   /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
-  /** The burns to rebuild; every one when absent. */
-  keep?: (event: ScannedWithdrawEvent) => boolean
   /**
    * The link whose escrow made the burns, with its note's amount. Its cash-out burns the whole note
    * and keeps its release's request. A signup the link paid burns part of the note, and is no cash-out.
@@ -60,8 +52,6 @@ export interface WithdrawalRescanSummary {
   /** Events no stored record covers. */
   unknown: number
   created: WithdrawalRecord[]
-  /** Created records that fund a Savings move. */
-  savingsMoves: number
 }
 
 /** The records created, oldest burn first. */
@@ -80,7 +70,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   const cashOut = (event: ScannedWithdrawEvent) =>
     !deps.paylink || event.amount === deps.paylink.noteAmount
   const missing = events
-    .filter((event, i) => !held[i] && cashOut(event) && (deps.keep?.(event) ?? true))
+    .filter((event, i) => !held[i] && cashOut(event))
     .sort((a, b) => a.blockNumber - b.blockNumber)
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
@@ -102,7 +92,6 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
     events: events.length,
     unknown: missing.length,
     created,
-    savingsMoves: created.filter((record) => record.skyMove).length,
   })
   return created
 }
@@ -113,20 +102,19 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
-  const { executorSwappedPayout } = event
+  const { executorBridge, executorSwap, executorUnwrap, executorSwappedPayout } = event
+  const { retiredPayout } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
     recipient:
-      swap?.recipient ??
-      bridge?.recipient ??
       executorBridge?.recipient ??
       executorSwap?.recipient ??
       executorUnwrap?.recipient ??
       event.l1Recipient,
+    ...(event.toEscrow ? { toEscrow: true } : {}),
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
@@ -147,38 +135,6 @@ function rebuiltRecord(
           source: "paylink",
           paylinkId: deps.paylink.id,
           finalizationRequest: event.finalizationRequest,
-        }
-      : {}),
-    ...(swap
-      ? {
-          swapOutput: swap.output,
-          swapEscrow: event.l1Recipient,
-          swapEscrowFactory: swap.factory,
-          swapEscrowLayout: "v2",
-          swapNonce: swap.nonce,
-          swapRecoveryCommitment: swap.recoveryCommitment,
-          swapRelayerTip: swap.relayerTip.toString(),
-          ...(swap.daiForGas > 0n ? { swapDaiForGas: swap.daiForGas.toString() } : {}),
-          ...(swap.minEthForGas > 0n ? { swapMinEthForGas: swap.minEthForGas.toString() } : {}),
-        }
-      : {}),
-    ...(bridge
-      ? {
-          swapOutput: bridge.token,
-          swapOutputDecimals: acrossBridgeRoute(bridge.token, bridge.chainId)
-            ?.acrossOutputTokenDecimals,
-          swapEscrow: event.l1Recipient,
-          swapEscrowFactory: bridge.factory,
-          bridgeOut: {
-            provider: bridge.provider,
-            chainId: bridge.chainId,
-            chainName: deps.chainName?.(bridge.chainId) ?? String(bridge.chainId),
-            minReceived: bridge.minReceived.toString(),
-            acrossFee: bridge.fee.toString(),
-            nonce: bridge.nonce,
-            recoveryCommitment: bridge.recoveryCommitment,
-            relayerTip: bridge.relayerTip.toString(),
-          },
         }
       : {}),
     ...(executorBridge
@@ -218,13 +174,14 @@ function rebuiltRecord(
     ...(executorUnwrap
       ? { executorUnwrap: { executor: event.executor, nonce: executorUnwrap.nonce } }
       : {}),
-    ...(stablecoin
+    ...(retiredPayout
       ? {
           stablecoinPayout: {
-            output: stablecoin.output,
-            minOut: stablecoin.minOut.toString(),
-            ...(stablecoin.daiForGas > 0n ? { daiForGas: stablecoin.daiForGas.toString() } : {}),
-            nonce: stablecoin.nonce,
+            output: retiredPayout.output,
+            minOut: retiredPayout.minOut.toString(),
+            ...(retiredPayout.daiForGas > 0n
+              ? { daiForGas: retiredPayout.daiForGas.toString() }
+              : {}),
           },
         }
       : {}),
@@ -243,18 +200,6 @@ function rebuiltRecord(
             nonce: executorSwappedPayout.nonce,
           },
           relayerTip: "0",
-        }
-      : {}),
-    ...(sky
-      ? {
-          skyMove: {
-            direction: sky.route === SkyRoute.Stake ? "in" : "out",
-            factory: sky.factory,
-            recipientCommitment: sky.recipientCommitment,
-            recoveryCommitment: sky.recoveryCommitment,
-            relayerTip: sky.relayerTip.toString(),
-            nonce: sky.nonce,
-          },
         }
       : {}),
   }

@@ -1,4 +1,4 @@
-import type { ExecutorHolding, MultiStepExecutor, OxideBridge } from "@obsidion/core/oxide"
+import type { Holding, MultiStepExecutor, OxideBridge } from "@obsidion/core/oxide"
 import { getAddress } from "viem"
 import type { Address } from "viem"
 import type { HoldingDeployment } from "../../../src/oxide/holdings/holdingDeployment.js"
@@ -35,7 +35,7 @@ const bridge = (underlying: Address, portal: Address) =>
   ({ underlying, token: underlying, portal, l2Token: "0x01" } as unknown as OxideBridge)
 
 /** A vault of `conversion`'s asset, as the core catalog reads it, its addresses in lower case. */
-export const vaultHolding = (conversion: ExecutorHolding["conversion"]): ExecutorHolding => ({
+export const vaultHolding = (conversion: Holding["conversion"]): Holding => ({
   id: "fea-vault-test-v6",
   kind: "yield",
   l2Token: "0x01",
@@ -43,7 +43,6 @@ export const vaultHolding = (conversion: ExecutorHolding["conversion"]): Executo
   held: bridge(VAULT.toLowerCase() as Address, HELD_PORTAL),
   terms: "erc4626",
   conversion,
-  rail: "executor",
   executor: MULTI_STEP,
 })
 

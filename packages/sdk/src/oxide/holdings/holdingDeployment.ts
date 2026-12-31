@@ -1,6 +1,6 @@
 // A vault's move runs on its deployment's `MultiStepExecutor`: one withdrawal whose user payload
 // routes the funds through the executor's adapters into the other bridge's portal.
-import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+import type { Holding, MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
@@ -33,7 +33,7 @@ export function executorAdapter(executor: MultiStepExecutor, kind: string): Addr
 
 /** `holding`'s deployment on chain `chainId`, whose vault takes and pays `asset`. */
 export function holdingDeployment(
-  holding: ExecutorHolding,
+  holding: Holding,
   chainId: bigint,
   asset: Address,
 ): HoldingDeployment {
@@ -54,7 +54,7 @@ export function holdingDeployment(
 /** Reads the chain and the vault's asset, the two facts of a deployment the manifest leaves out. */
 export async function readHoldingDeployment(
   client: Pick<PublicClient, "getChainId" | "readContract">,
-  holding: ExecutorHolding,
+  holding: Holding,
 ): Promise<HoldingDeployment> {
   const [chainId, asset] = await Promise.all([
     client.getChainId(),
@@ -114,7 +114,7 @@ export interface HoldingRoute {
 export async function readHoldingRoute(
   client: Pick<PublicClient, "getChainId" | "readContract" | "getBlock" | "simulateBlocks">,
   adapters: HoldingAdapters,
-  holding: ExecutorHolding,
+  holding: Holding,
 ): Promise<HoldingRoute> {
   try {
     const deployment = await readHoldingDeployment(client, holding)

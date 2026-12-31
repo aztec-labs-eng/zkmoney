@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** What a Savings move's own L1 transactions show everyone. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { deploymentHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { hideOwnAccount, memoryStore, service } from "@obsidion/front-core/headless"
 import type { Address, Hex } from "viem"
 import { mainnet } from "viem/chains"
@@ -61,7 +61,8 @@ function sessionOf(viaHelperPage: boolean) {
       chain: {
         l1Client: () => ({ readContract: async () => ACCOUNT }),
         holdings: {
-          read: async () => pinnedHoldings(pinnedOxideDeployment(prod, { portal: PORTAL })),
+          read: async () =>
+            deploymentHoldings(pinnedOxideDeployment(prod, { portal: PORTAL }).deployment),
         },
         oxideTuple: {
           read: async () => ({ portal: PORTAL, accountFactory: PORTAL, feeJar: FEE_JAR }),

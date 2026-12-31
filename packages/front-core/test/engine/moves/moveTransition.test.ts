@@ -18,8 +18,6 @@ const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}
 const built: BuiltMove = {
   id: "wdraw_a",
   holdingId: "sky",
-  rail: "skyEscrow",
-  escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e5".repeat(20)}`, tip: 1n },
   direction: "in",
   amount: 100n,
   quote: {
@@ -95,7 +93,7 @@ describe("moveTransition", () => {
     const quote = { ...built.quote, gasUsed: 9n }
     const created = moveTransition(undefined, { type: "built", record: { ...built, quote } })
     expect(created?.quote).toEqual(built.quote)
-    // A move out on the executor also quotes what its whole burn redeems for.
+    // A move out also quotes what its whole burn redeems for.
     const out = { ...built.quote, burnOut: 99n }
     const moved = moveTransition(undefined, {
       type: "built",
@@ -146,7 +144,7 @@ describe("moveTransition", () => {
     expect(released?.assets).toBe(97n)
   })
 
-  it("keeps a seen deposit's release tx, or takes the deposit's on the executor rail", () => {
+  it("keeps a seen deposit's release tx, or takes the deposit's", () => {
     const deposited = `0x${"d0".repeat(32)}` as Hash
     const event = { type: "depositSeen", txHash: deposited, deposit: DEPOSIT } as const
     const released = moveTransition(record("burned"), EVENTS.released)
@@ -154,12 +152,10 @@ describe("moveTransition", () => {
       deposit: DEPOSIT,
       l1: { releaseTx: TX, depositTx: deposited },
     })
-    const executor: MoveRecord = { ...built, rail: "executor", phase: "burned" }
-    expect(moveTransition(executor, event)?.l1).toEqual({
+    expect(moveTransition(record("burned"), event)?.l1).toEqual({
       releaseTx: deposited,
       depositTx: deposited,
     })
-    expect(moveTransition(record("burned"), event)?.l1).toEqual({ depositTx: deposited })
   })
 
   it("stamps the end of a terminal phase with the event's time", () => {

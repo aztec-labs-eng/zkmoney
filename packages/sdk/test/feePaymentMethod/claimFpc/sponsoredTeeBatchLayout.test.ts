@@ -2,7 +2,7 @@
  * The sponsored TEE batch's call layout and its MAX_SPONSORED_CALLS accounting, pinned at the
  * seam where the FPC payload is assembled: [account auth?, ...ops, ...teeUnsignedInteractions,
  * ...finalization requests, publish_da] — the TEE-unsigned riders (oxide `submit`'s seam of the
- * same name, carrying an escrow's L1-operation broadcast) and each withdrawal's finalization
+ * same name, carrying an L1-operation broadcast) and each withdrawal's finalization
  * request sit between the ops and `publish_da` and count against the 5-call budget. Only the sim shape is exercised; the finalized shape reuses the same assembler.
  * The last suite builds the real payload: which batches may carry intents without a signature.
  */
@@ -16,7 +16,7 @@ import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_fina
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
-import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/walletWithdrawals.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_ANY,
@@ -83,7 +83,7 @@ const args = (over: Record<string, unknown> = {}) =>
     buildOperationCall: () => interaction("withdraw"),
     operationClassWitnesses: [undefined],
     accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
-    plainWithdrawal: { executor: EXECUTOR, fee: 0n },
+    withdrawalExecutor: EXECUTOR,
     ...over,
   } as never)
 
@@ -224,11 +224,15 @@ describe("a vault move's burn under the open policy every network commits", () =
       { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
     ])
     const burn = await burnOf(chunks as number)
-    const plainWithdrawal = { executor: burn.executor }
     sponsorSpy.mockClear()
     const result = await buildSponsoredTeeOperation(
       ctx,
-      args({ operations: [burn], plainWithdrawal, accountCall: account, policy }),
+      args({
+        operations: [burn],
+        withdrawalExecutor: burn.executor,
+        accountCall: account,
+        policy,
+      }),
       { ...(deps as object), claimFpcSponsoredFee } as never,
     )
     const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
@@ -250,25 +254,13 @@ describe("a vault move's burn under the open policy every network commits", () =
   })
 })
 
-describe("buildSponsoredTeeOperation plain withdrawals", () => {
+describe("buildSponsoredTeeOperation withdrawals", () => {
   it("refuses a withdrawal through an executor the batch does not name", async () => {
     sponsorSpy.mockClear()
-    const other = { executor: EthAddress.fromNumber(0xe1), fee: 0n }
-    for (const plainWithdrawal of [undefined, other]) {
-      await expect(build({ plainWithdrawal })).rejects.toThrow(/its batch does not name/)
+    for (const withdrawalExecutor of [undefined, EthAddress.fromNumber(0xe1)]) {
+      await expect(build({ withdrawalExecutor })).rejects.toThrow(/its batch does not name/)
     }
     expect(sponsorSpy).not.toHaveBeenCalled()
-  })
-
-  it("refuses a relayer tip the executor's fee leaves it unable to pay", async () => {
-    // 1_000 minus a 985 prover tip leaves the executor 15; its 6 fee leaves 9, below the 10 tip.
-    const plainWithdrawal = { executor: EXECUTOR, fee: 6n }
-    await expect(build({ operations: [withdrawOp(10n, 985n)], plainWithdrawal })).rejects.toThrow(
-      /relayer tip 10 exceeds the amount after the fee 9/,
-    )
-    await expect(
-      build({ operations: [withdrawOp(9n, 985n)], plainWithdrawal }),
-    ).resolves.toBeDefined()
   })
 
   it("refuses a withdrawal that does not broadcast its finalization request", async () => {
@@ -282,21 +274,11 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
     const outerCall = {
       kind: "outerCall",
       interaction: interaction("claim_to_l1"),
-      withdrawals: [withdrawOp(2_000n)],
+      withdrawals: [withdrawOp()],
     }
-    await expect(build({ operations: [outerCall], plainWithdrawal: undefined })).rejects.toThrow(
+    await expect(build({ operations: [outerCall], withdrawalExecutor: undefined })).rejects.toThrow(
       /its batch does not name/,
     )
-    await expect(build({ operations: [outerCall] })).rejects.toThrow(
-      /relayer tip 2000 exceeds the amount after the fee 1000/,
-    )
-  })
-
-  it("leaves the tip of an executor that takes no fee of its own unchecked", async () => {
-    const plainWithdrawal = { executor: EXECUTOR }
-    await expect(
-      build({ operations: [withdrawOp(2_000n)], plainWithdrawal }),
-    ).resolves.toBeDefined()
   })
 })
 

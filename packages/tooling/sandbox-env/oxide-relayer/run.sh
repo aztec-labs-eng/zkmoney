@@ -14,8 +14,7 @@
 #   OXIDE_RELAYER_DRY=1 ./run.sh   (pnpm start:dry) runs the relayer with submission disabled
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
-#   operations such as withdrawal completions and swap-on-withdraw escrow deploys,
-#   with the caveat on --allow-unprofitable below); inline env vars still override
+#   operations such as withdrawal completions); inline env vars still override
 #   it. Withdrawal completion needs a registered enclave (FleetSigner.connect fails
 #   without one; start-servers-sandbox.sh --with-enclave registers the mock TEE).
 #
@@ -107,16 +106,8 @@ echo "== manifest: $ENV_REGISTRY_URL (portal $PORTAL) =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
 # --allow-unprofitable lets the relayer sweep deposits and release withdrawals whose tip does not
-# cover the gas.
-#
-# The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
-# submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
-# still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
-# marked `executed` for good — so the swap never runs once the funds land. The fix is upstream (defer
-# a zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each operation off
-# the ETH/USD stub deploySandboxOxide.ts etches at the mainnet feed address. That stub answers $1
-# while the swap escrow's own feed answers $3,000, so align the two before such a run.
+# cover the gas. Without the flag, it prices each operation off the ETH/USD stub that
+# deploySandboxOxide.ts etches at the mainnet feed address, which answers $1.
 #
 # l1-operations is the only mode the sandbox needs; it requires a registered enclave.
 MODES="${OXIDE_RELAYER_MODES:-l1-operations}"

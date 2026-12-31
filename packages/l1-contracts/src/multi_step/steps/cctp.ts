@@ -1,8 +1,13 @@
 import { type Address, type Hex, encodePacked, pad, stringToHex, zeroHash } from 'viem';
 
 import { CctpAdapterAbi } from '../../artifacts.js';
-import type { CctpFinality } from '../../cctp_bridge_on_withdraw.js';
 import { adapterSteps } from './step.js';
+
+/** CCTP `minFinalityThreshold` values. */
+export enum CctpFinality {
+  Fast = 1000,
+  Standard = 2000,
+}
 
 export type CctpConfig<Usdc extends Address = Address> = { address: Address; usdc: Usdc };
 
@@ -55,7 +60,7 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
   };
 }
 
-/** The hook data of a direct forward, as `CCTPBridgeEscrow` encodes it: the magic, the hook version and no data. */
+/** The hook data of a direct forward, as Circle's forwarder reads it: the magic, the hook version and no data. */
 const FORWARD_HOOK = encodePacked(['bytes24', 'uint32', 'uint32'], [stringToHex('cctp-forward', { size: 24 }), 0, 0]);
 
 function hookedDeposit<Usdc extends Address>(

@@ -7,6 +7,7 @@ import {
   type PlatformTelemetry,
   type QueryEntry,
   type Task,
+  isSkyHolding,
 } from "@obsidion/front-core/headless"
 
 /**
@@ -60,7 +61,7 @@ export function moveReports({
       const landed = landedMoves(records, since).filter((move) => !reported.has(move.id))
       if (landed.length === 0) return
       const deployed = (await holdings.read()).holdings
-      const sky = new Set(deployed.filter((h) => h.rail === "skyEscrow").map((h) => h.id))
+      const sky = new Set(deployed.filter(isSkyHolding).map((h) => h.id))
       for (const move of landed) {
         reported.add(move.id)
         telemetry.event(SAVINGS_MOVE_COMPLETED, {

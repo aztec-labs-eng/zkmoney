@@ -304,7 +304,7 @@ it("finds Bob's payment without a PXE", async () => {
 
   // A relayer releases the withdrawal once its epoch is proven. Blocks mined meanwhile also let
   // the deposits' L1→L2 messages land.
-  const executor = getAddress(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!)
+  const executor = getAddress(sandbox.oxideStack.l1Deployment.multiStepExecutor)
   const relayer = sandbox.oxideStack.relayerWallet.account!.address
   const deps = {
     node,
