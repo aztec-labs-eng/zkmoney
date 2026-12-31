@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { monthGrid } from "./calendarRange.ts"
-import { cellAt, moveSlide, slideRange, startSlide, type Slide } from "./calendarSlide.ts"
+import {
+  cellAt,
+  isSliding,
+  moveSlide,
+  slideRange,
+  startSlide,
+  type Slide,
+} from "./calendarSlide.ts"
 
 // November 2026 starts on a Sunday and ends on a Monday: six weeks, blank at both ends.
 const MONTH = "2026-11"
@@ -15,8 +22,10 @@ function slid(from: number, over: readonly number[], max?: string): Slide | unde
 }
 const rangeOf = (slide: Slide | undefined) => slide && slideRange(slide)
 
+/** The cell of a grid of 50 by 44 cells under a finger. */
+const at = (x: number, y: number) => cellAt(x, y, 350, 264, 6)
+
 test("a finger picks the cell it is over, up to the grid's edges", () => {
-  const at = (x: number, y: number) => cellAt(x, y, 350, 264, 6)
   assert.equal(at(1, 1), 0)
   assert.equal(at(49, 43), 0)
   assert.equal(at(51, 43), 1)
@@ -25,11 +34,17 @@ test("a finger picks the cell it is over, up to the grid's edges", () => {
 })
 
 test("a finger off the grid picks the nearest cell", () => {
-  const at = (x: number, y: number) => cellAt(x, y, 350, 264, 6)
   assert.equal(at(-40, 100), 14)
   assert.equal(at(900, 100), 20)
   assert.equal(at(175, -80), 3)
   assert.equal(at(175, 900), 38)
+})
+
+test("a finger that rolls a few points as it taps does not slide, whichever way it goes", () => {
+  const from = { x: 100, y: 100 }
+  assert.equal(isSliding(from, { x: 107, y: 94 }), false)
+  assert.equal(isSliding(from, { x: 111, y: 100 }), true)
+  assert.equal(isSliding(from, { x: 92, y: 92 }), true)
 })
 
 test("a slide picks every day between its ends, whichever way it goes", () => {

@@ -34,7 +34,7 @@ export function ScreenHeader({
   backLabel: string
   onBack(): void
   closes?: boolean
-  /** Each has an icon of its own. */
+  /** No two share an icon, which is their React key. */
   actions?: readonly ScreenHeaderAction[]
   children?: ReactNode
 }) {

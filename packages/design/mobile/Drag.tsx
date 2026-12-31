@@ -15,7 +15,7 @@ export interface DragProps {
   sideways?: boolean
   /** On iOS, a finger came down on the child, or it left or turned out to swipe up or down. */
   onHold?(held: boolean): void
-  /** The drag starts with the finger at `at`, a few points from `from`, where it came down. */
+  /** The drag starts with the finger at `at`, up to a few points from `from`, where it came down. */
   onStart(at: Point, from: Point): void
   onMove(at: Point): void
   /** It lifted at `velocity`, in points a second sideways, or the phone took the touch away. */
@@ -34,8 +34,8 @@ export function Drag({ enabled, sideways, onHold, onStart, onMove, onEnd, childr
     enabled,
     maxPointers: 1,
     activeOffsetX: eitherWay(DRAG_START),
-    activeOffsetY: eitherWay(sideways ? NEVER : DRAG_START),
-    failOffsetY: eitherWay(sideways ? SWIPE_START : NEVER),
+    activeOffsetY: sideways ? undefined : eitherWay(DRAG_START),
+    failOffsetY: sideways ? eitherWay(SWIPE_START) : undefined,
     onBegin: ({ x, y }) => {
       "worklet"
       from.value = { x, y }
@@ -65,7 +65,5 @@ export function Drag({ enabled, sideways, onHold, onStart, onMove, onEnd, childr
 const DRAG_START = 6
 /** How far it moves up or down first to leave a sideways drag's touch to the page. */
 const SWIPE_START = 10
-/** Farther than a finger can move. */
-const NEVER = 10_000
 
 const eitherWay = (points: number): [number, number] => [-points, points]

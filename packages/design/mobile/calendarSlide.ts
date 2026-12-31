@@ -1,4 +1,5 @@
 import { monthGrid, type CalendarDay, type CalendarMonth, type DateRange } from "./calendarRange.ts"
+import type { Point } from "./Drag"
 
 /** A finger sliding over a month to pick a range. */
 export interface Slide {
@@ -19,6 +20,18 @@ export function cellAt(x: number, y: number, width: number, height: number, week
   const column = Math.min(6, Math.max(0, Math.floor((x / width) * 7)))
   const week = Math.min(weeks - 1, Math.max(0, Math.floor((y / height) * weeks)))
   return week * 7 + column
+}
+
+/** How far a finger goes before it slides, in points. A worklet captures it, so it comes first. */
+const SLIDE_START = 10
+
+/**
+ * Whether a finger that came down at `from` has gone far enough to slide. Until then it is a tap that
+ * rolls, which may cross on to the next day.
+ */
+export function isSliding(from: Point, at: Point) {
+  "worklet"
+  return Math.hypot(at.x - from.x, at.y - from.y) >= SLIDE_START
 }
 
 /** Whether a day can be picked: none after `max`. */

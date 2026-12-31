@@ -10,7 +10,15 @@ import {
   type CalendarMonth,
   type DateRange,
 } from "./calendarRange"
-import { canPick, cellAt, moveSlide, slideRange, startSlide, type Slide } from "./calendarSlide"
+import {
+  canPick,
+  cellAt,
+  isSliding,
+  moveSlide,
+  slideRange,
+  startSlide,
+  type Slide,
+} from "./calendarSlide"
 import { Drag, type Point } from "./Drag"
 import { SAME_TOUCH } from "./dragTouch"
 import { haptic } from "./haptics"
@@ -27,7 +35,7 @@ export interface MonthCalendarProps {
   range: DateRange
   /** A tap picked `day`. */
   onSelect(day: CalendarDay): void
-  /** A finger slid onto another day: `range` runs from the day it came down on to that one. */
+  /** A finger slid onto another day: `range` holds the day it came down on, that one and all between. */
   onSlide(range: DateRange): void
   /** Days after it can't be picked. */
   max?: CalendarDay
@@ -63,12 +71,18 @@ export function MonthCalendar({
   const weeks = monthGrid(month)
   /** The days' own room, 0 until it is laid out. */
   const [grid, setGrid] = useState({ width: 0, height: 0 })
+  /** Where the finger came down, until it has gone far enough from there to slide. */
+  const tap = useSharedValue<Point | null>(null)
   /** The cell under the finger that slides. */
   const under = useSharedValue(-1)
   /** The slide going on: none from a day that can't be picked. */
   const slide = useRef<Slide>(undefined)
   /** When the last slide ended, or `Infinity` while one goes on. */
   const slidAt = useRef(-Infinity)
+  /** A new touch picks again, even when iOS lost the end of the last slide. */
+  const onHold = (held: boolean) => {
+    if (held) slidAt.current = -Infinity
+  }
   const start = (cell: number) => {
     slidAt.current = Infinity
     slide.current = startSlide(month, cell, max)
@@ -93,6 +107,8 @@ export function MonthCalendar({
   }
   const onMove = (at: Point) => {
     "worklet"
+    if (tap.value && !isSliding(tap.value, at)) return
+    tap.value = null
     const cell = cellUnder(at)
     if (cell === under.value) return
     under.value = cell
@@ -100,6 +116,7 @@ export function MonthCalendar({
   }
   const onStart = (at: Point, from: Point) => {
     "worklet"
+    tap.value = from
     under.value = cellUnder(from)
     runOnJS(start)(under.value)
     onMove(at)
@@ -141,7 +158,13 @@ export function MonthCalendar({
           </Text>
         ))}
       </View>
-      <Drag enabled={grid.width > 0} onStart={onStart} onMove={onMove} onEnd={onEnd}>
+      <Drag
+        enabled={grid.width > 0}
+        onHold={onHold}
+        onStart={onStart}
+        onMove={onMove}
+        onEnd={onEnd}
+      >
         <View style={styles.days} onLayout={({ nativeEvent }) => setGrid(nativeEvent.layout)}>
           {weeks.map((week) => (
             <View key={week.find((day) => day)} style={styles.week}>
