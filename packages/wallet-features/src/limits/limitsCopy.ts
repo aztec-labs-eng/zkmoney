@@ -98,6 +98,7 @@ export const SPONSORSHIP_STATUS = {
   spent: "No sponsored payments left",
 }
 
+// Proposed copy, pending review.
 export const allowanceLeft = (amount: string) => `${amount} left for sponsored payments`
 
 export const SPONSORSHIP_ROW = {
@@ -109,6 +110,7 @@ export const SPONSORSHIP_ROW = {
 }
 
 export const RENEWS_VALUE = { no: "No" }
+// Proposed copy, pending review.
 export const renewsEvery = (period: string) => `Every ${period}`
 
 // The notice under an amount over a limit

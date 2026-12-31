@@ -8,9 +8,9 @@ export default {
   /** The desktop helper page picks its account after the calldata is built, so the fee jar takes the tip. */
   desktopMoveRelease:
     "No relayer has released this move. You can release it yourself: the funds go on to {to}, and you pay the gas. The tip this move set aside goes to zk.money. If a relayer releases it first, your transaction fails.",
-  /** A move that set no tip aside for whoever releases it. */
+  /** A move that set no tip aside for whoever releases it. Proposed copy, pending review. */
   untippedMoveRelease:
-    "No relayer has released this move. You can release it yourself: the funds go on to {to}, and you pay the gas. If a relayer releases it first, your transaction fails.",
+    "No relayer has released this move. You can release it yourself: the money goes on to {to}, and you pay the network fee. If a relayer releases it first, your transaction fails.",
   // {symbol} is DAI or the vault's share token.
   moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
@@ -47,13 +47,13 @@ export default {
     bridge:
       "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient's address on Ethereum. If a relayer releases it first, your transaction fails.",
   },
-  /** A withdrawal that set no tip aside for whoever releases it. */
+  /** A withdrawal that set no tip aside for whoever releases it. Proposed copy, pending review. */
   untippedReleaseRun: {
-    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, and you pay the gas. If a relayer releases it first, your transaction fails.",
+    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, and you pay the network fee. If a relayer releases it first, your transaction fails.",
     payout:
-      "No relayer has released this withdrawal. You can release it yourself: the recipient is paid in {output}, and you pay the gas. If a relayer releases it first, your transaction fails.",
+      "No relayer has released this withdrawal. You can release it yourself: the recipient is paid in {output}, and you pay the network fee. If a relayer releases it first, your transaction fails.",
     bridge:
-      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the gas. If a relayer releases it first, your transaction fails.",
+      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the network fee. If a relayer releases it first, your transaction fails.",
   },
   releaseUnchecked:
     "The wallet couldn't check whether this release can complete. You can still send it, but if it can't, the transaction fails and you lose the gas.",

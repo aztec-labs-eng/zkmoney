@@ -30,9 +30,10 @@ export default {
   "withdrawal.inactiveTab": "This tab is not the active zk.money tab.",
   "withdrawal.failed": "Withdrawal failed",
   "sponsorship.paused": "Nothing was sent. Try again later.",
-  // Proposed copy, pending review: Ethereum's fees raise it too, and some allowance can be left.
+  // Proposed copy, pending review: Ethereum's fees raise it too.
   "sponsorship.feesTooHigh":
-    "Nothing was sent. Network fees are too high right now. Your funds are safe, and you can try again when fees settle.",
+    "Nothing was sent. Network fees are too high right now. Your money is safe, and you can try again when fees settle.",
+  // Proposed copy, pending review: some allowance can be left.
   "sponsorship.allowanceExhausted":
     "Nothing was sent. Your sponsored allowance doesn't cover this for now. Settings shows when it renews.",
   "sponsorship.unconfirmed":
