@@ -247,8 +247,8 @@ export function selectSavingsView(
 }
 
 /**
- * Savings' vaults as Activity names and draws them: by the symbol of the asset they hold, as the
- * web's Savings page does, else by their rate's name.
+ * Savings' vaults as Activity names them: by the symbol of the asset they hold, as the web's Savings
+ * page does, else by their rate's name.
  */
 export const vaultFaces = (
   line: ReadonlyStore<SavingsLine>,
@@ -260,7 +260,7 @@ export const vaultFaces = (
       new Map(
         selectHoldingRows(savings, words).flatMap(({ id, symbol, words: own }) => {
           const name = symbol ?? own?.rateName
-          return name === undefined ? [] : [[id, { name, ...(symbol && { coin: symbol }) }]]
+          return name === undefined ? [] : [[id, { name }]]
         }),
       ),
     (a, b) => JSON.stringify([...a]) === JSON.stringify([...b]),
