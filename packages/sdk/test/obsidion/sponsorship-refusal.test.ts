@@ -164,7 +164,7 @@ describe.each(Object.entries(tries))("a refused batch the wallet was asked to %s
     [
       "a relay the FPC's relay balance cannot cover",
       "sponsorship.paused",
-      "Assertion failed: attempt to subtract with overflow 'balance.read() - max_cost'",
+      "Assertion failed: Insufficient relay balance",
     ],
     [
       "a relay that leaves the other rails too little of the relay balance",

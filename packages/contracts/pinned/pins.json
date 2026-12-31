@@ -60,7 +60,7 @@
   },
   "claim_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/claim_fpc",
-    "source": "dc58ac39d0a7bbce22ed9864294de018a7b35b6fa52ac0c4074c528c77b490be",
+    "source": "fd1e896261d232f1d11c582e9d4d55f0f4061bb2ec7fbbc64ca435aa31247f3c",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -260,15 +260,15 @@
   },
   "relay_ledger_contract": {
     "dir": "vendor/aztec-relay/noir-projects/relay_ledger_contract",
-    "source": "ceccd9f89e6434f270174880adc0121472fd1476b3191c61b97c42830af4ad18",
+    "source": "8418f6db681a705baaa1304ce5886838ad8504af653a3e872fbd58c9909a1cf5",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
     ],
     "artifacts": {
       "relay_ledger_contract-RelayLedger.json": {
-        "sha256": "9b0072e6ed05aac5f721516714166fbb6f93cf2b636be7fef3272c6106afa665",
-        "classId": "0x1b817a93ad2a6b950d0b398e2c102e44cb1e2255d62a319459d7bfeb424701e6"
+        "sha256": "bc40c63254aa1da4384fcb6f4d69628ec1e2052c5794093bcb9c65b2f8f5bd78",
+        "classId": "0x18026d7de073303d8de87ad79c0886e88bd9d712d03a64eaacb9a1307c330dcc"
       }
     }
   },

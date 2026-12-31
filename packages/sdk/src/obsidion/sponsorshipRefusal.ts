@@ -59,10 +59,10 @@ function refusalIn(error: unknown): SponsorshipRefusalCode | undefined {
     if (cause instanceof SponsorShortfallError) return cause.refusal
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) return "sponsorship.paused"
-    // The relay ledger's debit, in `_request_relay`, underflows while the FPC's relay balance is
-    // below the request's max cost. `_assert_relay_balance` in claim_fpc/src/main.nr refuses a
-    // request that takes the balance below what its rail must leave.
-    if (/balance\.read\(\) - max_cost|relay balance reserved/.test(text)) {
+    // The relay ledger's debit, in `_request_relay`, refuses a request whose max cost is above the
+    // FPC's relay balance. `_assert_relay_balance` in claim_fpc/src/main.nr refuses one that takes
+    // the balance below what its rail must leave.
+    if (/Insufficient relay balance|relay balance reserved/.test(text)) {
       return "sponsorship.paused"
     }
     // `spend` in claim_fpc/src/allowance.nr refuses a batch that costs more than the rail's whole
