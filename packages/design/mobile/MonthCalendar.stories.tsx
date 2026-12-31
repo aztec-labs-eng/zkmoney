@@ -12,6 +12,7 @@ function Picker({ initial }: { initial: DateRange }) {
       onMonthChange={setMonth}
       range={range}
       onSelect={(day) => setRange(nextRange(range, day))}
+      onSlide={setRange}
       max="2026-11-20"
       title={month}
       weekdays={["M", "T", "W", "T", "F", "S", "S"]}

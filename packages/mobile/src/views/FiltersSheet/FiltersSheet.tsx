@@ -108,6 +108,7 @@ export function FiltersSheet({
           onMonthChange={(month) => setRange({ ...range, month })}
           range={range.picked}
           onSelect={(day) => setRange({ ...range, picked: nextRange(range.picked, day) })}
+          onSlide={(picked) => setRange({ ...range, picked })}
           max={today}
           title={monthName(range.month)}
           weekdays={days.weekdays}
