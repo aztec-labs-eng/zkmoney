@@ -64,6 +64,11 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func ask(
     _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool, unseen: Bool
   ) async throws -> Asked? {
+    #if DEBUG && targetEnvironment(simulator)
+    if try await SoftwarePasskey.answers(request) {
+      return try await SoftwarePasskey.ask(request, allowing: credential, in: window)
+    }
+    #endif
     try Self.requirePasscode()
     let answered = try await performNeedingPasscode {
       if let credential {
@@ -92,6 +97,12 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func create(
     userName: String, userHandle: Data, for request: PasskeyRequest, backup: PasskeyBackup? = nil
   ) async throws -> Asked? {
+    #if DEBUG && targetEnvironment(simulator)
+    if backup == nil, try await SoftwarePasskey.answers(request) {
+      return try await SoftwarePasskey.create(
+        userName: userName, userHandle: userHandle, for: request, in: window)
+    }
+    #endif
     try Self.requirePasscode()
     let made = try await performNeedingPasscode {
       if let backup, backup.onSecurityKey {
@@ -159,6 +170,11 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func sign(
     _ hash: Data, with credential: Data, onSecurityKey: Bool, for request: PasskeyRequest
   ) async throws -> String? {
+    #if DEBUG && targetEnvironment(simulator)
+    if try await SoftwarePasskey.answers(request) {
+      return try await SoftwarePasskey.sign(hash, with: credential, for: request, in: window)
+    }
+    #endif
     let answered = try await perform {
       [Self.only(credential, onSecurityKey: onSecurityKey, for: request, over: hash, prf: false)]
     }
@@ -450,7 +466,7 @@ extension Data {
     self.init(bytes)
   }
 
-  fileprivate var hex: String {
+  var hex: String {
     map { String(format: "%02x", $0) }.joined()
   }
 

@@ -69,6 +69,11 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
+   * Whether a P-256 key in the app's storage stands in for the phone's passkeys: on an iOS
+   * simulator or an Android emulator alone, in a development build whose page is of `localhost`.
+   */
+  softwarePasskeys?(): boolean
+  /**
    * The accounts the phone remembers, `[{ tag, credentialId, registering?, passkeys? }]` as JSON,
    * the last used first. Each sign-in or sign-up that opens an account with a tag puts it first,
    * and a sign-out keeps it. `registering` from a sign-up until `rememberRegistered`. `passkeys`

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -200,6 +200,105 @@ test("each variant opens split links on Android exactly when its page reads them
     assert.equal(paths.includes("/split"), reads, variant)
     assert.equal(paths.includes("/s"), reads, variant)
   }
+})
+
+/** What of a Swift file compiles outside a development build for a simulator, comments left out. */
+function shipped(source: string) {
+  // One entry per open `#if`: whether its current branch is a development build's on a simulator.
+  const open: { guarded: boolean }[] = []
+  return source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (line.startsWith("#if ")) {
+        open.push({ guarded: line === "#if DEBUG && targetEnvironment(simulator)" })
+        return false
+      }
+      const branch = open.at(-1)
+      if (branch && /^#else/.test(line)) branch.guarded = false
+      if (line === "#endif") open.pop()
+      if (/^(#else|#endif|\/\/)/.test(line)) return false
+      return line !== "" && !open.some(({ guarded }) => guarded)
+    })
+    .join("\n")
+}
+
+test("a software passkey exists only in a development build for a simulator", () => {
+  const ios = resolve(app, "modules/wallet-engine/ios")
+  const swift = (file: string) => readFileSync(resolve(ios, file), "utf8")
+  assert.equal(shipped(swift("SoftwarePasskey.swift")), "")
+  for (const file of readdirSync(ios).filter((name) => name.endsWith(".swift")))
+    assert.doesNotMatch(shipped(swift(file)), /SoftwarePasskey|software-passkeys/, file)
+  // `DEBUG` is Xcode's Debug configuration, which no EAS profile builds and the pod never sets.
+  assert.doesNotMatch(swift("WalletEngine.podspec"), /DEBUG/)
+  for (const [name, profile] of Object.entries<Record<string, unknown>>(eas.build)) {
+    assert.equal(profile.developmentClient, undefined, name)
+    assert.deepEqual(Object.keys(profile.ios as object), ["image"], name)
+  }
+  assert.match(
+    readFileSync(resolve(app, "App.tsx"), "utf8"),
+    /const softwarePasskeys = __DEV__ && /,
+  )
+})
+
+test("a software passkey answers only a localhost page on the sandbox", () => {
+  const read = (file: string) =>
+    readFileSync(resolve(app, "modules/wallet-engine/ios", file), "utf8")
+  const passkey = read("SoftwarePasskey.swift")
+  assert.match(passkey, /func serves\(_ rpId: String\?\) -> Bool \{ rpId == "localhost" \}/)
+  assert.match(passkey, /guard serves\(request\.rpId\) else \{ return false \}/)
+  assert.match(passkey, /\["network"\] as\? String == "sandbox"/)
+  // Each prompt asks `answers` first.
+  const prompts = read("PasskeyPrompt.swift")
+  const answered = prompts.match(
+    /if (backup == nil, )?try await SoftwarePasskey\.answers\(request\) \{\s+return try await SoftwarePasskey\.\w+\(/g,
+  )
+  assert.equal(answered?.length, 3)
+  // A backup passkey's request still goes to iOS.
+  assert.match(
+    prompts,
+    /if backup == nil, try await SoftwarePasskey\.answers\(request\) \{\s+return try await SoftwarePasskey\.create\(/,
+  )
+  assert.equal(prompts.match(/SoftwarePasskey\./g)?.length, 6)
+})
+
+test("an Android software passkey exists only in the debug build", () => {
+  const src = resolve(app, "modules/wallet-engine/android/src")
+  // Gradle compiles `src/debug` into the debug build alone. A release build and React Native's
+  // `debugOptimized`, which falls back to the module's release, compile `src/release`.
+  const holders = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".kt"))
+    .filter((file) => /SoftwarePasskeys/.test(readFileSync(resolve(src, file), "utf8")))
+    .filter((file) => file !== "main/java/money/zk/walletengine/PasskeyStandIn.kt")
+  assert.deepEqual(holders, ["debug/java/money/zk/walletengine/SoftwarePasskeys.kt"])
+  assert.match(
+    readFileSync(resolve(src, "release/java/money/zk/walletengine/NoPasskeyStandIn.kt"), "utf8"),
+    /^internal val passkeyStandIn: PasskeyStandIn\? = null$/m,
+  )
+  const gradle = readFileSync(resolve(src, "../build.gradle"), "utf8")
+  assert.doesNotMatch(gradle, /src\/debug|buildTypes|matchingFallbacks/)
+  for (const [name, profile] of Object.entries<{ android: object }>(eas.build)) {
+    assert.deepEqual(Object.keys(profile.android).sort(), ["buildType", "image"], name)
+    assert.equal((profile.android as { buildType: string }).buildType, "app-bundle", name)
+  }
+})
+
+test("an Android software passkey answers only a localhost page on the sandbox, on an emulator", () => {
+  const read = (file: string) =>
+    readFileSync(resolve(app, "modules/wallet-engine/android/src", file), "utf8")
+  const passkeys = read("debug/java/money/zk/walletengine/SoftwarePasskeys.kt")
+  assert.match(
+    passkeys,
+    /rpId == "localhost" && Build\.HARDWARE in setOf\("ranchu", "goldfish"\)\n/,
+  )
+  assert.match(passkeys, /if \(!serves\(rpId\)\) return false/)
+  assert.match(passkeys, /optString\("network"\) == "sandbox"\n/)
+  // The prompt reaches it only through `standIn`, which asks `answers` first.
+  const prompt = read("main/java/money/zk/walletengine/PasskeyPrompt.kt")
+  assert.match(prompt, /passkeyStandIn\?\.takeIf \{ it\.answers\(rpId\) \}/)
+  assert.equal(prompt.match(/passkeyStandIn/g)?.length, 1)
+  // A backup passkey's request still goes to Android.
+  assert.match(prompt, /val standIn = if \(backup == null\) standIn\(request\.rpId\) else null\n/)
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {

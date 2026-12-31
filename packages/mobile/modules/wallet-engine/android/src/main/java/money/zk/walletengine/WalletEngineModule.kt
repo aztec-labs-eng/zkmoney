@@ -192,6 +192,11 @@ class WalletEngineModule : Module() {
       PasskeyRequest.bundled(context)?.rpId
     }
 
+    /** Whether this build has software passkeys, which stand in for Android's (`PasskeyStandIn`). */
+    Function("softwarePasskeys") {
+      passkeyStandIn?.serves(PasskeyRequest.bundled(context)?.rpId) == true
+    }
+
     /** The accounts the phone remembers,
      * `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
      * JSON, the last used first. Read at once, so the app can offer them on its first frame. */

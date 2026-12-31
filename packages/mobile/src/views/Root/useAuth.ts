@@ -57,6 +57,7 @@ interface Options {
   /** The launch may ask the remembered account's passkey by itself. */
   askEarly: boolean
   testPasskey?: PasskeyAssertion
+  softwarePasskeys?: boolean
   pages: Pages
 }
 
@@ -64,7 +65,14 @@ interface Options {
  * Signing in, signing up and logging out: where each stands, what the welcome and its sheets show
  * of it, and what their buttons do.
  */
-export function useAuth({ engine, state, askEarly, testPasskey, pages }: Options) {
+export function useAuth({
+  engine,
+  state,
+  askEarly,
+  testPasskey,
+  softwarePasskeys,
+  pages,
+}: Options) {
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   /** The last account used: the launch asks its passkey, and the phone may keep its Face ID copy. */
   const last = remembered[0]
@@ -104,7 +112,7 @@ export function useAuth({ engine, state, askEarly, testPasskey, pages }: Options
   if (signedIn && choosing) setChoosing(undefined)
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
-  const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey, softwarePasskeys)
   const note = routeNote(state?.network, route)
   // Nothing signs in before the page names its network, so the ask, and the welcome's buttons, wait
   // for the page's first state.

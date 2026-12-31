@@ -25,24 +25,28 @@ export function recordedPasskey(json: string | undefined): PasskeyAssertion | un
   return answer as PasskeyAssertion
 }
 
-/** How a build signs in: iOS asks for a passkey, or a recorded answer stands in. */
+/** How a build signs in: the phone asks for a passkey, or a recorded answer stands in. */
 export type SignInRoute = { kind: "prompt" } | { kind: "recorded"; answer: PasskeyAssertion }
 
 /**
  * Undefined for a build that cannot sign in, and before the page names its network. iOS asks only
  * under a domain that names the app, which `localhost` cannot, so a sandbox build falls back to a
- * development build's recorded answer. A recorded answer holds the PRF outputs that derive an
- * account's master key, so none opens mainnet, where the account holds real money.
+ * development build's recorded answer, then to the software passkeys a simulator's native module
+ * answers the same prompt with. Both hold what derives an account's master key in the clear, so
+ * neither opens mainnet, where the account holds real money.
  */
 export function signInRoute(
   domain: string | undefined,
   network: string | undefined,
   recorded: PasskeyAssertion | undefined,
+  software = false,
 ): SignInRoute | undefined {
   if (network === undefined) return undefined
   if (domain && domain !== "localhost") return { kind: "prompt" }
   if (network === "mainnet") return undefined
-  return recorded && { kind: "recorded", answer: recorded }
+  if (recorded) return { kind: "recorded", answer: recorded }
+  if (software && domain === "localhost" && network === "sandbox") return { kind: "prompt" }
+  return undefined
 }
 
 /** The line under the way in's buttons on how this build signs in. */
