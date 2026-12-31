@@ -56,6 +56,7 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
       PLYG_V5_ARCHIVE_NODE_URL: "https://v5-archive.example.com",
       VITE_NODE_URL: "https://wrong-dev.example.com",
       VITE_ZKMONEY_API_URL: "/svc/usage",
+      VITE_PUBLIC_SOCIAL_BANNER: "true",
       VITE_PASSKEY_RP_ID: "dev.zk.money",
     }
     const build = (nodeUrl: string) => {
@@ -76,6 +77,7 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
     assert.equal(baked.VITE_ZKMONEY_API_URL, "")
+    assert.equal(baked.VITE_PUBLIC_SOCIAL_BANNER, "false")
     const overridden = build("https://other-rollup.example.com")
     assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
     assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)

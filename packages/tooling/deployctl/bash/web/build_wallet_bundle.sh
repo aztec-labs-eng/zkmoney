@@ -9,6 +9,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${HERE}/../lib/web_common.sh"
 load_wallet_target_env "${1:?target required}"
+if [ "${TARGET}" = prod ]; then
+  export VITE_PUBLIC_SOCIAL_BANNER=true
+else
+  export VITE_PUBLIC_SOCIAL_BANNER=false
+fi
 # A run that composed this release's profile bakes that file: the bytes it publishes.
 if [ -n "${BAKE_PROFILE_DIR:-}" ]; then
   VITE_BAKED_CONFIG_PROFILE_FILE="$(cd "${BAKE_PROFILE_DIR}" && pwd)/${VITE_CONFIG_EXPECTED_PROFILE_ID}.json"

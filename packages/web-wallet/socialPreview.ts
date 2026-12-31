@@ -57,13 +57,12 @@ function copyFor(url: string | undefined): PreviewCopy {
 
 /**
  * Fills index.html's card and emits the route pages, so a crawler reads the card from the HTML it
- * fetches. Chat apps need an absolute image URL, and the wallet host is not known at build time
- * everywhere (previews, local): the image is served from VITE_SITE_ORIGIN when set, else from a
- * relative path, and the card degrades to text. Desktop builds emit no route pages: the launcher injects its globals
- * into index.html only.
+ * fetches. Production uses the public marketing banner. Other builds use their own image.
+ * Desktop builds emit no route pages: the launcher injects its globals into index.html only.
  */
 export function socialPreview(env: Record<string, string>): Plugin {
   const origin = (env.VITE_SITE_ORIGIN ?? "").replace(/\/$/, "")
+  const publicBanner = env.VITE_PUBLIC_SOCIAL_BANNER === "true"
   const desktop = env.VITE_DESKTOP_BUILD === "true"
   return {
     name: "social-preview",
@@ -74,7 +73,9 @@ export function socialPreview(env: Record<string, string>): Plugin {
       // placeholder under the page's path.
       order: "pre",
       handler(html, ctx) {
-        const withImage = html.replaceAll("__OG_IMAGE_URL__", `${origin}/og.png`)
+        const withImage = html
+          .replaceAll("__OG_IMAGE_URL__", publicBanner ? "https://zk.money/og.png" : `${origin}/og.png`)
+          .replaceAll("__OG_IMAGE_HEIGHT__", publicBanner ? "630" : "600")
         return ctx.server ? withCopy(withImage, copyFor(ctx.originalUrl)) : withImage
       },
     },
