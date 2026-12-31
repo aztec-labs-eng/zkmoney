@@ -6,6 +6,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@obsidion/contracts"
+import { SponsorShortfallError } from "../../obsidion/sponsoredBatch.js"
 
 /**
  * How many notes and deposits the oxide token spends per call, from the vendored contract
@@ -125,6 +126,7 @@ export async function readSpendShape(
  */
 export const SPEND_ENVELOPE_REFUSALS: readonly RegExp[] = [
   /Balance too low/,
+  // The ClaimFPC's assertion; the wallet's own refusal is a `SponsorShortfallError`.
   /cost above the allowance/,
   /(l2|da) gas (limit|used)/i,
   /out of gas/i,
@@ -136,6 +138,7 @@ export function isSpendEnvelopeRefusal(err: unknown): boolean {
   let current: unknown = err
   while (current && typeof current === "object" && !seen.has(current)) {
     seen.add(current)
+    if (current instanceof SponsorShortfallError) return true
     const message = (current as { message?: unknown }).message
     if (typeof message === "string" && SPEND_ENVELOPE_REFUSALS.some((re) => re.test(message))) {
       return true

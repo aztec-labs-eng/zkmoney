@@ -7,6 +7,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@obsidion/contracts"
+import { SponsorShortfallError } from "../../../src/obsidion/sponsoredBatch.js"
 import {
   SPEND_LADDER,
   SPEND_SHAPE_ATTEMPTS,
@@ -153,6 +154,11 @@ describe("isSpendEnvelopeRefusal", () => {
     }
   })
 
+  it("recognizes the wallet's own refusal of a batch out of gas, whatever its words", () => {
+    const refusal = new SponsorShortfallError("sponsorship.feesTooHigh", "reworded", undefined)
+    expect(isSpendEnvelopeRefusal(new Error("refused", { cause: refusal }))).toBe(true)
+  })
+
   it("looks through the cause chain, once", () => {
     const inner = new Error("Balance too low")
     expect(isSpendEnvelopeRefusal(new Error("simulation failed", { cause: inner }))).toBe(true)
@@ -164,6 +170,8 @@ describe("isSpendEnvelopeRefusal", () => {
   it("reports anything else", () => {
     expect(isSpendEnvelopeRefusal(new Error("Cannot satisfy constraint"))).toBe(false)
     expect(isSpendEnvelopeRefusal(new Error("Nullifier already exists"))).toBe(false)
+    expect(isSpendEnvelopeRefusal(new Error("Assertion failed: allowance exhausted"))).toBe(false)
+    expect(isSpendEnvelopeRefusal(new Error("Assertion failed: L2 fee above the cap"))).toBe(false)
     expect(isSpendEnvelopeRefusal(undefined)).toBe(false)
     expect(isSpendEnvelopeRefusal(42)).toBe(false)
   })
