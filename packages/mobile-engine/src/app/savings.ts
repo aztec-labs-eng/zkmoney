@@ -177,13 +177,18 @@ const landed = (move: RebuiltMove, readAt: number) =>
   isMoveSettled(move) && (move.phase !== "claimed" || readAt >= (move.endTime ?? 0))
 
 /**
- * Whether the Wallet's balance, read at `readAt`, holds every rebuilt move out of Savings. Another
- * device may have claimed it, and this phone's private data lacks it until this one does.
+ * Whether the Wallet's balance, read at `readAt`, holds every rebuilt move out of Savings whose
+ * money came back. Another device may have claimed it, and this phone's private data lacks it until
+ * this one does. As far as Ethereum has been searched, a `burned` move's money is not back on any
+ * device, and it may never be, so it holds nothing up.
  */
 export const movesBackLanded = (moves: readonly RebuiltMove[], readAt: number): boolean =>
   moves.every(
     (move) =>
-      move.replayedFrom === undefined || landsIn(move) !== undefined || landed(move, readAt),
+      move.replayedFrom === undefined ||
+      landsIn(move) !== undefined ||
+      move.phase === "burned" ||
+      landed(move, readAt),
   )
 
 /**

@@ -81,6 +81,7 @@ describe("the Wallet's balance while past deposits are read", () => {
     expect(balance.get()).toMatchObject({ complete: false, rebuilding: true })
     for (const { name, move, known } of [
       { name: "still landing", move: MOVE_BACK, known: false },
+      { name: "not back yet", move: { ...MOVE_BACK, phase: "burned" as const }, known: true },
       {
         name: "claimed after the balance was read",
         move: { ...MOVE_BACK, phase: "claimed" as const, endTime: READ_AT + 1 },
