@@ -4,7 +4,7 @@
  * it once per page over the resolved config, so every front reads the same facts.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import { claimBaseFee, MULTICALL3_ADDRESS, type RelayQuoteReads } from "@obsidion/sdk"
 import {
   createPublicClient,
   http,
@@ -45,6 +45,9 @@ export const PAYER_PREFIX = "webwallet.payer."
 
 /** How long a signup's resolver operator is reused before the registry is read again. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
+
+/** How long a claim's base fee is reused: five minutes barely move a figure over a day of blocks. */
+export const CLAIM_BASE_FEE_REUSE_MS = 5 * 60_000
 
 type SourceRollupFacts = NonNullable<ChainFactsConfig["sourceRollups"]>[number]
 
@@ -217,9 +220,19 @@ export interface PageChainCore extends ChainFacts, Pick<ChainReads, "scans"> {
   nodeGenerations: NodeGenerations
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
+  /** What L1 charges a relayer's claim, in wei per gas, which prices every relay request's tip. */
+  claimBaseFee: QueryEntry<bigint>
   /** `tag`'s Registry resolution, read again on every call. */
   resolveTag: TagResolver
 }
+
+/** What a relay quote reads: L1's fees now, and the claim's base fee the page keeps. */
+export const relayQuoteReads = (
+  chain: Pick<PageChainCore, "l1Client" | "claimBaseFee">,
+): RelayQuoteReads => ({
+  l1: chain.l1Client(),
+  claimBaseFee: () => chain.claimBaseFee.read(),
+})
 
 /**
  * The chain core over `config`, the L1 `client` its reads go through, and `primed`, the demo's
@@ -258,6 +271,11 @@ export function openPageChain(
         return oxideEnvOf(config, pinned, publicClient, record)
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,
+    })(),
+    /** Kept for {@link CLAIM_BASE_FEE_REUSE_MS}: every quote in that time shares one read. */
+    claimBaseFee: query<[], bigint>("claimBaseFee", {
+      load: () => claimBaseFee(client()),
+      stale: CLAIM_BASE_FEE_REUSE_MS,
     })(),
     resolveTag: async (tag, { fresh, signIn }) =>
       resolveTagViaRegistry(tag, {

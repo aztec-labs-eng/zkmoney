@@ -1,5 +1,10 @@
 /** The faster option's reads: this device's burn timing, the burn's checkpoint and its price. */
-import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
+import {
+  l1PublicClient,
+  relayQuoteReads,
+  type PageChainConfig,
+  type PageChainCore,
+} from "../page/pageChain"
 import { service, type Service } from "../runtime/service"
 import {
   WithdrawalSpeedupEstimator,
@@ -64,7 +69,7 @@ export const loadFasterWithdrawal = async (
   durations: BurnDurations,
   page: {
     config: Pick<PageChainConfig, "l1ChainId">
-    chain: Pick<PageChainCore, "l1Client">
+    chain: Pick<PageChainCore, "l1Client" | "claimBaseFee">
   },
   { estimator, wallet, maxLatencyTip }: FasterWithdrawalReads,
 ): Promise<FasterWithdrawalQuote> => {
@@ -73,7 +78,7 @@ export const loadFasterWithdrawal = async (
   const checkpoints = BigInt(estimate.checkpointIndex)
   const [usdPerEth, relay, cap] = await Promise.all([
     readEthUsd(chain.l1Client(), BigInt(config.l1ChainId)),
-    readRelayQuote(wallet.node, chain.l1Client()),
+    readRelayQuote(wallet.node, relayQuoteReads(chain)),
     maxLatencyTip(),
   ])
   return {

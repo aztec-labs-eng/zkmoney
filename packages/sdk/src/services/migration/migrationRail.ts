@@ -9,6 +9,7 @@ import {
   buildClaimSubscribePayload,
 } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { RelayQuoteReads } from "../../relay/relayQuote.js"
 import {
   buildSponsoredRelays,
   type PlannedRelay,
@@ -22,6 +23,7 @@ export interface UpgradeRailOptions {
   wallet: ObsidionWallet
   /** L1: a relay request is priced at its fees. */
   client: PublicClient
+  claimBaseFee: RelayQuoteReads["claimBaseFee"]
   rail: UpgradeRailContext
   /** The gate's witness, for the batch that opens the allowance. Absent: another flow opens it. */
   gate?: () => Promise<MigrationGateWitness>
@@ -56,8 +58,13 @@ export class UpgradeRail {
   async build(
     batch: UpgradeBatch,
   ): Promise<{ payload: ExecutionPayload; requests: RequestedRelay[] }> {
-    const { wallet, client, rail } = this.o
-    const requested = await buildSponsoredRelays(wallet, client, rail, batch.relays)
+    const { wallet, client, claimBaseFee, rail } = this.o
+    const requested = await buildSponsoredRelays(
+      wallet,
+      { l1: client, claimBaseFee },
+      rail,
+      batch.relays,
+    )
     const common = {
       fpcAddress: rail.fpcAddress,
       fpcArtifact: rail.fpcArtifact,

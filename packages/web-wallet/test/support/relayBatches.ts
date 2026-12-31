@@ -17,6 +17,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
   bundledNoticeboard,
+  claimBaseFee,
   getHardcodedArtifact,
   parseClaimFpcConfig,
   planSponsoredRelays,
@@ -139,6 +140,12 @@ export function relayL1(sipa: Address) {
   }
   return Object.assign(l1, { client: client as unknown as PublicClient })
 }
+
+/** What a page fakes to quote a relay on `l1`: its client and what a relayer's claim costs there. */
+export const l1Reads = <T extends Parameters<typeof claimBaseFee>[0]>(l1: T) => ({
+  l1Client: () => l1,
+  claimBaseFee: () => claimBaseFee(l1),
+})
 
 const CONFIG_FIELDS = encodeArguments(
   fpcArtifact.functions.find(({ name }) => name === "store_config")!,

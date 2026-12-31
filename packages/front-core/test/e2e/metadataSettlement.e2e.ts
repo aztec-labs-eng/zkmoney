@@ -43,6 +43,7 @@ import {
   migrationDirectCommitment,
   migrationSipaCoordinates,
 } from "../../../sdk/src/services/migration/migrationDeposit.js"
+import { claimBaseFee } from "../../../sdk/src/relay/index.js"
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
@@ -228,6 +229,7 @@ describe.each(MODES)("metadata migration through aztec-relay's relayer", (mode) 
     const destination = migrationDestination(sandbox)
     const context = {
       client: publicClient,
+      claimBaseFee: () => claimBaseFee(publicClient),
       wallet,
       owner,
       destination,

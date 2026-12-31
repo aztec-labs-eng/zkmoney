@@ -34,7 +34,7 @@ import {
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { EXECUTOR } from "../../support/executor"
 import { assignReads, fakeReads } from "../../support/fakeReads"
-import { relaySponsor } from "../../support/relayBatches"
+import { l1Reads, relaySponsor } from "../../support/relayBatches"
 import { OXIDE_WITHDRAWER, portalDomain, releaseL1, releaseNode } from "../../support/releaseReads"
 import { setIdentity } from "../../support/identity"
 import { leaveTestPage, seedDeviceKeys, testCore } from "../../support/page"
@@ -559,7 +559,7 @@ describe("a restored registration keeps the terms it was signed on", () => {
                 oxideWithdrawer: OXIDE_WITHDRAWER,
               }),
               multiStepExecutor: async () => EXECUTOR,
-              l1Client: () => releaseL1(sipa as Address),
+              ...l1Reads(releaseL1(sipa as Address)),
               portalDomain: async () => portalDomain(TUPLE.portal),
             }),
           },

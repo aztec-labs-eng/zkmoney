@@ -26,6 +26,7 @@ import { oxideManifestEntries } from "@obsidion/core/oxide"
 import { FeeSplitterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   buildRelayParams,
+  claimBaseFee,
   identifyRelayRequest,
   priceRelay,
   readRelayQuote,
@@ -232,7 +233,7 @@ describe("aztec-relay on the sandbox", () => {
     })
     const sweeper = named(deployed.contractAddress ?? undefined, "MockSweeper")
     const id = toHex(randomBytes(32))
-    const quote = await readRelayQuote(node, l1)
+    const quote = await readRelayQuote(node, { l1, claimBaseFee: () => claimBaseFee(l1) })
     const params = buildRelayParams(
       {
         to: sweeper,

@@ -227,6 +227,7 @@ export async function createWebMetadataMigration(params: {
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     client,
+    claimBaseFee: () => pageChain.claimBaseFee.read(),
     scans: pageChain.scans,
     secretKey: keys.secretKey,
     namePortalRecipient: (await pageChain.oxideEnv.read()).env.namePortalRecipient,

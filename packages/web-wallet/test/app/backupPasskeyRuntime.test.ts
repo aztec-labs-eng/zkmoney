@@ -33,7 +33,7 @@ import { seedDeviceKeys, closeTestSession } from "../support/page"
 import { EXECUTOR } from "../support/executor"
 import { fakeReads } from "../support/fakeReads"
 import { holdingsOf } from "../support/holdings"
-import { allowanceReads, relayL1, relaySponsor } from "../support/relayBatches"
+import { allowanceReads, l1Reads, relayL1, relaySponsor } from "../support/relayBatches"
 import { openTestSession } from "../support/session"
 import { savedIdentity, setIdentity } from "../support/identity"
 import {
@@ -167,7 +167,7 @@ const READS = fakeReads({
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
   multiStepExecutor: async () => EXECUTOR,
   // The L1 a release request's quote reads.
-  l1Client: () => relayL1(OWNER).client,
+  ...l1Reads(relayL1(OWNER).client),
   portalDomain: async (portal: string) => portalDomain(portal),
   oxideEnv: async () => ({
     resolver: { owner: `0x${"0d".repeat(20)}` },

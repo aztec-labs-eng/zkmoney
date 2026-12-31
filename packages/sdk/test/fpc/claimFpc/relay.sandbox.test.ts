@@ -96,7 +96,7 @@ describe("ClaimFPC: relays through aztec-relay (e2e)", () => {
     sweeper: Address = relay.sweeper,
   ): Promise<{ id: Hex; params: RelayRequestParams; relay: ClaimFpcRelayCall }> => {
     const id = toHex(randomBytes(32))
-    const price = priceRelay(await readRelayQuoteInputs(relay.l1, relay.rollup), {
+    const price = priceRelay(await readRelayQuoteInputs(relay.quoteReads, relay.rollup), {
       waitsForProof: false,
       withLatencyTip: false,
     })

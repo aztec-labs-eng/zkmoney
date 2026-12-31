@@ -15,6 +15,7 @@ import type { TrackedRelay } from "@obsidion/core/types"
 import { keccak256, toHex, type Address, type Hex } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { relayEnded } from "../../relay/relayExpiry.js"
+import type { RelayQuoteReads } from "../../relay/relayQuote.js"
 import { MAX_MIGRATION_RESENDS } from "./FrozenMetadataMigrationSource.js"
 import {
   checkRecordUpdate,
@@ -137,6 +138,8 @@ export interface MigrationSourceQuote {
 export interface MetadataMigrationServiceOptions
   extends Pick<MigrationDestinationContext, "client" | "destination"> {
   wallet: ObsidionWallet
+  /** What `client`'s L1 charges a relayer's claim, which prices a relay request. */
+  claimBaseFee: RelayQuoteReads["claimBaseFee"]
   /** Ordinary deposits can preserve an asset after the fee-token registration update. */
   depositDestination?: MigrationDestinationContext["destination"]
   /**
@@ -180,14 +183,15 @@ export class MetadataMigrationService {
   private readonly registered: UpgradeRail
 
   constructor(private readonly options: MetadataMigrationServiceOptions) {
-    const { wallet, client } = options
+    const { wallet, client, claimBaseFee } = options
     this.migration = new UpgradeRail({
       wallet,
       client,
+      claimBaseFee,
       rail: options.migration,
       gate: options.migrationGate,
     })
-    this.registered = new UpgradeRail({ wallet, client, rail: options.registered })
+    this.registered = new UpgradeRail({ wallet, client, claimBaseFee, rail: options.registered })
   }
 
   private get recordContext(): RecordUpdateContext {

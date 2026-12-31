@@ -7,7 +7,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { WithdrawalSpeedupEstimate } from "../../core/services/bridge/withdrawalSpeedup"
-import type { PageChainCore } from "../page/pageChain"
+import { relayQuoteReads, type PageChainCore } from "../page/pageChain"
 import { FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS } from "./fasterWithdrawal"
 
 /** Where a faster burn lands: its checkpoint, and when it is finalizable without a tip. */
@@ -36,13 +36,13 @@ export function fasterLatency(
 export async function readReleaseOffer(
   deps: {
     wallet: Pick<ObsidionWallet, "node">
-    chain: Pick<PageChainCore, "l1Client" | "portalDomain">
+    chain: Pick<PageChainCore, "l1Client" | "claimBaseFee" | "portalDomain">
   },
   portal: Address,
   faster?: FasterBurn,
 ): Promise<ReleaseOffer> {
   const [quote, domain] = await Promise.all([
-    readRelayQuote(deps.wallet.node, deps.chain.l1Client()),
+    readRelayQuote(deps.wallet.node, relayQuoteReads(deps.chain)),
     deps.chain.portalDomain(portal).read(),
   ])
   return { quote, domain, latency: faster && fasterLatency(faster, quote) }

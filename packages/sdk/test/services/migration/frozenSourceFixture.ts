@@ -108,6 +108,7 @@ export async function frozenSourceFixture(
       migration: rail.rail,
       migrationGate: async () => GATE,
       client: rail.client,
+      claimBaseFee: rail.claimBaseFee,
       wallet: rail.wallet,
       batches: {
         get: async (id: string) => saved.get(id),

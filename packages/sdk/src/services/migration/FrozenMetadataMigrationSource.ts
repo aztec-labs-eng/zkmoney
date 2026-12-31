@@ -41,6 +41,7 @@ import {
 export interface MetadataMigrationSourceOptions
   extends Omit<MigrationDestinationContext, "recipient" | "recoveryAccount"> {
   wallet: MetadataMigrationServiceOptions["wallet"]
+  claimBaseFee: MetadataMigrationServiceOptions["claimBaseFee"]
   account: ObsidionAccount
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
@@ -307,6 +308,7 @@ const asksApproval = (kind?: FrozenRefundKind) => kind !== "escrow-note"
 type Options = Pick<
   MetadataMigrationSourceOptions,
   | "client"
+  | "claimBaseFee"
   | "wallet"
   | "destination"
   | "selfResolver"
@@ -430,6 +432,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     this.rail = new UpgradeRail({
       wallet: o.wallet,
       client: o.client,
+      claimBaseFee: o.claimBaseFee,
       rail: o.migration,
       gate: o.migrationGate,
     })

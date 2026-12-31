@@ -60,8 +60,6 @@ const L1 = {
   readContract: async () => 5_000_000n,
   getBlock: async () => ({ timestamp: NOW, baseFeePerGas: 90_000_000n }),
   estimateMaxPriorityFeePerGas: async () => 10_000_000n,
-  getBlockNumber: async () => 0n,
-  getFeeHistory: async () => ({ baseFeePerGas: [50_000_000n, 50_000_000n] }),
 }
 /** A node that names the rollup a relay's quote prices the fee asset on, and dates it. */
 const NODE = {
@@ -99,7 +97,7 @@ describe("useRegistrationSpeed", () => {
       contractService: {},
       sponsors: { rail: async () => ({ sponsor: { maxLatencyTip } }) } as never,
     })
-    assignReads(session.page.chain, { l1Client: () => L1 })
+    assignReads(session.page.chain, { l1Client: () => L1, claimBaseFee: () => 50_000_000n })
     Object.assign(session.page, { speedupEstimator: fixed("speedupEstimator", { estimate }) })
     // The session's own offer reads its own services, not the ones given here.
     Object.defineProperty(session, "fundingOffer", { value: fundingOffers(session) })

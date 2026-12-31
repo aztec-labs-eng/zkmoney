@@ -51,6 +51,7 @@ export interface RegistrationPageChain
       | "feeTokenBridgeTuple"
       | "sipaDeploymentTable"
       | "l1MulticallClient"
+      | "claimBaseFee"
       | "nodeGenerations"
     > {}
 

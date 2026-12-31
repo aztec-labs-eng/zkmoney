@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createPace } from "@obsidion/core/cadence"
 import {
   deploymentOfTuples,
   tableRowByPortal,
@@ -27,6 +28,7 @@ import {
   buildClaimSubscribePayload,
   buildSipaEvent,
   chainEpochDay,
+  claimBaseFee,
   claimFpcSpendable,
   depositSweepGasLimit,
   readDeploymentTable,
@@ -78,8 +80,10 @@ import {
   sipaSweepsOwed,
 } from "../../src/engine/deposits/sipaSweepTokens"
 import { l1PublicClient } from "../../src/engine/page/pageChain"
+import { queries } from "../../src/engine/runtime/query"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { memoryStore } from "../../src/engine/store/store"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits } from "../../src/oxide/sipaClaim"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"
@@ -103,6 +107,16 @@ const RELAY_BALANCE = 2n * ALLOWANCE
 
 /** The wallet's L1 client. */
 const l1 = l1PublicClient({ l1Chain: foundry, l1RpcUrl: process.env.SANDBOX_L1_RPC_URL! })
+const query = queries({
+  pace: createPace(),
+  visible: memoryStore(true).readonly,
+  now: () => Date.now(),
+})
+/** What a sweep request's quote reads of the wallet's page. */
+const chain = {
+  l1Client: () => l1,
+  claimBaseFee: query<[], bigint>("claimBaseFee", { load: () => claimBaseFee(l1) })(),
+}
 
 /** A row of the forwarding tables, and what a sender sends of its token to each address. */
 interface Bridge {
@@ -389,7 +403,7 @@ describe("deposit addresses that hold two row tokens", () => {
     { sipaAddress: sipa, sipaArgs, intent, resolution }: SelfResolvedSipa,
     relays?: BroadcastRelay[],
   ) {
-    const page = { chain: { l1Client: () => l1 }, now: Date.now }
+    const page = { chain, now: Date.now }
     const sipaFactory = set.depositSIPAFactory as Address
     const { intentData, intentHash, proofs } = intent
     const deployed = await readSipaDeployed(l1, sipa)

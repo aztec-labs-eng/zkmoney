@@ -454,7 +454,7 @@ describe("golden ticket: a paylink registers its recipient's name (e2e)", () => 
           }),
         maxRelays: 1,
       })
-      const sweep = await buildSponsoredRelays(holder, relay.l1, sponsor, plan.relays)
+      const sweep = await buildSponsoredRelays(holder, relay.quoteReads, sponsor, plan.relays)
       expect(sweep.requests).toHaveLength(1)
       const sweepRequest = sweep.requests[0]!
       await holder.sendTx(

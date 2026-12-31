@@ -19,6 +19,7 @@ import {
   REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -134,7 +135,7 @@ async function owing(held: Address[], set: SipaGeneration = TUPLE) {
   assignReads(session.page.chain, {
     oxideTuple: () => TUPLE,
     sipaDeploymentTable: () => feeRowTable(TUPLE, ["deposit"]),
-    l1Client: () => l1.client,
+    ...l1Reads(l1.client),
   })
   await seedSipaDeposit({
     sipaAddress: ADDRESS,

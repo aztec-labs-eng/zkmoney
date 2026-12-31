@@ -1,6 +1,7 @@
 import { feeAssetToEth } from "@aztec-relay/relay-lib"
 import { describe, expect, it } from "vitest"
 import {
+  claimBaseFee,
   priceLatencyTip,
   priceRelay,
   readRelayQuoteInputs,
@@ -139,19 +140,20 @@ describe("readRelayQuoteInputs", () => {
         return chain.ethPerFeeAsset
       },
     }
-    return { client: client as never, read }
+    const l1 = client as never
+    return { reads: { l1, claimBaseFee: () => claimBaseFee(l1) }, read }
   }
 
   it("reads the pending base fee, the priority fee, a cheap base fee and the rollup's price", async () => {
     // Ten blocks: the cheap base fee is the second lowest, the 10th percentile.
     const history = [9n, 3n, 8n, 1n, 7n, 6n, 5n, 4n, 2n, 10n].map((fee) => fee * GWEI)
-    const { client, read } = l1At({
+    const { reads, read } = l1At({
       history,
       pendingBaseFee: 11n * GWEI,
       ethPerFeeAsset: ETH_PER_AZTEC,
     })
 
-    expect(await readRelayQuoteInputs(client, ROLLUP)).toEqual({
+    expect(await readRelayQuoteInputs(reads, ROLLUP)).toEqual({
       baseFee: 11n * GWEI,
       priorityFee: 2n * GWEI,
       claimBaseFee: 2n * GWEI,
@@ -161,7 +163,7 @@ describe("readRelayQuoteInputs", () => {
   })
 
   it("refuses a rollup that reports no price", async () => {
-    const { client } = l1At({ history: [GWEI], pendingBaseFee: GWEI, ethPerFeeAsset: 0n })
-    await expect(readRelayQuoteInputs(client, ROLLUP)).rejects.toThrow(/no price for its fee asset/)
+    const { reads } = l1At({ history: [GWEI], pendingBaseFee: GWEI, ethPerFeeAsset: 0n })
+    await expect(readRelayQuoteInputs(reads, ROLLUP)).rejects.toThrow(/no price for its fee asset/)
   })
 })

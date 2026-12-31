@@ -104,6 +104,7 @@ async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeo
     namePortalRecipient: `0x${"00".repeat(31)}0e`,
     deposits: {} as never,
     client: {} as never,
+    claimBaseFee: async () => 1n,
     scans: { operatorRecords: () => ({ read: async () => [] } as never) },
     storage,
     lock: (fn) => fn(),

@@ -161,10 +161,9 @@ describe("planBridgeLeg on the executor", () => {
         l1Client: () => ({
           getBlock: async () => ({ baseFeePerGas: 4n }),
           estimateMaxPriorityFeePerGas: async () => 1n,
-          getBlockNumber: async () => 0n,
-          getFeeHistory: async () => ({ baseFeePerGas: [1n, 1n] }),
           readContract: async () => 10n ** 12n,
         }),
+        claimBaseFee: { read: async () => 1n },
         portalDomain: () => ({ read: async () => DOMAIN }),
       },
     },

@@ -27,6 +27,7 @@ import { feeRowTable } from "../../support/feeRowTable"
 import { closeTestSession, defaultConfig, seedDeviceKeys } from "../../support/page"
 import {
   relayContracts,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -154,7 +155,7 @@ async function signedUp({
     oxideTuple: () => tuple,
     feeTokenBridgeTuple: () => tuple,
     sipaDeploymentTable: () => table,
-    l1Client: () => l1.client,
+    ...l1Reads(l1.client),
   })
   const deps = {
     wallet,

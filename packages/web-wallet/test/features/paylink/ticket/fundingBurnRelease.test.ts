@@ -22,7 +22,7 @@ import {
   ticketBoundTerms,
 } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
-import { relaySponsor } from "../../../support/relayBatches"
+import { l1Reads, relaySponsor } from "../../../support/relayBatches"
 import {
   OXIDE_WITHDRAWER,
   portalDomain,
@@ -74,7 +74,7 @@ async function slice(
     oxideTuple: async () => TUPLE,
     multiStepExecutor: async () => EXECUTOR,
     portalDomain: async () => portalDomain(PORTAL),
-    l1Client: () => releaseL1(SIPA as Address),
+    ...l1Reads(releaseL1(SIPA as Address)),
   })
   await seedRegistration(registration)
   await seedRegistrationRail(registration, {

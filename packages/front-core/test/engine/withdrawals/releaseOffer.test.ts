@@ -50,11 +50,9 @@ describe("readReleaseOffer", () => {
       l1Client: () => ({
         getBlock: async () => ({ baseFeePerGas: FEES.baseFee }),
         estimateMaxPriorityFeePerGas: async () => FEES.priorityFee,
-        getBlockNumber: async () => 0n,
-        // The newest entry is the next block's, which a claim's base fee leaves out.
-        getFeeHistory: async () => ({ baseFeePerGas: [FEES.claimBaseFee, FEES.claimBaseFee] }),
         readContract: async () => FEES.ethPerFeeAsset,
       }),
+      claimBaseFee: { read: async () => FEES.claimBaseFee },
       portalDomain: (portal: string) => ({ read: async () => domainOf(portal as never) }),
     },
   } as never

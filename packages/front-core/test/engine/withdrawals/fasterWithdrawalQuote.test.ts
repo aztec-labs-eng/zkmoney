@@ -44,9 +44,6 @@ const l1 = () => {
     ),
     getBlock: vi.fn(async () => ({ timestamp: NOW, baseFeePerGas: FEES.baseFee })),
     estimateMaxPriorityFeePerGas: vi.fn(async () => FEES.priorityFee),
-    getBlockNumber: vi.fn(async () => 0n),
-    // The newest entry is the next block's, which a claim's base fee leaves out.
-    getFeeHistory: vi.fn(async () => ({ baseFeePerGas: [FEES.claimBaseFee, FEES.claimBaseFee] })),
   }
 }
 
@@ -80,7 +77,10 @@ describe("loadFasterWithdrawal", () => {
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
         config: { l1ChainId: 1 },
-        chain: { l1Client: () => client },
+        chain: {
+          l1Client: () => client,
+          claimBaseFee: { read: async () => FEES.claimBaseFee },
+        },
       } as never,
       { estimator: { estimate }, wallet: { node } as never, maxLatencyTip: async () => cap },
     )

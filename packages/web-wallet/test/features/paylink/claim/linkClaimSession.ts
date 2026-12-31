@@ -13,7 +13,7 @@ import { testAnalytics } from "../../../support/analytics"
 import { EXECUTOR, EXECUTOR_TUPLE } from "../../../support/executor"
 import { assignReads } from "../../../support/fakeReads"
 import { closeTestSession, testCore, testPage } from "../../../support/page"
-import { relaySponsor } from "../../../support/relayBatches"
+import { l1Reads, relaySponsor } from "../../../support/relayBatches"
 import {
   OXIDE_WITHDRAWER,
   portalDomain,
@@ -66,7 +66,7 @@ export function openLinkSession(): void {
     txAmountCap: async () => TX_AMOUNT_CAP,
     multiStepExecutor: async () => EXECUTOR,
     portalDomain: async () => portalDomain(PORTAL),
-    l1Client: () => L1,
+    ...l1Reads(L1),
   })
   Object.assign(page.sponsors, { context: async () => REGISTERED })
   allowance.granted = REGISTERED.allowance

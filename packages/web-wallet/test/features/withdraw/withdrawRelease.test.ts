@@ -30,7 +30,7 @@ import { fakeReads } from "../../support/fakeReads"
 import { closeTestSession, testCore, testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
-import { allowanceReads, relaySponsor } from "../../support/relayBatches"
+import { allowanceReads, l1Reads, relaySponsor } from "../../support/relayBatches"
 import { OXIDE_WITHDRAWER, portalDomain, releaseL1, releaseNode } from "../../support/releaseReads"
 
 const PORTAL = getAddress(`0x${"70".repeat(20)}`)
@@ -117,7 +117,7 @@ function open(over: Over = {}) {
       portalDomain: () => portalDomain(PORTAL),
       multiStepExecutor: async () => EXECUTOR,
       withdrawalRails: () => null,
-      l1Client: () => releaseL1(ACCOUNT),
+      ...l1Reads(releaseL1(ACCOUNT)),
     }),
   )
   Object.assign(page, {

@@ -32,6 +32,7 @@ import type { L1Call } from '@obsidion/l1-contracts/l1_call.js';
 import {
   type ReleaseDeployment,
   buildRelayParams,
+  claimBaseFee,
   identifyRelayRequest,
   priceRelay,
   readRelayQuote,
@@ -374,7 +375,11 @@ export class RelayHarness {
 
   /** The wallet's price and deadline of a request at the current L1 fees. One with a precondition waits for a proof. */
   private async quote(waitsForProof: boolean) {
-    const quote = await readRelayQuote(this.rollupSetup.context.aztecNode, this.l1);
+    const { l1 } = this;
+    const quote = await readRelayQuote(this.rollupSetup.context.aztecNode, {
+      l1,
+      claimBaseFee: () => claimBaseFee(l1),
+    });
     return {
       price: priceRelay(quote.inputs, { waitsForProof, withLatencyTip: false }),
       deadline: relayDeadline(quote.chainNow),

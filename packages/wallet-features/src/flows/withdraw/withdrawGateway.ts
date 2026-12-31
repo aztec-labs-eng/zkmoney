@@ -137,7 +137,8 @@ export interface BurnSettlement {
 /** What a settlement reads: the node and the L1 behind its release offer, and a faster burn's timing. */
 export type SettlementSession = Pick<Session, "wallet" | "burnDurations"> & {
   page: {
-    chain: MultiStepExecutorReads & Pick<Page["chain"], "l1Client" | "portalDomain">
+    chain: MultiStepExecutorReads &
+      Pick<Page["chain"], "l1Client" | "claimBaseFee" | "portalDomain">
     speedupEstimator: Service<Pick<WithdrawalSpeedupEstimator, "estimate">>
   }
 }

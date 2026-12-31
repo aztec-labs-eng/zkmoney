@@ -46,6 +46,7 @@ import {
   RELAY_DEADLINE,
   relayContracts,
   relayedCall,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -292,7 +293,7 @@ async function owing({
     oxideTuple: () => TUPLE,
     feeTokenBridgeTuple: () => TUPLE,
     sipaDeploymentTable: () => feeRowTable(TUPLE, ["registration"]),
-    l1Client: () => l1.client,
+    ...l1Reads(l1.client),
   })
   const record = pendingRecord({
     sipaAddress: SIPA,

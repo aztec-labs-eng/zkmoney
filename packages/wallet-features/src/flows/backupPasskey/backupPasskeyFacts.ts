@@ -12,6 +12,7 @@ import {
   operationIndex,
   unreadDeposits,
   preauthorizedTransfers,
+  relayQuoteReads,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type BackupAddQuote,
@@ -27,6 +28,7 @@ import {
   type KeyedSession,
   type Loaded,
   type PageChainConfig,
+  type PageChainCore,
   type Query,
   type QueryFactory,
   type Session,
@@ -118,7 +120,7 @@ type ChainReadsSession = KeyedSession &
   Pick<Session, "wallet" | "contractService"> & {
     page: {
       config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
-      chain: MoveReads & MultiStepExecutorReads
+      chain: MoveReads & MultiStepExecutorReads & Pick<PageChainCore, "l1Client" | "claimBaseFee">
     }
   }
 
@@ -146,7 +148,7 @@ export async function readChainReads(
         getOxideToken(wallet, contractService, token),
       ),
     ),
-    readRelayQuote(wallet.node, client),
+    readRelayQuote(wallet.node, relayQuoteReads(chain)),
   ])
   const charge = backupAddCharge(quote, {
     chainId: BigInt(config.l1Chain.id),

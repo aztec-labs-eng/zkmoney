@@ -10,10 +10,11 @@ import {
   LATENCY_TIP_GAS_ALLOWANCE,
   PROOF_BASE_GAS,
   PROOF_GAS_PER_CHECKPOINT,
-  claimBaseFee,
   ethToFeeAsset,
 } from "@aztec-relay/relay-lib"
 import { parseAbi, type Address, type PublicClient } from "viem"
+
+export { claimBaseFee } from "@aztec-relay/relay-lib"
 
 /** What a quote reads from L1. Fees are in wei per gas. */
 export interface RelayQuoteInputs {
@@ -21,35 +22,39 @@ export interface RelayQuoteInputs {
   baseFee: bigint
   /** The priority fee that a transaction sent now would pay. */
   priorityFee: bigint
-  /** `claimBaseFee` of `@aztec-relay/relay-lib`: a cheap base fee of the last day. */
+  /** {@link claimBaseFee}: a cheap base fee of the last day. */
   claimBaseFee: bigint
   /** The rollup's `getEthPerFeeAsset`. */
   ethPerFeeAsset: bigint
+}
+
+/** What a quote reads its inputs through. */
+export interface RelayQuoteReads {
+  l1: Pick<PublicClient, "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">
+  /**
+   * {@link claimBaseFee} of that L1. It reads a day of blocks in several calls, one after another,
+   * and barely moves in minutes, so a caller that quotes often keeps it.
+   */
+  claimBaseFee(): Promise<bigint>
 }
 
 const ROLLUP_ABI = parseAbi(["function getEthPerFeeAsset() view returns (uint256)"])
 
 /** Reads a quote's inputs from L1. `rollup` is the Aztec rollup, which prices the fee asset. */
 export async function readRelayQuoteInputs(
-  l1: Pick<
-    PublicClient,
-    | "getBlock"
-    | "getBlockNumber"
-    | "getFeeHistory"
-    | "estimateMaxPriorityFeePerGas"
-    | "readContract"
-  >,
+  reads: RelayQuoteReads,
   rollup: Address,
 ): Promise<RelayQuoteInputs> {
-  const [pending, priorityFee, claim, ethPerFeeAsset] = await Promise.all([
+  const { l1 } = reads
+  const [pending, priorityFee, claimBaseFee, ethPerFeeAsset] = await Promise.all([
     l1.getBlock({ blockTag: "pending" }),
     l1.estimateMaxPriorityFeePerGas(),
-    claimBaseFee(l1),
+    reads.claimBaseFee(),
     l1.readContract({ address: rollup, abi: ROLLUP_ABI, functionName: "getEthPerFeeAsset" }),
   ])
   // A price of zero would price every relay at infinity.
   if (ethPerFeeAsset <= 0n) throw new Error(`rollup ${rollup} reports no price for its fee asset`)
-  return { baseFee: pending.baseFeePerGas ?? 0n, priorityFee, claimBaseFee: claim, ethPerFeeAsset }
+  return { baseFee: pending.baseFeePerGas ?? 0n, priorityFee, claimBaseFee, ethPerFeeAsset }
 }
 
 /** The AZTEC a request offers, in base units. */

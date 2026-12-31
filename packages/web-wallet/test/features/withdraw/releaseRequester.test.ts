@@ -49,6 +49,7 @@ import {
   REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -119,7 +120,7 @@ function open(rail: () => Promise<ClaimSponsorContext> = async () => RAIL) {
   let spendable = RAIL.allowance
   const { wallet, sent } = relayWallet(allowanceReads(() => spendable))
   const session = openTestSession({ sponsors: { context: rail } })
-  assignReads(session.page.chain, { l1Client: () => relayL1(PORTAL).client })
+  assignReads(session.page.chain, l1Reads(relayL1(PORTAL).client))
   const services = {
     wallet,
     account: { getAddress: () => USER } as unknown as ObsidionAccount,
@@ -292,7 +293,7 @@ describe("a batch's Operation", () => {
       },
     })
     const session = openTestSession({ sponsors: { context: async () => RAIL } })
-    assignReads(session.page.chain, { l1Client: () => relayL1(PORTAL).client })
+    assignReads(session.page.chain, l1Reads(relayL1(PORTAL).client))
     const account = { getAddress: () => USER } as unknown as ObsidionAccount
     const contractService = relayContracts as unknown as ContractService
     const { record } = owed(1, 0, { startTime: NOW - 86_400_000, relay: OWN_REQUEST })

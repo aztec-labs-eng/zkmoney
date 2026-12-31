@@ -134,6 +134,7 @@ export async function accountUpdateFixture({
         node: { ...shared.wallet.node, getNodeInfo: async () => ({ rollupVersion: 5 }) },
       },
       client,
+      claimBaseFee: shared.claimBaseFee,
       destination,
       owner: ACCOUNT,
       record,

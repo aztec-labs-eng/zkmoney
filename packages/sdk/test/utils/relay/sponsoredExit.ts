@@ -18,7 +18,7 @@ import {
 } from "../../../src/feePaymentMethod/claimFpc/claimFpcConfig.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { readRelayQuote } from "../../../src/relay/index.js"
+import { claimBaseFee, readRelayQuote, type RelayQuoteReads } from "../../../src/relay/index.js"
 import {
   hasClaimFpcAllowance,
   registerSponsorFpc,
@@ -118,8 +118,9 @@ export async function exitSponsor(
 /** What a burn offers its release now: the L1 fees and chain time, and its portal's `domain`. */
 export async function readExitOffer(
   node: Parameters<typeof readRelayQuote>[0],
-  l1: Parameters<typeof readRelayQuote>[1],
+  l1: RelayQuoteReads["l1"] & Parameters<typeof claimBaseFee>[0],
   domain: PortalDomain,
 ): Promise<ReleaseOffer> {
-  return { quote: await readRelayQuote(node, l1), domain }
+  const reads = { l1, claimBaseFee: () => claimBaseFee(l1) }
+  return { quote: await readRelayQuote(node, reads), domain }
 }

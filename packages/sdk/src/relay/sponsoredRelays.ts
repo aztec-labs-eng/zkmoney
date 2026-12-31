@@ -24,6 +24,7 @@ import {
   readRelayQuoteInputs,
   relayerPrice,
   type RelayQuoteInputs,
+  type RelayQuoteReads,
 } from "./relayQuote.js"
 import {
   buildRelayParams,
@@ -74,7 +75,7 @@ export interface SponsoredRelays {
 /** Reads a quote: the L1 fees, the fee asset's price and the L2 chain's time. */
 export async function readRelayQuote(
   node: Pick<AztecNode, "getL1ContractAddresses" | "getBlockData">,
-  l1: Parameters<typeof readRelayQuoteInputs>[0],
+  reads: RelayQuoteReads,
 ): Promise<RelayQuote> {
   const [addresses, latest] = await Promise.all([
     node.getL1ContractAddresses(),
@@ -82,7 +83,7 @@ export async function readRelayQuote(
   ])
   if (!latest) throw new Error("the node has no L2 block to date a relay request by")
   return {
-    inputs: await readRelayQuoteInputs(l1, addresses.rollupAddress.toString() as Address),
+    inputs: await readRelayQuoteInputs(reads, addresses.rollupAddress.toString() as Address),
     chainNow: latest.header.globalVariables.timestamp,
   }
 }
@@ -302,11 +303,11 @@ export async function registerRelayLedger(
 /** The quote read now, with the FPC's RelayLedger registered in the PXE. */
 export async function readSponsoredRelayQuote(
   wallet: Pick<ObsidionWallet, "pxe" | "node">,
-  l1: Parameters<typeof readRelayQuote>[1],
+  reads: RelayQuoteReads,
   sponsor: Pick<RelaySponsor, "config">,
 ): Promise<RelayQuote> {
   const [quote] = await Promise.all([
-    readRelayQuote(wallet.node, l1),
+    readRelayQuote(wallet.node, reads),
     registerRelayLedger(wallet, sponsor),
   ])
   return quote
@@ -318,13 +319,13 @@ export async function readSponsoredRelayQuote(
  */
 export async function buildSponsoredRelays(
   wallet: Pick<ObsidionWallet, "pxe" | "node">,
-  l1: Parameters<typeof readRelayQuote>[1],
+  reads: RelayQuoteReads,
   sponsor: RelaySponsor,
   relays: readonly PlannedRelay[],
   spendable = sponsor.allowance,
 ): Promise<SponsoredRelays> {
   if (relays.length === 0) return { calls: [], charge: 0n, requests: [] }
-  const quote = await readSponsoredRelayQuote(wallet, l1, sponsor)
+  const quote = await readSponsoredRelayQuote(wallet, reads, sponsor)
   try {
     return await planSponsoredRelays(sponsor, quote, relays, spendable)
   } catch (error) {

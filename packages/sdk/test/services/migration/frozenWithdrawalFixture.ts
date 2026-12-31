@@ -50,6 +50,7 @@ export async function frozenWithdrawalFixture(
     migration: rail.rail,
     migrationGate: async () => GATE,
     client: rail.client,
+    claimBaseFee: rail.claimBaseFee,
     wallet: rail.wallet,
   } as never)
   return { ...rail, source, held }

@@ -153,7 +153,7 @@ describe("ClaimFPC: a deposit address's sponsored publish and sweep (e2e)", () =
       maxRelays: 1,
     })
     const sponsor = fixtureSponsor(fpc, TEST_RAIL_REGISTERED)
-    return buildSponsoredRelays(sandbox.wallet, relay.l1, sponsor, plan.relays)
+    return buildSponsoredRelays(sandbox.wallet, relay.quoteReads, sponsor, plan.relays)
   }
 
   const railBatch = (rail: ClaimFpcRail, owner: ObsidionAccount, calls: FunctionCall[]) => ({

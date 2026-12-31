@@ -58,6 +58,7 @@ export interface MetadataMigrationSessionOptions {
   /** The profile's attestation recipient, which the record update's name notification names. */
   namePortalRecipient: Hex
   client: PublicClient
+  claimBaseFee: MetadataMigrationSourceOptions["claimBaseFee"]
   scans: DeploymentScans
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
@@ -77,7 +78,13 @@ export interface MetadataMigrationSessionOptions {
   source(
     context: Pick<
       MetadataMigrationSourceOptions,
-      "migration" | "migrationGate" | "selfResolver" | "token" | "owner" | "destination"
+      | "claimBaseFee"
+      | "migration"
+      | "migrationGate"
+      | "selfResolver"
+      | "token"
+      | "owner"
+      | "destination"
     > & {
       tokenService: TokenService
       /** The total the rail claimed from the direct deposits to `recipientCommitment`, which have no SIPA. */
@@ -193,6 +200,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   const context = {
     ...(await metadataMigrationContext(o.wallet, o.contracts, o.current, o.account.getAddress())),
+    claimBaseFee: o.claimBaseFee,
     migrationGate,
     selfResolver,
     owner,

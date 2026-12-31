@@ -44,6 +44,7 @@ import {
   REGISTERED_RELAY_DEADLINE,
   relayContracts,
   relayedCall,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -180,7 +181,7 @@ async function owing({
   assignReads(session.page.chain, {
     feeTokenBridgeTuple: () => TUPLE,
     sipaDeploymentTable: () => feeRowTable(TUPLE, ["add-passkey"]),
-    l1Client: () => l1.client,
+    ...l1Reads(l1.client),
     oxideEnv: () => ({ env: { factory: addr(13), ensDomain: "zk.money" } }),
   })
   const reported: {

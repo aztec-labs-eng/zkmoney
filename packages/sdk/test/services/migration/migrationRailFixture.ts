@@ -167,9 +167,7 @@ export async function migrationRailFixture({
   }
   const client = {
     getBlock: async () => ({ baseFeePerGas: chain.baseFee, timestamp: chain.now }),
-    // One block, whose history ends with the base fee of the next one.
     getBlockNumber: async () => 0n,
-    getFeeHistory: async () => ({ baseFeePerGas: [INPUTS.claimBaseFee, INPUTS.baseFee] }),
     estimateMaxPriorityFeePerGas: async () => INPUTS.priorityFee,
     // The rollup's fee asset price, and any portal's per-transaction cap.
     readContract: async ({ functionName }: { functionName: string }): Promise<unknown> =>
@@ -179,9 +177,10 @@ export async function migrationRailFixture({
       return {}
     },
   }
+  const claimBaseFee = async () => INPUTS.claimBaseFee
   /** What the relay client charges a batch on `on` for one request of `relay`, at L1's fees now. */
   const charge = async (relay: PlannedRelay, on = rail) => {
-    const quote = await readRelayQuote(wallet.node as never, client as never)
+    const quote = await readRelayQuote(wallet.node as never, { l1: client as never, claimBaseFee })
     return (await planSponsoredRelays(on, quote, [relay])).charge
   }
   /** Moves the device's clock and both chains' to `ms`. */
@@ -189,5 +188,5 @@ export async function migrationRailFixture({
     vi.setSystemTime(ms)
     chain.now = BigInt(Math.floor(ms / 1000))
   }
-  return { rail, railOf, wallet, client, chain, charge, at }
+  return { rail, railOf, wallet, client, claimBaseFee, chain, charge, at }
 }

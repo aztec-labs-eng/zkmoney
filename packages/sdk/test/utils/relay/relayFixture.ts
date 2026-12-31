@@ -46,7 +46,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { RelayReceipt } from "../../../src/relay/index.js"
+import { claimBaseFee, type RelayQuoteReads, type RelayReceipt } from "../../../src/relay/index.js"
 import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
 import { waitForBridgeMessage } from "../helper.js"
 
@@ -69,6 +69,8 @@ export interface RelayFixture {
   rollup: Address
   /** Signs the fixture's own L1 txs: the deploys, deposits and pushes. */
   l1: L1Client
+  /** What a request's quote reads, with nothing kept between quotes. */
+  quoteReads: RelayQuoteReads
   relayerAddress: Address
   /** One poll of the relayer: it finds new requests, runs what pays and claims what is proven. A
    *  relayer skips the requests mined before its first poll. */
@@ -185,6 +187,7 @@ export async function setupRelay(
     aztec: addresses.feeJuiceAddress.toString() as Address,
     rollup,
     l1,
+    quoteReads: { l1, claimBaseFee: () => claimBaseFee(l1) },
     relayerAddress: relayerAccount.address,
     pollRelayer: () => relayer.runOnce(),
   }

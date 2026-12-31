@@ -49,7 +49,7 @@ import { activeNamespace, switchSession } from "../../../src/session/session"
 import { fakeReads } from "../../support/fakeReads"
 import { closeTestSession, testCore, testPage } from "../../support/page"
 import { testQuery } from "../../support/query"
-import { allowanceReads, relayL1, relaySponsor } from "../../support/relayBatches"
+import { allowanceReads, l1Reads, relayL1, relaySponsor } from "../../support/relayBatches"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 import { OXIDE_WITHDRAWER, portalDomain, releaseNode } from "../../support/releaseReads"
@@ -181,7 +181,7 @@ function chainOf({ assets = [assetOn()], executor = EXECUTOR }: Over = {}) {
       portalDomain: () => portalDomain(PORTAL),
       teeSignerOfToken: async () => ({}),
       withdrawalRails: () => null,
-      l1Client: () => l1,
+      ...l1Reads(l1),
     }),
     {
       multiStepExecutor: async (tuple: OxideEnvTuple) =>

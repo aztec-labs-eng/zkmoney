@@ -3,7 +3,8 @@
  * Selecting the signup's resolver operator scans the deployment's whole operator log history, so
  * `oxideEnv` reuses one selection for a few minutes: the tag step starts it and the claim after
  * the passkey finds it. A failed scan is never kept. On every network the env names the profile's
- * recipient of the name message, which each derived deposit address commits to.
+ * recipient of the name message, which each derived deposit address commits to. Every relay quote
+ * shares one read of a day's fee history.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Chain, Hex, PublicClient } from "viem"
@@ -11,12 +12,16 @@ import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { readRelayQuote } from "@obsidion/sdk"
 import {
+  CLAIM_BASE_FEE_REUSE_MS,
   memoryBackend,
   memoryStore,
   openDatabase,
   openPageChain,
   queries,
+  relayQuoteReads,
   RESOLVER_OPERATOR_REUSE_MS,
   type PageChainConfig,
 } from "../../../src/engine"
@@ -116,6 +121,85 @@ describe("oxideEnv's resolver operator", () => {
       env: { resolverOperator: OPERATOR },
     })
     expect(getBlockNumber).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("a relay quote's reads", () => {
+  /** An L1 of one block, whose fees and whose fee history the test sets. */
+  const l1 = { baseFee: 20n, day: [7n], histories: 0, down: undefined as Error | undefined }
+  const feeClient = {
+    getBlock: async () => ({ baseFeePerGas: l1.baseFee }),
+    estimateMaxPriorityFeePerGas: async () => l1.baseFee / 10n,
+    readContract: async () => l1.baseFee * 100n,
+    getBlockNumber: async () => BigInt(l1.day.length - 1),
+    // The newest entry is the next block's, which a claim's base fee leaves out.
+    getFeeHistory: async () => {
+      l1.histories++
+      if (l1.down) throw l1.down
+      return { baseFeePerGas: [...l1.day, l1.baseFee] }
+    },
+  } as unknown as PublicClient
+  const node = {
+    getL1ContractAddresses: async () => ({ rollupAddress: EthAddress.fromString(OPERATOR) }),
+    getBlockData: async () => ({ header: { globalVariables: { timestamp: 1n } } }),
+  } as never
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    Object.assign(l1, { baseFee: 20n, day: [7n], histories: 0, down: undefined })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const quotes = () => {
+    const chain = openPageChain(
+      CONFIG,
+      {
+        query: queries({
+          pace: createPace(),
+          visible: memoryStore(true).readonly,
+          now: () => Date.now(),
+        }),
+        database: openDatabase(memoryBackend()),
+        client: () => feeClient,
+        liveProfilePortal: async () => CONFIG.oxideProfile.portal,
+      },
+      { tuple: TUPLE },
+    )
+    return async () => (await readRelayQuote(node, relayQuoteReads(chain))).inputs
+  }
+
+  it("read a day's fee history once in five minutes, and L1's own fees for every quote", async () => {
+    const quote = quotes()
+    const [first] = await Promise.all([quote(), quote()])
+    expect(first).toEqual({
+      baseFee: 20n,
+      priorityFee: 2n,
+      claimBaseFee: 7n,
+      ethPerFeeAsset: 2_000n,
+    })
+
+    Object.assign(l1, { baseFee: 50n, day: [9n] })
+    vi.setSystemTime(Date.now() + CLAIM_BASE_FEE_REUSE_MS - 1)
+    expect(await quote()).toEqual({
+      baseFee: 50n,
+      priorityFee: 5n,
+      claimBaseFee: 7n,
+      ethPerFeeAsset: 5_000n,
+    })
+    expect(l1.histories).toBe(1)
+
+    vi.setSystemTime(Date.now() + 1)
+    expect(await quote()).toMatchObject({ claimBaseFee: 9n })
+  })
+
+  it("keep no failed read of the fee history", async () => {
+    const quote = quotes()
+    const down = (l1.down = new Error("rpc down"))
+    await expect(quote()).rejects.toBe(down)
+    l1.down = undefined
+    expect(await quote()).toMatchObject({ claimBaseFee: 7n })
   })
 })
 

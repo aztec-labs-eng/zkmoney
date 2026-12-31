@@ -27,7 +27,7 @@ import {
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import { WalletError } from "../errors"
-import type { PageChainConfig } from "../page/pageChain"
+import { relayQuoteReads, type PageChainConfig, type PageChainCore } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 import { batchAllowance, type BatchSigner } from "../sponsorship/batchAllowance"
 import { relaysOwed, type BroadcastRelay } from "./broadcastRelays"
@@ -163,7 +163,7 @@ export interface RequestedSweeps extends Pick<SponsoredRelays, "calls" | "charge
  * price links nothing new (PI-2), and its allowance takes a month to refill.
  */
 export async function requestSipaSweeps(
-  page: { chain: { l1Client(): PublicClient }; now(): number },
+  page: { chain: Pick<PageChainCore, "l1Client" | "claimBaseFee">; now(): number },
   signer: BatchSigner,
   sponsor: ClaimSponsorContext,
   sweep: Omit<SipaSweepParams, "tokens">,
@@ -174,7 +174,7 @@ export async function requestSipaSweeps(
   const allowance = await batchAllowance(signer, sponsor)
   const priced = await buildSponsoredRelays(
     signer.wallet,
-    page.chain.l1Client(),
+    relayQuoteReads(page.chain),
     sponsor,
     plan.relays.map((relay, i) => ({ ...relay, attempt: owed[i]!.attempt })),
     sponsor.name === RAIL_REGISTRATION ? spendableNow(allowance) : undefined,

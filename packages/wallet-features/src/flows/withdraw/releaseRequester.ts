@@ -22,6 +22,7 @@ import {
   batchAllowance,
   coveredRelays,
   noteSubscribed,
+  relayQuoteReads,
   releaseRelay,
   trackSubmission,
   type OwedRelease,
@@ -91,7 +92,7 @@ export async function planReleaseRequests(
   const allowance = await batchAllowance({ wallet, account }, sponsor)
   const priced = await buildSponsoredRelays(
     wallet,
-    page.chain.l1Client(),
+    relayQuoteReads(page.chain),
     sponsor,
     burns.map(releaseRelay),
   )

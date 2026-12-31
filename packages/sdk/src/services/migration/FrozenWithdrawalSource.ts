@@ -14,7 +14,7 @@ import { trackedRelay, UpgradeRail } from "./migrationRail.js"
 
 type Options = Pick<
   MetadataMigrationSourceOptions,
-  "client" | "wallet" | "migration" | "migrationGate" | "owner"
+  "client" | "claimBaseFee" | "wallet" | "migration" | "migrationGate" | "owner"
 > & {
   /** The source's refund runtime. It needs no migration route. */
   runtime: FrozenMigrationRuntime
@@ -50,6 +50,7 @@ export class FrozenWithdrawalSource implements MetadataMigrationSource {
     this.rail = new UpgradeRail({
       wallet: o.wallet,
       client: o.client,
+      claimBaseFee: o.claimBaseFee,
       rail: o.migration,
       gate: o.migrationGate,
     })

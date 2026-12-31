@@ -51,6 +51,7 @@ import {
 } from "../../../support/registrationFixtures"
 import {
   relayContracts,
+  l1Reads,
   relayL1,
   relaySponsor,
   relayWallet,
@@ -220,7 +221,7 @@ async function ticketSignup({
     multiStepExecutor: async () => EXECUTOR,
     portalDomain: async () => portalDomain(PORTAL),
     sipaDeploymentTable: () => feeRowTable(TUPLE, ["registration"]),
-    l1Client: () => l1.client,
+    ...l1Reads(l1.client),
   })
   openLedgerSession({
     ...page,

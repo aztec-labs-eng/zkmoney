@@ -17,7 +17,7 @@ import { moveOperationId, movesPorts } from "@obsidion/wallet-features/flows/sav
 import { EXECUTOR, EXECUTOR_TUPLE } from "../../support/executor"
 import { assignReads } from "../../support/fakeReads"
 import { closeTestSession } from "../../support/page"
-import { relaySponsor } from "../../support/relayBatches"
+import { l1Reads, relaySponsor } from "../../support/relayBatches"
 import { OXIDE_WITHDRAWER, portalDomain, releaseL1, releaseNode } from "../../support/releaseReads"
 import { openTestSession } from "../../support/session"
 
@@ -93,7 +93,7 @@ async function open() {
     txAmountCap: async () => 4n * AMOUNT,
     multiStepExecutor: async () => EXECUTOR,
     portalDomain: async () => portalDomain(PORTAL),
-    l1Client: () => L1,
+    ...l1Reads(L1),
   })
   const ports = movesPorts(
     Object.create(session, {
