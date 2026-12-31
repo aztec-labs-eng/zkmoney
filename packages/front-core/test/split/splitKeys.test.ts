@@ -4,25 +4,33 @@ import { BN254_FR_MODULUS } from "@obsidion/core/constants"
 import { splitLinkKey, splitShareRequestId } from "../../src/core/split/splitKeys"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
+const MAINNET_V6 = "0xE37A2663Cc9c119BA41572C40fAb0bbb23a5402f"
+const SEPOLIA_V6 = "0x1f435a7F2dA358caF887A470FAeEE7d5D5f4eFBA"
+const LATER = "0x" + "11".repeat(20)
 
 describe("splitLinkKey", () => {
   // A changed derivation strands every split already published: no device finds it again.
-  it("derives the seed every published split is under", () => {
-    expect(hex(splitLinkKey(new Fr(0x1234n), 0).seed)).toBe("2a30e9f7355d52b68f56ae7e5f6afc61")
+  it.each([
+    ["mainnet v6", MAINNET_V6, "2a30e9f7355d52b68f56ae7e5f6afc61"],
+    ["mainnet v6, lowercase", MAINNET_V6.toLowerCase(), "2a30e9f7355d52b68f56ae7e5f6afc61"],
+    ["Sepolia v6", SEPOLIA_V6, "2a30e9f7355d52b68f56ae7e5f6afc61"],
+    ["a later rollup", LATER, "629e070c6aa5c208be930f2881aa06be"],
+  ])("derives the seed every split published on %s is under", (_label, rollup, seed) => {
+    expect(hex(splitLinkKey(new Fr(0x1234n), rollup, 0).seed)).toBe(seed)
   })
 
   it("gives each split and each master secret its own key", () => {
     const seeds = [
-      splitLinkKey(new Fr(0x1234n), 0),
-      splitLinkKey(new Fr(0x1234n), 1),
-      splitLinkKey(new Fr(0x1235n), 0),
+      splitLinkKey(new Fr(0x1234n), LATER, 0),
+      splitLinkKey(new Fr(0x1234n), LATER, 1),
+      splitLinkKey(new Fr(0x1235n), LATER, 0),
     ].map((key) => hex(key.seed))
     expect(new Set(seeds).size).toBe(3)
   })
 })
 
 describe("splitShareRequestId", () => {
-  const { seed } = splitLinkKey(new Fr(0x1234n), 0)
+  const { seed } = splitLinkKey(new Fr(0x1234n), MAINNET_V6, 0)
 
   // The payer's page and the requester's devices each derive it, so a change splits them apart.
   it("derives the id a payer's send carries for each share", () => {

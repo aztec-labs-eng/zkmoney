@@ -1,8 +1,9 @@
 /**
  * The account's split bills. A split is one link record under a key the master secret derives from
- * the split's index, and one outgoing request per share. Saving one publishes it in one sponsored tx
- * with no passkey; each change to a share's state publishes its next version, so every payer
- * holding the link sees who has paid. A new device counts the splits back up from the chain.
+ * the rollup and the split's index, and one outgoing request per share. Saving one publishes it in
+ * one sponsored tx with no passkey; each change to a share's state publishes its next version, so
+ * every payer holding the link sees who has paid. A new device counts the splits back up from the
+ * chain.
  */
 import { hexToBytes, type Hex } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -84,15 +85,20 @@ const storeOf = (session: Pick<SplitSession, "splits">): Splits => {
   return session.splits
 }
 
-async function keyAt(session: Pick<SplitSession, "auth">, index: number): Promise<LinkKey> {
+async function keyAt(
+  session: Pick<SplitSession, "auth">,
+  networkId: string,
+  index: number,
+): Promise<LinkKey> {
   const secret = await session.auth.getSecretKey()
   if (!secret) throw new WalletError("wallet.notReady", "no master secret")
-  return splitLinkKey(secret, index)
+  return splitLinkKey(secret, networkId, index)
 }
 
 /** The split's link: the seed under its key, as the payer's page reads it. */
 export async function splitUrl(session: SplitSession, index: number): Promise<string> {
-  const { seed } = await keyAt(session, index)
+  const { networkId } = await session.wallet.ready()
+  const { seed } = await keyAt(session, networkId, index)
   return shortSplitUrl(session.page.platform.links, seed, session.network)
 }
 
@@ -165,7 +171,7 @@ export async function nextSplitLink(
 async function nextIndex(session: SplitSession, kit: SignerKit): Promise<number> {
   let index = await pastHeld(storeOf(session))
   for (let read = 0; read < MAX_SPLIT_SCAN; read++, index++) {
-    const { seed } = await keyAt(session, index)
+    const { seed } = await keyAt(session, kit.wallet.networkId, index)
     if (!(await readSplit(kit.wallet.node, kit.contractService, seed))) return index
   }
   throw new WalletError("unknown", "too many splits to count")
@@ -249,10 +255,10 @@ export async function createSplit(
   if (at !== undefined && at < (await pastHeld(store)))
     throw new WalletError("unknown", `split ${at} is taken`)
   const index = at ?? (await nextIndex(session, kit))
-  const key = await keyAt(session, index)
+  const networkId = kit.wallet.networkId
+  const key = await keyAt(session, networkId, index)
   const version = 1
   const operationId = operationIdOf(index, version)
-  const networkId = kit.wallet.networkId
   const rows = splitShareRows(split, index, key.seed, networkId)
   await beginPublish(session, publishing(operationId, split, "split"), async (w) => {
     const saved = await store.apply({ type: "saved", index, version, operationId, ...split }, w)
@@ -314,7 +320,7 @@ async function nextVersion(
 ) {
   const held = (await loadRecords(storeOf(session).view)).find((r) => r.index === index)
   if (!held) throw new WalletError("unknown", `no split ${index}`)
-  const key = await keyAt(session, index)
+  const key = await keyAt(session, kit.wallet.networkId, index)
   const found = await readSplit(kit.wallet.node, kit.contractService, key.seed)
   const ahead = found && found.version > held.version ? found : undefined
   const split = change(splitOf(ahead ?? held))
@@ -375,7 +381,8 @@ export async function confirmSharePaid(
   index: number,
   share: number,
 ): Promise<void> {
-  const { seed } = await keyAt(session, index)
+  const { networkId } = await session.wallet.ready()
+  const { seed } = await keyAt(session, networkId, index)
   await session.requests.markPaidOutside(splitShareRequestId(seed, share))
 }
 
@@ -433,7 +440,8 @@ export async function sendShareAgain(
     .view.get()
     .records.find((r) => r.index === index)
   if (!held) return false
-  const { seed } = await keyAt(session, index)
+  const { networkId } = await session.wallet.ready()
+  const { seed } = await keyAt(session, networkId, index)
   const row = await session.requests.get(splitShareRequestId(seed, share))
   if (!row) return false
   const kit = await signerKitOf(session)
@@ -481,7 +489,7 @@ export function splitTasks(session: SplitSession): Task[] {
     backoff: BACKOFF,
     run: async ({ wallet, contractService }) => {
       const read = async (index: number): Promise<boolean> => {
-        const { seed } = await keyAt(session, index)
+        const { seed } = await keyAt(session, wallet.networkId, index)
         const found = await readSplit(wallet.node, contractService, seed)
         if (found)
           await session.db.write((w) => adopt(session, index, seed, found, wallet.networkId, w))

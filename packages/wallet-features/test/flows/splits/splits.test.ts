@@ -29,7 +29,8 @@ import {
 } from "../../../src/flows/splits/splits"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 
-const NET = "0xnet"
+/** A rollup later than those whose split keys leave the rollup out. */
+const NET = "0x" + "e1".repeat(20)
 const SECRET = new Fr(7n)
 const SPLIT: Split = {
   createdAt: 0,
@@ -43,7 +44,7 @@ const SPLIT: Split = {
   ],
   cancelled: false,
 }
-const KEY = splitLinkKey(SECRET, 0)
+const KEY = splitLinkKey(SECRET, NET, 0)
 const { seed } = KEY
 const requestOf = (share: number) => splitShareRequestId(seed, share)
 /** SPLIT as another device left it: share 1 confirmed paid another way. */
@@ -57,7 +58,7 @@ const noSplits: Node = { getPrivateLogsByTags: async ({ tags }) => tags.map(() =
 
 /** A chain holding `split` as version `version` of split `index`, sealed under its real key. */
 function chainWith(split: Split, version: number, index = 0): Node {
-  const key = splitLinkKey(SECRET, index)
+  const key = splitLinkKey(SECRET, NET, index)
   const logs = linkRecordPayloads({ version, bytes: encodeSplit(split) }).map((part) => ({
     logData: [Fr.ZERO, ...sealLinkPayload(LinkKind.Split, key, part)],
     txHash: "0x" + "01".repeat(32),

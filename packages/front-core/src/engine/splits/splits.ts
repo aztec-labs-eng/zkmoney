@@ -1,7 +1,7 @@
 /**
  * The account's split bills. The chain holds each as a link record under a key the master secret
- * derives from the split's index, so a new device reads them back by counting up from 0. This Store
- * keeps the newest version of each that this device saved or found.
+ * derives from the rollup and the split's index, so a new device reads them back by counting up from
+ * 0. This Store keeps the newest version of each that this device saved or found.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { findLinkRecord, LinkKind, type ContractClasses } from "@obsidion/sdk"
