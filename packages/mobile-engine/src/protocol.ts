@@ -11,6 +11,7 @@ import type {
   EngineSignIn,
   SignedInAccount,
 } from "./protocol/account"
+import type { ActivityRequests } from "./protocol/activity"
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { InvestRequests } from "./protocol/invest"
@@ -183,8 +184,9 @@ export type * from "./protocol/withdraw"
  * link its `url`, and adds the activity's `received`: the open requests the contacts sent.
  * Version 64 gives each activity item what Activity's filters read of it, `filed`, and the activity
  * `investing`, while the investing assets are unread.
+ * Version 65 adds `exportActivity`, the activity as a CSV file.
  */
-export type ProtocolVersion = 64
+export type ProtocolVersion = 65
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -288,6 +290,7 @@ export interface EngineState {
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
 export interface EngineRequests
   extends AccountRequests,
+    ActivityRequests,
     PaymentRequests,
     ContactRequests,
     DepositRequests,

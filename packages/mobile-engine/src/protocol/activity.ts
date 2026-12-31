@@ -237,3 +237,14 @@ export interface EngineActivity {
   /** False until the page has read what it stored, so an empty list may not be empty yet. */
   complete: boolean
 }
+
+/** An activity export: its name, such as `zkmoney-activity-2026-12-31.csv`, and its rows. */
+export interface ActivityFile {
+  name: string
+  csv: string
+}
+
+export interface ActivityRequests {
+  /** Main's or Savings' whole activity as a CSV file, as the web's Export CSV saves it. */
+  exportActivity: { params: { account: "main" | "savings" }; result: ActivityFile }
+}

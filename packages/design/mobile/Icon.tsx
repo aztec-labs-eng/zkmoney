@@ -55,6 +55,7 @@ const glyphs = {
   "minus": icons.minus,
   "plus-bold": redesignIcons["plus-bold"],
   "plus-line": redesignIcons.plus,
+  "download": icons.download,
   "share-box": icons["share-box"],
   "reply": icons.reply,
   "forward": icons.forward,

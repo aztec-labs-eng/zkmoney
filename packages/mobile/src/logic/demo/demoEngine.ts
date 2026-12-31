@@ -570,6 +570,7 @@ export function createDemoEngineClient(
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
     quoteSavingsMove: async () => refuse("invariant", "the demo holds no Savings"),
+    exportActivity: async () => refuse("invariant", "the demo holds no history to export"),
     readInvest: async () => refuse("invariant", "the demo holds no Invest"),
     investChart: async () => refuse("invariant", "the demo holds no Invest"),
     investMarket: async () => refuse("invariant", "the demo holds no Invest"),

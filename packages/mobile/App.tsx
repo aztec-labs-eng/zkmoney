@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
 import WalletLinks from "./modules/wallet-engine/links"
+import { clearExports } from "./src/hooks/useActivityExport"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
 import {
   createAppUpdate,
@@ -47,6 +48,9 @@ const { multiPasskey, searchDock, splitBill } = featuresOf(Constants.expoConfig?
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine, { multiPasskey })
+
+// On Android an activity export outlives its share, since the app it went to may read it late.
+clearExports()
 
 // The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
 // with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).

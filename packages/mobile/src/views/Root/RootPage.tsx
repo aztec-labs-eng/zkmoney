@@ -401,6 +401,7 @@ export function RootPage({
       )}
       {holds === "activity" && (
         <ActivityScreen
+          engine={engine}
           activity={account?.activity}
           limit={shown}
           filters={activityFilters}
