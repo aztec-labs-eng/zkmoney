@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
+  ActivityEntry,
   ActivityItem,
+  ActivityRowWords,
   EngineActivity,
-  SavingsMoveState,
 } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../../../src/logic/fill/fill.ts"
 import { copy as days } from "../../../src/logic/time/time.copy.ts"
-import { rowTime } from "../../../src/logic/time/time.ts"
+import { rowDate } from "../../../src/logic/time/time.ts"
 import { copy } from "../../../src/logic/activity/activity.copy.ts"
 import {
   activityGroups,
@@ -15,15 +16,13 @@ import {
   arrivalsAfter,
   expiryLabel,
   figure,
-  type RowView,
   groupByDay,
+  itemMark,
   matches,
   openPaylink,
   openRequestLink,
   returnsFromBackground,
   rowView,
-  rowWhen,
-  savingsRowView,
   sheetHead,
   sheetStatus,
   signedFigure,
@@ -47,31 +46,57 @@ const transfer = (
   counterparty,
 })
 
-test("a settled transfer reads as done, its disc colored by which way the funds moved", () => {
-  for (const direction of ["in", "out"] as const) {
-    const row = rowView(transfer(direction, { tag: "bob" }))
-    const word = direction === "in" ? copy.title.received : copy.title.sent
-    assert.deepEqual(row.status, { label: word, tone: "paid" })
-    assert.deepEqual(row.avatar, { name: "@bob" })
-    assert.deepEqual(
-      row.mark,
-      direction === "in"
-        ? { icon: "arrow-down-left", tone: "credit" }
-        : { icon: "arrow-up-right", tone: "debit" },
-    )
+test("a row says what the page words, its time by the hour under its day and with the day elsewhere", () => {
+  const now = new Date(2026, 2, 5, 12).getTime()
+  const item = { ...transfer("out", { tag: "bob" }), ts: new Date(2026, 2, 4, 9, 5).getTime() }
+  const words: ActivityRowWords = {
+    title: "USDS vault",
+    lead: "Moved from Wallet",
+    timed: true,
+    amount: "$10.00",
+    tone: "out",
+    icon: "arrow-up-right",
   }
+  const shown = {
+    counterparty: words.title,
+    detail: words.lead,
+    timestamp: "09:05",
+    amount: words.amount,
+    tone: words.tone,
+    icon: words.icon,
+  }
+  assert.deepEqual(rowView(item, words, now, false), shown)
+  assert.deepEqual(rowView(item, words, now, true), { ...shown, timestamp: rowDate(item.ts, now) })
+  const badge = { state: "progress", label: "In progress" } as const
+  const moving = rowView(item, { ...words, timed: false, badge }, now, true)
+  assert.deepEqual(moving, { ...shown, timestamp: "", badge })
 })
 
-test("a pending or failed transfer carries its badge, and a pending one the clock", () => {
-  const pending = rowView(transfer("out", { tag: "bob" }, "pending"))
-  assert.deepEqual(pending.status, { label: copy.status.sending, tone: "pending" })
-  const coming = rowView(transfer("in", { tag: "bob" }, "pending"))
-  assert.deepEqual(coming.status, { label: copy.status.receiving, tone: "pending" })
-  assert.deepEqual(pending.avatar, { icon: "clock-outline" })
-  assert.deepEqual(pending.mark, { icon: "arrow-up-right", tone: "pending" })
-  const failed = rowView(transfer("out", { tag: "bob" }, "failed"))
-  assert.deepEqual(failed.status, { label: copy.status.failed, tone: "failed" })
-  assert.deepEqual(failed.mark, { icon: "arrow-up-right", tone: "failed" })
+test("a sheet's mark is whoever the funds moved with, a clock while a transfer runs, else the item's glyph", () => {
+  assert.deepEqual(itemMark(transfer("out", { tag: "bob" })), { name: "@bob" })
+  assert.deepEqual(itemMark(transfer("out", { tag: "bob" }, "pending")), { icon: "clock-outline" })
+  const request = (link: boolean): ActivityItem => ({
+    ...at,
+    title: "Alice",
+    direction: "in",
+    amount: "+$5.00",
+    kind: "request",
+    paid: false,
+    link,
+  })
+  assert.deepEqual(itemMark(request(true)), { icon: "link" })
+  assert.deepEqual(itemMark(request(false)), { name: "Alice" })
+  const move = (direction: "in" | "out"): SavingsMove => ({
+    ...at,
+    direction,
+    amount: "$10.00",
+    kind: "savingsMove",
+    move: direction === "in" ? "out" : "in",
+    state: "done",
+    savings: { title: "Savings", amount: "$10.00" },
+  })
+  assert.deepEqual(itemMark(move("in")), { icon: "arrow-down-left" })
+  assert.deepEqual(itemMark(move("out")), { icon: "arrow-up-right" })
 })
 
 test("a deposit's badge draws the tone of the web's label, and a sentence drops the sign", () => {
@@ -82,12 +107,12 @@ test("a deposit's badge draws the tone of the web's label, and a sentence drops 
     amount: "+$5",
     label: "Receiving",
   }
-  assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
+  assert.deepEqual(sheetStatus(deposit), { label: "Receiving", tone: "pending" })
   assert.equal(signedFigure(deposit), "+$5")
   assert.equal(figure(deposit), "$5")
 })
 
-test("a row's and a sheet's figure show the way the item's money moves the balance", () => {
+test("a sheet's figure shows the way the item's money moves the balance", () => {
   const out = transfer("out", { tag: "bob" })
   const link = (label: string, created = true): ActivityItem => ({
     ...at,
@@ -161,7 +186,6 @@ test("a row's and a sheet's figure show the way the item's money moves the balan
     ["a switch between two vaults leaves it as it is", move("switch", "$3.00"), "$3.00"],
   ]
   for (const [what, item, shown] of cases) {
-    assert.equal(rowView(item).amount, shown, what)
     assert.equal(signedFigure(item), shown, what)
   }
 })
@@ -178,10 +202,7 @@ test("a move between the wallet and Savings reads in the page's words, under its
     state: "failed",
     savings: { title: "Savings (USDS)", amount: "+$9.50" },
   }
-  const row = rowView(item)
-  assert.equal(row.counterparty, "To Savings (USDS)")
-  assert.deepEqual(row.status, { label: "Failed", tone: "failed" })
-  assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "failed" })
+  assert.deepEqual(sheetStatus(item), { label: "Failed", tone: "failed" })
   assert.deepEqual(sheetHead(item), { title: "To Savings (USDS)" })
   const sky = { id: "sky", name: "Sky Savings Rate", open: true, terms: [] }
   const route: [Partial<SavingsMove>, string | undefined][] = [
@@ -195,116 +216,9 @@ test("a move between the wallet and Savings reads in the page's words, under its
     assert.deepEqual(head, { title: "To Savings (USDS)", ...(subtitle && { subtitle }) }, subtitle)
   }
   for (const label of ["Moving to Savings", "Moving to Main Account", "Switching", "Delayed"]) {
-    const moving = rowView({ ...item, pending: true, state: "moving", label })
-    assert.deepEqual(moving.status, { label, tone: "pending" }, label)
-    assert.deepEqual(moving.mark, { icon: "arrow-up-right", tone: "pending" }, label)
+    const moving = sheetStatus({ ...item, pending: true, state: "moving", label })
+    assert.deepEqual(moving, { label, tone: "pending" }, label)
   }
-})
-
-test("a move's row reads its state as Paper draws it: Moved once landed, a clock while late, a warning while stuck", () => {
-  const move = (state: SavingsMoveState, label?: string): SavingsMove => ({
-    ...at,
-    title: "To Savings (USDS)",
-    direction: "out",
-    pending: state === "moving" || state === "delayed",
-    amount: "-$10.00",
-    ...(label && { label }),
-    kind: "savingsMove",
-    move: "in",
-    state,
-    savings: { title: "Savings (USDS)", amount: "+$9.50" },
-  })
-  const cases: [
-    SavingsMoveState,
-    string | undefined,
-    RowView["status"],
-    RowView["mark"],
-    boolean,
-  ][] = [
-    [
-      "done",
-      undefined,
-      { label: "Moved", tone: "paid" },
-      { icon: "arrow-up-right", tone: "debit" },
-      false,
-    ],
-    [
-      "delayed",
-      "Delayed",
-      { label: "Delayed", tone: "pending" },
-      { icon: "arrow-up-right", tone: "pending", badge: "clock" },
-      false,
-    ],
-    [
-      "failed",
-      "Failed",
-      { label: "Failed", tone: "failed" },
-      { icon: "arrow-up-right", tone: "failed" },
-      true,
-    ],
-    [
-      "stranded",
-      "Needs recovery",
-      { label: "Needs recovery", tone: "failed" },
-      { icon: "arrow-up-right", tone: "failed", badge: "alert" },
-      false,
-    ],
-  ]
-  for (const [state, label, status, mark, struck] of cases) {
-    const row = rowView(move(state, label))
-    assert.deepEqual(row.status, status, state)
-    assert.deepEqual(row.mark, mark, state)
-    assert.equal(row.struck ?? row.mark.tone === "failed", struck, state)
-    assert.deepEqual(row.avatar, { icon: "arrow-up-right" }, state)
-  }
-})
-
-test("a moving move's row counts its time left where other rows show their time", () => {
-  const now = Date.UTC(2026, 11, 8, 12)
-  const move: SavingsMove = {
-    ...at,
-    ts: now - 60_000,
-    title: "To Savings (USDS)",
-    direction: "out",
-    pending: true,
-    amount: "-$10.00",
-    kind: "savingsMove",
-    move: "in",
-    state: "moving",
-    eta: "About 32 min left",
-    savings: { title: "Savings (USDS)", amount: "+$10.00" },
-  }
-  assert.equal(rowWhen(move, now), "About 32 min left")
-  assert.equal(rowWhen({ ...move, eta: undefined }, now), rowTime(move.ts, now))
-  assert.equal(rowWhen({ ...move, state: "delayed" }, now), rowTime(move.ts, now))
-})
-
-test("a move's row on Savings' page takes Savings' side: its title, its figure and its direction", () => {
-  const move = (kind: "in" | "out", state: SavingsMoveState): SavingsMove => ({
-    ...at,
-    title: kind === "in" ? "To Savings (USDS)" : "From Savings (USDS)",
-    direction: kind === "in" ? "out" : "in",
-    amount: kind === "in" ? "-$10.00" : "+$9.90",
-    kind: "savingsMove",
-    move: kind,
-    state,
-    savings:
-      kind === "in"
-        ? { title: "Savings (USDS)", amount: "+$10.00" }
-        : { title: "To Main Account", amount: "-$10.00" },
-  })
-  const landedIn = savingsRowView(move("in", "done"))
-  assert.equal(landedIn.counterparty, "Savings (USDS)")
-  assert.equal(landedIn.amount, "+$10.00")
-  assert.deepEqual(landedIn.mark, { icon: "arrow-down-left", tone: "credit" })
-  const landedOut = savingsRowView(move("out", "done"))
-  assert.equal(landedOut.counterparty, "To Main Account")
-  assert.equal(landedOut.amount, "-$10.00")
-  assert.deepEqual(landedOut.mark, { icon: "arrow-up-right", tone: "debit" })
-  assert.deepEqual(savingsRowView({ ...move("in", "failed"), label: "Failed" }).mark, {
-    icon: "arrow-down-left",
-    tone: "failed",
-  })
 })
 
 test("a deposit shows money in, before and after the page knows its net", () => {
@@ -331,11 +245,10 @@ test("a deposit that registered the tag reads Registration", () => {
     kind: "deposit",
     tag: "ada",
   }
-  assert.deepEqual(rowView(registered).status, { label: copy.registration, tone: "paid" })
   assert.deepEqual(sheetHead(registered), { title: "@ada", subtitle: copy.registration })
   // Its own state shows while it has one.
-  const crediting = rowView({ ...registered, pending: true, label: "Crediting" })
-  assert.deepEqual(crediting.status, { label: "Crediting", tone: "pending" })
+  const crediting = sheetStatus({ ...registered, pending: true, label: "Crediting" })
+  assert.deepEqual(crediting, { label: "Crediting", tone: "pending" })
 })
 
 test("the filters split sent from received, and pending from the rest", () => {
@@ -517,7 +430,6 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     [request(true, "Paid"), "paid", true],
   ]
   for (const [item, tone, received] of cases) {
-    assert.deepEqual(rowView(item).status, { label: item.label, tone })
     assert.deepEqual(sheetStatus(item), { label: item.label, tone })
     assert.equal(matches(item, "Received"), received)
     assert.equal(matches(item, "Sent"), false)
@@ -558,17 +470,15 @@ test("a request sent to a contact shows their name and owes you, and counts neit
     paid: false,
     link: false,
   }
-  const row = rowView(item)
-  assert.equal(row.status?.tone, "request")
-  assert.deepEqual(row.avatar, { name: "Alice" })
-  assert.deepEqual(row.mark, { icon: "arrow-down-left", tone: "pending" })
+  assert.equal(sheetStatus(item).tone, "request")
+  assert.deepEqual(itemMark(item), { name: "Alice" })
   assert.equal(matches(item, "Received"), false)
   assert.equal(matches(item, "Sent"), false)
 })
 
 test("a request's badge takes its color from its fields: paid, its payment seen, or still owed", () => {
   const tone = (fields: { paid: boolean; detected?: true }) =>
-    rowView({
+    sheetStatus({
       ...at,
       title: "Request link",
       direction: "in",
@@ -578,7 +488,7 @@ test("a request's badge takes its color from its fields: paid, its payment seen,
       kind: "request",
       link: true,
       ...fields,
-    }).status?.tone
+    }).tone
   assert.deepEqual(
     [tone({ paid: true }), tone({ paid: false, detected: true }), tone({ paid: false })],
     ["paid", "pending", "request"],
@@ -594,7 +504,10 @@ const into = (id: string, hash = id, ts = NOW): ActivityItem => ({
   ts,
   tx: { hash, url: "" },
 })
-const read = (items: ActivityItem[], complete = true): EngineActivity => ({ items, complete })
+const read = (items: ActivityItem[], complete = true): EngineActivity => ({
+  items: items as ActivityEntry[],
+  complete,
+})
 
 test("money received plays once a batch, for transfers that arrive after the page's first complete read", () => {
   const since = NOW - 60_000
@@ -703,7 +616,7 @@ test("Wallet watches again after a return from the background, also through iOS'
   assert.deepEqual(states("background", "active", "inactive", "active"), [true, false, false])
 })
 
-test("a bridged withdrawal shows Bridging as pending and keeps its amount whole when it needs recovery", () => {
+test("a bridged withdrawal shows Bridging as pending, and as failed when it needs recovery", () => {
   const base = {
     ...at,
     direction: "out" as const,
@@ -712,14 +625,10 @@ test("a bridged withdrawal shows Bridging as pending and keeps its amount whole 
     address: `0x${"ab".repeat(20)}`,
     network: "Base",
   }
-  const bridging = rowView({ ...base, state: "pending", pending: true, label: "Bridging" })
-  assert.deepEqual(bridging.status, { label: "Bridging", tone: "pending" })
-  assert.equal(bridging.mark.tone, "pending")
-  const recoverable = rowView({ ...base, state: "failed", label: "Needs recovery" })
-  assert.deepEqual(recoverable.status, { label: "Needs recovery", tone: "failed" })
-  assert.equal(recoverable.struck, false)
-  const failed = rowView({ ...base, state: "failed", label: "Failed" })
-  assert.equal(failed.struck, undefined)
+  const bridging = sheetStatus({ ...base, state: "pending", pending: true, label: "Bridging" })
+  assert.deepEqual(bridging, { label: "Bridging", tone: "pending" })
+  const recoverable = sheetStatus({ ...base, state: "failed", label: "Needs recovery" })
+  assert.deepEqual(recoverable, { label: "Needs recovery", tone: "failed" })
 })
 
 test("a split waits for its payers: it lists under Pending, and as funds moved neither way", () => {
@@ -737,6 +646,4 @@ test("a split waits for its payers: it lists under Pending, and as funds moved n
   assert.equal(matches(split, "Received"), false)
   assert.equal(matches(split, "Pending"), true)
   assert.equal(matches(split, "Failed"), false)
-  assert.equal(rowView(split).counterparty, "Dinner")
-  assert.equal(rowView(split).amount, "$62.00")
 })

@@ -1,14 +1,16 @@
 import assert from "node:assert/strict"
 import { mock, test } from "node:test"
 import type {
-  ActivityItem,
+  ActivityEntry,
   EngineActivity,
   OperationView,
   PaymentRun,
   RecordsView,
 } from "@obsidion/mobile-engine/protocol"
+import rowCopy from "../../../../wallet-features/src/activity/ActivityFeedEntry/ActivityFeedEntry.copy.ts"
 import { held } from "../../../src/logic/engineClient/heldStore.ts"
 import { copy as activityCopy } from "../../../src/logic/activity/activity.copy.ts"
+import { withRow } from "../../../src/logic/demo/demoRow.ts"
 import { rowTime } from "../../../src/logic/time/time.ts"
 import { shortAddress } from "../../../src/logic/withdraw/withdraw.ts"
 import { copy } from "../../../src/logic/payment/payment.copy.ts"
@@ -54,7 +56,7 @@ const GAVE_UP = at("settled", { txHash: HASH, inBlock: false })
 const failed = (during: string, about: object = SEND) =>
   at("failed", { during, failure: { code: "tx.failed" } }, about)
 const NOTHING: EngineActivity = { items: [], complete: true }
-const transfer: ActivityItem = {
+const transfer = withRow({
   id: "t1",
   ts: NOW,
   direction: "out",
@@ -65,7 +67,7 @@ const transfer: ActivityItem = {
   kind: "transfer",
   state: "success",
   counterparty: { tag: "leo" },
-}
+})
 const LISTED: EngineActivity = { items: [transfer], complete: true }
 
 test("a payment's figure is its decimal text in dollars and cents", () => {
@@ -413,7 +415,7 @@ test("the payment notice goes once the payment is in a block, and stays when the
 
 test("the amber tile stays while Activity lists the payment as pending, from its confirm", () => {
   const pending: EngineActivity = {
-    items: [{ ...transfer, pending: true, state: "pending" }],
+    items: [{ ...transfer, pending: true }],
     complete: true,
   }
   assert.equal(paymentNotice(GAVE_UP, pending, false, NOW)?.kind, "unconfirmed")
@@ -446,7 +448,7 @@ test("Wallet's tiles show an Invest withdrawal that failed or waits unconfirmed,
         amount: "-0.05 ETH",
         address: HASH,
         ...more,
-      } as ActivityItem,
+      } as ActivityEntry,
     ],
     complete: true,
   })
@@ -639,25 +641,28 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
   assert.equal(retryOf({ amount: "3", address, chainId: 8453 }), undefined)
 })
 
+/** The row in the web's words, as Root draws it. */
+const rowOf = (payment: Parameters<typeof paymentRow>[0], activity: EngineActivity) =>
+  paymentRow(payment, activity, NOW, rowCopy.status)
+
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {
-  assert.deepEqual(paymentRow(at("proving"), NOTHING, NOW), {
+  const moving = {
     counterparty: "@leo",
     amount: "-$25.00",
-    status: { label: copy.proving, tone: "pending" },
-    mark: { icon: "arrow-up-right", tone: "pending" },
-    timestamp: copy.now,
-  })
-  assert.deepEqual(paymentRow(SENT, NOTHING, NOW)?.status, {
-    label: activityCopy.status.sending,
-    tone: "pending",
-  })
-  assert.equal(paymentRow(at("passkey"), NOTHING, NOW), undefined)
+    icon: "arrow-up-right",
+    tone: "muted",
+    badge: { state: "progress", label: rowCopy.status.inProgress },
+    timestamp: "",
+  }
+  assert.deepEqual(rowOf(at("proving"), NOTHING), { ...moving, detail: copy.proving })
+  assert.deepEqual(rowOf(SENT, NOTHING), { ...moving, detail: rowCopy.status.sending })
+  assert.equal(rowOf(at("passkey"), NOTHING), undefined)
   // No second row once the page lists the transfer, or the Operation's row before its hash.
-  assert.equal(paymentRow(SENT, LISTED, NOW), undefined)
+  assert.equal(rowOf(SENT, LISTED), undefined)
   const proving = at("proving", { operationId: "send-1" })
-  const operationRow = { ...transfer, id: "send-1", pending: true, state: "pending" } as const
-  assert.equal(paymentRow(proving, { items: [operationRow], complete: true }, NOW), undefined)
-  assert.equal(paymentRow(at("sent", { txHash: HASH }, LINK), NOTHING, NOW), undefined)
+  const operationRow = { ...transfer, id: "send-1", pending: true }
+  assert.equal(rowOf(proving, { items: [operationRow], complete: true }), undefined)
+  assert.equal(rowOf(at("sent", { txHash: HASH }, LINK), NOTHING), undefined)
 })
 
 test("a payment finds its row by the Operation that made it, and none without one", () => {
@@ -668,19 +673,22 @@ test("a payment finds its row by the Operation that made it, and none without on
 })
 
 test("a send's row reads as the transfer's once it is in a block, and Failed when it failed", () => {
-  const mined = paymentRow(MINED, NOTHING, NOW)
-  assert.deepEqual(mined?.status, { label: activityCopy.title.sent, tone: "paid" })
-  assert.deepEqual(mined?.mark, { icon: "arrow-up-right", tone: "debit" })
+  const mined = rowOf(MINED, NOTHING)
+  assert.equal(mined?.detail, undefined)
+  assert.equal(mined?.badge, undefined)
   assert.equal(mined?.timestamp, rowTime(MINED.since, NOW))
-  const lost = paymentRow(failed("proving"), NOTHING, NOW)
-  assert.deepEqual(lost?.status, { label: activityCopy.status.failed, tone: "failed" })
-  assert.deepEqual(lost?.mark, { icon: "arrow-up-right", tone: "failed" })
+  const { failed: label } = rowCopy.status
+  const lost = rowOf(failed("proving"), NOTHING)
+  assert.equal(lost?.detail, label)
+  assert.equal(lost?.tone, "failed")
+  assert.deepEqual(lost?.badge, { state: "failed", label })
   // A failed send keeps the sign of the way its money went.
   assert.equal(lost?.amount, "-$25.00")
   assert.equal(mined?.amount, "-$25.00")
-  const unconfirmed = paymentRow(GAVE_UP, NOTHING, NOW)
-  assert.deepEqual(unconfirmed?.status, { label: activityCopy.status.pending, tone: "pending" })
-  // The page stopped waiting, so the row no longer says Now.
+  const unconfirmed = rowOf(GAVE_UP, NOTHING)
+  assert.equal(unconfirmed?.detail, activityCopy.status.pending)
+  assert.equal(unconfirmed?.badge?.state, "progress")
+  // The page stopped waiting, so the row says when.
   assert.equal(unconfirmed?.timestamp, rowTime(GAVE_UP.since, NOW))
 })
 

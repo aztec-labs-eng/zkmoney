@@ -32,5 +32,5 @@ export function earnedFigure({ atomic, decimals }: EngineDollars): { text: strin
 }
 
 /** The newest `count` moves between the wallet and Savings, for the Savings page. */
-export const savingsMoves = (items: readonly ActivityItem[], count: number): SavingsMove[] =>
-  items.filter((item): item is SavingsMove => item.kind === "savingsMove").slice(0, count)
+export const savingsMoves = <T extends ActivityItem>(items: readonly T[], count: number) =>
+  items.filter((item): item is T & SavingsMove => item.kind === "savingsMove").slice(0, count)

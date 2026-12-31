@@ -177,8 +177,10 @@ export type * from "./protocol/withdraw"
  * and the `linkSplit` Store holds the split.
  * Version 61 splits a bill as its requester: the `splitForm`, `splitPage` and `payWays` Stores,
  * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
+ * Version 62 gives each activity item its `row`, and a Savings move its `savingsRow`: the words,
+ * color and marks the web's Activity draws it with.
  */
-export type ProtocolVersion = 61
+export type ProtocolVersion = 62
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

@@ -25,6 +25,7 @@ import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
 import { networkCoin, shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
+import { withRow } from "./demoRow.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
   atomicOf,
@@ -316,7 +317,7 @@ export function createDemoEngineClient(
       step(undefined)
       setAccount((current) => {
         const item = listed(clock.now(), id)
-        const items = [{ ...item, ...(note && { note }) }, ...current.activity.items]
+        const items = [withRow({ ...item, ...(note && { note }) }), ...current.activity.items]
         return {
           ...current,
           balance: { ...current.balance, atomic: String(BigInt(current.balance.atomic) - atomic) },
@@ -503,7 +504,7 @@ export function createDemoEngineClient(
       ]
       setAccount((current) => ({
         ...current,
-        activity: { ...current.activity, items: [item, ...current.activity.items] },
+        activity: { ...current.activity, items: [withRow(item), ...current.activity.items] },
       }))
       return null
     },
@@ -558,7 +559,7 @@ export function createDemoEngineClient(
           ...current.activity,
           items: current.activity.items.map((item) =>
             item.kind === "withdrawal" && same(item.address, address)
-              ? { ...item, title: label || shortAddress(item.address) }
+              ? withRow({ ...item, title: label || shortAddress(item.address) })
               : item,
           ),
         },
@@ -617,7 +618,7 @@ export function createDemoEngineClient(
           items: current.activity.items.map((item) => {
             if (item.id !== id || item.kind !== "paylink") return item
             const { url: _url, cancellable: _cancellable, ...rest } = item
-            return { ...rest, label: "Cancelled" }
+            return withRow({ ...rest, label: "Cancelled" })
           }),
         },
       }))

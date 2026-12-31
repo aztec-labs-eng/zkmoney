@@ -1,4 +1,5 @@
 import type { EngineInvestLine, EngineProtection } from "@obsidion/mobile-engine/protocol"
+import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { useCallback } from "react"
 import type { Appearance, AppearanceChoice } from "../../logic/appearance/appearance"
 import { requestParty, type Person } from "../../logic/contacts/contacts"
@@ -329,7 +330,7 @@ export function RootPage({
           }
           receive={page.receive}
           send={page.send}
-          payment={paymentRow(payment, account?.activity, Date.now())}
+          payment={paymentRow(payment, account?.activity, Date.now(), entryCopy.status)}
           open={walletOpen}
           onReceive={onReceive}
           onSend={() => openSheet({ kind: "send" })}

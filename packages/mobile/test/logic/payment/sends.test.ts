@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { ActivityEntry, EngineReply } from "@obsidion/mobile-engine/protocol"
 import type { PayRequest } from "../../../src/logic/pay/pay.ts"
 import { paymentNotice, type EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { followSends, type Send } from "../../../src/logic/payment/sends.ts"
@@ -159,7 +159,7 @@ test("a send waits while the amber tile shows an unconfirmed withdrawal from Inv
   const ran = { kind: "investWithdraw", amount: "0.05", address: "0x1f", operationId: "op-w" }
   const about = { ...ran, since: Date.now(), step: "settled", txHash: "0x1" }
   const row = { kind: "withdrawal", operationId: "op-w", amount: "-0.05 ETH", pending: true }
-  const listed = { items: [row as ActivityItem], complete: true }
+  const listed = { items: [row as ActivityEntry], complete: true }
   const tile = () => paymentNotice(payment.get(), listed, false, Date.now())?.kind
   payment.set({ ...about, inBlock: false } as EnginePayment)
   sends.pay(SEND)

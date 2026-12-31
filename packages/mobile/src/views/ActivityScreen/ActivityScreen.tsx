@@ -11,6 +11,7 @@ import {
   ActivityRowSkeleton,
   Chip,
   GroupLabel,
+  RowGroup,
   ScreenHeader,
   size,
   space,
@@ -92,15 +93,27 @@ export function ActivityScreen({
           </View>
         ))}
       </ScrollView>
-      {!activity?.complete && <ActivityRowSkeleton rows={5} />}
+      {!activity?.complete && (
+        <RowGroup>
+          <ActivityRowSkeleton rows={5} />
+        </RowGroup>
+      )}
       {activity?.complete && groups.length > 0 && (
         <View style={styles.list}>
           {groups.map(([label, group]) => (
             <View key={label} style={styles.group}>
               <GroupLabel>{label}</GroupLabel>
-              {group.map((item) => (
-                <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
-              ))}
+              <RowGroup>
+                {group.map((item) => (
+                  <ActivityItemRow
+                    key={item.id}
+                    item={item}
+                    now={now}
+                    dated={label === filters.openPaylinks}
+                    onOpen={onOpen}
+                  />
+                ))}
+              </RowGroup>
             </View>
           ))}
         </View>

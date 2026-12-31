@@ -20,18 +20,35 @@ import {
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
+import entryCopy from "@obsidion/wallet-features/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import copy from "@obsidion/wallet-features/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import { shortL1Addr } from "@obsidion/wallet-features/flows/l1Address"
 import { assetFigure } from "@obsidion/wallet-features/format"
+import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { activityItems, openActivity } from "../src/app/activity"
+import { activityItems, openActivity, type RowSources } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
+/** The rows' own sources, for an account with no vault and no claim to name a payer by. */
+const ROWS = {
+  vaults: memoryStore<VaultFaces>(new Map()).readonly,
+  claims: memoryStore<ClaimSources>({ methods: [], splits: [], contacts: [] }).readonly,
+  chainName: () => "",
+}
+
+/** The items without their rows, which `the rows` below covers. */
+const facts = (...given: Parameters<typeof activityItems>) =>
+  activityItems(...given).map(({ row: _row, savingsRow: _savingsRow, ...item }) => item)
+
 const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
   status: "pending",
   refreshing: false,
@@ -159,6 +176,115 @@ const deposit = (record: Partial<SipaDeposit>): FeedItem =>
     offer: null,
   } as FeedItem)
 
+describe("the rows", () => {
+  const rowOf = (item: FeedItem, contacts: ContactRow[] = [], sources?: Partial<RowSources>) =>
+    activityItems(
+      [item],
+      url,
+      { rows: [], contacts },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        vaults: new Map(),
+        chainName: () => "",
+        ...sources,
+      },
+    )[0]
+
+  it("words an open request as the web's Requests page: a link by its note and where it stands, a request to a contact by who was asked for what", () => {
+    expect(rowOf(request("outgoingLink")).row).toEqual({
+      title: "rent",
+      lead: copy.status.unpaid,
+      timed: true,
+      amount: "$5.00",
+      tone: "out",
+      icon: "link",
+    })
+    expect(rowOf(request("outgoingLink", true)).row.lead).toBe(copy.status.paymentDetected)
+    expect(rowOf(request("outgoingContact")).row).toMatchObject({ title: "@alice", lead: "rent" })
+  })
+
+  it("quiets the figure of a link that asks for any amount", () => {
+    const open = { ...request("outgoingLink"), amount: { atomic: 0n, decimals: 18 } } as FeedItem
+    expect(rowOf(open).row).toMatchObject({ amount: copy.amount.any, tone: "muted" })
+  })
+
+  it("names a paid link's payer by the contact its request asked", () => {
+    const paid = paidLink() as Extract<FeedItem, { kind: "paidLink" }>
+    const asked = { ...paid, request: { ...paid.request, contactTag: "alice" } } as FeedItem
+    expect(rowOf(asked).row.title).toBe("@alice")
+    expect(rowOf(paid).row.title).toBe(entryCopy.title.someoneViaLink)
+  })
+
+  it("names a withdrawal by its wallet's saved name, over the one it was sent with, and says where it went", () => {
+    const wallet = `0x${"8d".repeat(20)}`
+    const alias = "Old name"
+    const saved = { id: "l1", name: "Ledger", address: wallet, addressKind: "ethereum-l1" } as const
+    const sent = {
+      id: "wd",
+      ts: 1,
+      direction: "out",
+      pending: false,
+      kind: "withdrawal",
+      record: {
+        recipient: wallet,
+        recipientAlias: alias,
+        startTime: 1,
+        phase: "done",
+        amountAtomic: DAI.toString(),
+        amount: DAI.toString(),
+        tokenDecimals: 18,
+      },
+    } as unknown as FeedItem
+    expect(rowOf(sent, [saved]).row).toMatchObject({ title: "Ledger", lead: shortL1Addr(wallet) })
+    expect(rowOf(sent).row.title).toBe(alias)
+  })
+
+  const move = (direction: "in" | "out", over = {}) =>
+    ({
+      id: "move:1",
+      ts: 1,
+      direction,
+      pending: false,
+      kind: "move",
+      move: {
+        holdingId: "sky",
+        direction: direction === "in" ? "out" : "in",
+        amount: 5n * DAI,
+        phase: "done",
+        ...over,
+      },
+      state: { kind: "done" },
+    } as unknown as FeedItem)
+  const vaults = new Map([["sky", { name: "USDS" }]])
+
+  it("names a Savings move by its vault, signed in neither account", () => {
+    const { row, savingsRow } = rowOf(move("out"), [], { vaults })
+    expect(row).toMatchObject({
+      title: fmt(entryCopy.title.vault, { vault: "USDS" }),
+      lead: entryCopy.move.movedFromWallet,
+      tone: "out",
+    })
+    expect(row.amount).not.toMatch(/^[+-]/)
+    expect(savingsRow?.amount).not.toMatch(/^[+-]/)
+  })
+
+  it("points a Savings move's arrow the way its money moves each account, and a switch's one way in both", () => {
+    const arrows = (item: FeedItem) => {
+      const { row, savingsRow } = rowOf(item, [], { vaults })
+      return [row.icon, savingsRow?.icon]
+    }
+    expect(arrows(move("out"))).toEqual(["arrow-up-right", "arrow-down-left"])
+    expect(arrows(move("in"))).toEqual(["arrow-down-left", "arrow-up-right"])
+    const [main, savings] = arrows(move("out", { intoHoldingId: "aave" }))
+    expect(savings).toBe(main)
+  })
+})
+
 describe("activityItems", () => {
   it("names a transfer as the web's row does: a saved contact by name, the zero address as the faucet", () => {
     const bob: ContactRow = {
@@ -168,7 +294,7 @@ describe("activityItems", () => {
       address: BOB,
       addressKind: "aztec-l2",
     }
-    const items = activityItems(
+    const items = facts(
       [
         transfer(
           "out",
@@ -246,7 +372,7 @@ describe("activityItems", () => {
   })
 
   it("gives a created link's address only while whoever holds it can claim it", () => {
-    const [open, claimed] = activityItems([link(true), link(false)], url)
+    const [open, claimed] = facts([link(true), link(false)], url)
     expect(open).toEqual({
       id: "link-1",
       ts: 2_000,
@@ -277,7 +403,7 @@ describe("activityItems", () => {
 
   it("credits only a net headed for the balance, and shows any other deposit's gross unsigned", () => {
     const net = { netAmount: (9n * DAI).toString(), fee: DAI.toString() }
-    const [swept, refunded, eth, unread] = activityItems(
+    const [swept, refunded, eth, unread] = facts(
       [
         deposit({ phase: "claimed", ...net }),
         deposit({ phase: "recovered", ...net }),
@@ -336,19 +462,31 @@ describe("activityItems", () => {
 
     it("names no wallet while the deposit's funding is unread: a bridge's relayer may have sent it", () => {
       expect(named(deposit({ phase: "funded", walletAddress: RELAYER }))).not.toHaveProperty("from")
+      const landed = named(deposit({ phase: "claimed", walletAddress: RELAYER }))
+      expect(landed).not.toHaveProperty("from")
+      expect(landed.row.lead).toBe("")
     })
 
     it("names the sender of a plain transfer", () => {
       const plain = deposit({ phase: "claimed", funding: "plain", fundingFromAddress: SENDER })
-      expect(named(plain)).toMatchObject({ kind: "deposit", from: SENDER })
+      expect(named(plain)).toMatchObject({
+        kind: "deposit",
+        from: SENDER,
+        row: { lead: shortL1Addr(SENDER) },
+      })
     })
 
     it("names a bridged deposit's depositor, never the relayer that filled it", () => {
       const filled = { phase: "claimed", funding: "bridge", fundingFromAddress: RELAYER } as const
       const bridgeIn = { depositor: DEPOSITOR } as BridgeInRecord
       const withBridgeIn = { ...deposit(filled), bridgeIn } as FeedItem
-      expect(named(withBridgeIn)).toMatchObject({ kind: "deposit", from: DEPOSITOR })
+      expect(named(withBridgeIn)).toMatchObject({
+        kind: "deposit",
+        from: DEPOSITOR,
+        row: { lead: shortL1Addr(DEPOSITOR) },
+      })
       expect(named(deposit(filled))).not.toHaveProperty("from")
+      expect(named(deposit(filled)).row.lead).toBe("")
     })
 
     it("names none for a direct migration deposit, which the upgrade made", () => {
@@ -733,6 +871,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: memoryStore(account.units).readonly,
+      ...ROWS,
       previousAccount: memoryStore(account.previousAccount).readonly,
     })
     return { activity, chainClock }
@@ -944,6 +1083,10 @@ describe("openActivity", () => {
       ["split", "split_2", "$15.00"],
     ])
     expect(activity.list.get().items[1]).toMatchObject({ index: 2, count: 3, paidCount: 1 })
+    expect(activity.list.get().items[1].row).toMatchObject({
+      lead: fmt(splitCopy.paidCount, { paid: 1, count: 3 }),
+      amount: "$15.00",
+    })
   })
 
   it("dims a split while its cancel publishes, folds its row once that is sent, then drops it", () => {
@@ -1047,6 +1190,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
+      ...ROWS,
       previousAccount: NO_PREVIOUS,
     })
     const off = activity.chats.subscribe(() => {})
@@ -1093,6 +1237,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
+      ...ROWS,
       previousAccount: NO_PREVIOUS,
     })
     const off = activity.asks.subscribe(() => {})

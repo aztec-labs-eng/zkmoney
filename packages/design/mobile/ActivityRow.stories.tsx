@@ -1,18 +1,25 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { action } from "storybook/actions"
-import { ActivityRow } from "./ActivityRow"
+import { ActivityRow, type ActivityRowProps } from "./ActivityRow"
+import { RowGroup } from "./RowGroup"
+
+const Row = (props: ActivityRowProps) => (
+  <RowGroup>
+    <ActivityRow {...props} />
+  </RowGroup>
+)
 
 const meta = {
   title: "Rows & Lists/ActivityRow",
-  component: ActivityRow,
+  component: Row,
   args: {
     counterparty: "@ada",
-    timestamp: "Today, 12:00",
+    timestamp: "12:00",
     amount: "-$18.00",
-    mark: { icon: "arrow-up-right", tone: "debit" },
+    icon: "arrow-up-right",
     onPress: action("press"),
   },
-} satisfies Meta<typeof ActivityRow>
+} satisfies Meta<typeof Row>
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -20,37 +27,65 @@ type Story = StoryObj<typeof meta>
 export const Sent: Story = {}
 
 export const Received: Story = {
-  args: {
-    counterparty: "@bo",
-    amount: "+$24.00",
-    mark: { icon: "arrow-down-left", tone: "credit" },
-  },
+  args: { counterparty: "@bo", amount: "+$24.00", tone: "in", icon: "arrow-down-left" },
 }
 
-export const Pending: Story = {
+export const Sending: Story = {
   args: {
-    mark: { icon: "arrow-up-right", tone: "pending" },
-    status: { label: "Pending", tone: "pending" },
+    timestamp: "",
+    detail: "Sending…",
+    tone: "muted",
+    badge: { state: "progress", label: "In progress" },
   },
 }
 
 export const Deposit: Story = {
   args: {
-    counterparty: "Deposit",
-    timestamp: "Today, 11:58",
+    counterparty: "Ethereum",
+    detail: "0x9a2F…55aa",
     amount: "+$74.75",
-    mark: { icon: "arrow-down-left", tone: "pending" },
-    status: { label: "Crediting", tone: "pending" },
+    tone: "in",
+    icon: "arrow-down",
+  },
+}
+
+export const Withdrawal: Story = {
+  args: { counterparty: "Ethereum", detail: "0x8d2F…41c9", icon: "arrow-line-right" },
+}
+
+export const SavingsMove: Story = {
+  args: {
+    counterparty: "USDC vault",
+    detail: "Moved from Wallet",
+    amount: "$2,259.50",
+  },
+}
+
+export const Delayed: Story = {
+  args: {
+    counterparty: "USDS vault",
+    timestamp: "",
+    detail: "Delayed",
+    amount: "$40.00",
+    badge: { state: "waiting", label: "Delayed" },
+  },
+}
+
+export const NeedsRecovery: Story = {
+  args: {
+    counterparty: "USDS vault",
+    detail: "Needs recovery",
+    amount: "$40.00",
+    badge: { state: "recovery", label: "Needs recovery" },
   },
 }
 
 export const Paylink: Story = {
   args: {
-    counterparty: "Requested via paylink",
-    timestamp: "Today, 11:59",
-    amount: "+$10.00",
-    mark: { icon: "link", tone: "pending" },
-    status: { label: "Unclaimed", tone: "awaitingClaim" },
+    counterparty: "Paylink",
+    detail: "Unclaimed",
+    amount: "-$10.00",
+    icon: "link",
     actions: [
       { title: "Share", icon: "share-forward", onPress: action("share") },
       { title: "Copy", tone: "gradient", icon: "copy", onPress: action("copy") },
@@ -61,7 +96,8 @@ export const Paylink: Story = {
 export const Still: Story = {
   args: {
     onPress: undefined,
-    mark: { icon: "arrow-up-right", tone: "failed" },
-    status: { label: "Failed", tone: "failed" },
+    detail: "Failed",
+    tone: "failed",
+    badge: { state: "failed", label: "Failed" },
   },
 }

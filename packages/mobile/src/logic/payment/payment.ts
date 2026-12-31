@@ -14,7 +14,7 @@ import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore, UnlockMethod } from "../engineClient/engineClient.ts"
 import { figure } from "../activity/activity.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
-import { exactDollars, signed } from "../amount/amount.ts"
+import { exactDollars, grouped, signed } from "../amount/amount.ts"
 import { shownAmount, withGas, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
@@ -663,36 +663,35 @@ export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice 
 }
 
 /** The payment's row as Wallet's activity draws it. */
-export type PaymentRow = Pick<
-  ActivityRowProps,
-  "counterparty" | "timestamp" | "amount" | "status" | "mark"
->
+export type PaymentRow = Omit<ActivityRowProps, "actions" | "onPress">
 
 /**
  * A send's row at the top of Wallet's activity once Wallet carries it, until the page lists the
- * transfer itself. A paylink's own scan lists it.
+ * transfer itself. A paylink's own scan lists it. `words` are the web's for a row's state.
  */
 export function paymentRow(
   payment: EnginePayment | undefined,
   activity: EngineActivity | undefined,
   now: number,
+  words: Readonly<Record<"sending" | "inProgress" | "failed", string>>,
 ): PaymentRow | undefined {
   if (!payment || payment.kind !== "send" || !onWallet(payment) || listedItem(payment, activity))
     return undefined
-  const counterparty = `@${payment.tag ?? ""}`
-  const amount = signed(paymentFigure(payment.amount), "out")
-  const ended = payment.step === "failed" || payment.step === "settled"
-  const status =
-    payment.step === "failed"
-      ? { label: activityCopy.status.failed, tone: "failed" as const }
-      : payment.step === "settled" && payment.inBlock
-      ? { label: activityCopy.title.sent, tone: "paid" as const }
-      : payment.step === "settled"
-      ? { label: activityCopy.status.pending, tone: "pending" as const }
-      : payment.step === "proving"
-      ? { label: copy.proving, tone: "pending" as const }
-      : { label: activityCopy.status.sending, tone: "pending" as const }
-  const tone = status.tone === "paid" ? "debit" : status.tone
-  const timestamp = ended ? rowTime(payment.since, now) : copy.now
-  return { counterparty, amount, status, mark: { icon: "arrow-up-right", tone }, timestamp }
+  const row = {
+    counterparty: `@${payment.tag ?? ""}`,
+    amount: grouped(signed(paymentFigure(payment.amount), "out")),
+    icon: "arrow-up-right",
+  } as const
+  const ended = rowTime(payment.since, now)
+  if (payment.step === "failed") {
+    const badge = { state: "failed", label: words.failed } as const
+    return { ...row, detail: words.failed, timestamp: ended, tone: "failed", badge }
+  }
+  if (payment.step === "settled" && payment.inBlock) return { ...row, timestamp: ended }
+  const badge = { state: "progress", label: words.inProgress } as const
+  const moving = { ...row, tone: "muted", badge } as const
+  if (payment.step === "settled")
+    return { ...moving, detail: activityCopy.status.pending, timestamp: ended }
+  const detail = payment.step === "proving" ? copy.proving : words.sending
+  return { ...moving, detail, timestamp: "" }
 }

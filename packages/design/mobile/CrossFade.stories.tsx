@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native"
 import { ActivityRowSkeleton } from "./ActivityRowSkeleton"
 import { Button } from "./Button"
 import { CrossFade } from "./CrossFade"
+import { RowGroup } from "./RowGroup"
 import { Text } from "./Text"
 import { space } from "./tokens"
 
@@ -20,9 +21,9 @@ function Rows() {
       <CrossFade
         ready={ready}
         placeholder={
-          <View style={styles.list}>
+          <RowGroup>
             <ActivityRowSkeleton rows={3} />
-          </View>
+          </RowGroup>
         }
       >
         <View style={styles.list}>

@@ -1,5 +1,5 @@
 import type {
-  ActivityItem,
+  ActivityEntry,
   EngineContact,
   EngineInvestLine,
   EngineL1Wallet,
@@ -10,18 +10,17 @@ import type {
   SearchSetting,
   SearchStatus,
 } from "@obsidion/wallet-features/search/search"
-import { matches, rowView } from "../activity/activity.ts"
+import { matches } from "../activity/activity.ts"
 import { fill } from "../fill/fill.ts"
 import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 
 /**
- * An item as the search reads it: the badge its row shows, and the states a status word finds it
- * in. Sent, received and failed are the Activity page's filters, so an unpaid request is neither
- * sent nor received. Pending is only money on its way, without the open paylinks the page's
- * Pending also lists.
+ * An item as the search reads it: what its row says, and the states a status word finds it in.
+ * Sent, received and failed are the Activity page's filters, so an unpaid request is neither sent
+ * nor received. Pending is only money on its way, without the open paylinks the page's Pending also
+ * lists.
  */
-export function searchRow(item: ActivityItem) {
-  const { status } = rowView(item)
+export function searchRow(item: ActivityEntry) {
   const states: [SearchStatus, boolean][] = [
     ["sent", matches(item, "Sent")],
     ["received", matches(item, "Received")],
@@ -30,7 +29,7 @@ export function searchRow(item: ActivityItem) {
   ]
   return {
     ...item,
-    status: status?.label,
+    status: `${item.row.title} ${item.row.lead}`,
     states: states.flatMap(([state, on]) => (on ? [state] : [])),
   }
 }

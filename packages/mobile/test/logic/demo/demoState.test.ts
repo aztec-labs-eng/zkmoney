@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { rowView } from "../../../src/logic/activity/activity.ts"
+import rowCopy from "../../../../wallet-features/src/activity/ActivityFeedEntry/ActivityFeedEntry.copy.ts"
 import { recentOf } from "../../../src/logic/contacts/contacts.ts"
 import { PROTOCOL } from "../../../src/logic/engineClient/engineClient.ts"
 import { copy } from "../../../src/logic/demo/demo.copy.ts"
@@ -33,21 +33,14 @@ test("the demo account is open and read at once, on the app's protocol, with no 
 })
 
 test("its activity draws every state a row has, newest first, and lists no deposit", () => {
-  const labels = new Set(items.map((item) => rowView(item).status?.label))
-  for (const label of [
-    "Sent",
-    "Received",
-    "Sending",
-    "Receiving",
-    "Failed",
-    "Unclaimed",
-    "Claimed",
-    "Expired",
-    "Reclaimed",
-  ]) {
-    assert.ok(labels.has(label), label)
+  const leads = new Set(items.map((item) => item.row.lead))
+  const { sending, receiving, failed } = copy.row
+  for (const lead of ["", sending, receiving, failed, "Unclaimed", "Claimed", "Expired"]) {
+    assert.ok(leads.has(lead), lead)
   }
-  assert.ok(items.some((item) => rowView(item).counterparty === "Unknown sender"))
+  const tones = [...new Set(items.map((item) => item.row.tone))]
+  assert.deepEqual(tones.sort(), ["failed", "in", "muted", "out"])
+  assert.ok(items.some((item) => item.row.title === copy.unknownSender))
   assert.ok(items.some((item) => item.kind === "paylink" && !item.created))
   assert.ok(!items.some((item) => item.kind === "deposit"))
   assert.deepEqual(
@@ -55,6 +48,13 @@ test("its activity draws every state a row has, newest first, and lists no depos
     items.map((item) => item.ts).toSorted((a, b) => b - a),
   )
   assert.equal(new Set(items.map((item) => item.id)).size, items.length)
+})
+
+test("a sample row says what the web's Activity says", () => {
+  const { title, status, ethereum, youAsked } = rowCopy
+  const { sending, receiving, inProgress, failed } = status
+  const words = { paylink: title.paylink, ethereum, youAsked }
+  assert.deepEqual(copy.row, { ...words, sending, receiving, inProgress, failed })
 })
 
 test("no sample item carries a transaction, so no detail sheet opens an explorer", () => {

@@ -1,4 +1,5 @@
 import type {
+  ActivityEntry,
   ActivityItem,
   DepositToken,
   EngineContact,
@@ -36,6 +37,7 @@ import {
   type IconName,
   ListRow,
   type ListRowProps,
+  RowGroup,
   SearchBar,
   SearchDock,
   type SearchDockMenu,
@@ -136,7 +138,7 @@ interface Props {
   l1Wallets: readonly EngineL1Wallet[]
   /** The tags the account last paid or was paid by, newest first; absent until they are read. */
   recent?: readonly string[]
-  activity: readonly ActivityItem[]
+  activity: readonly ActivityEntry[]
   /** The account's own tag, which the search never offers. */
   ownTag?: string
   /** Opens someone the search found. */
@@ -675,7 +677,7 @@ function ActivitySection({
   now,
   onOpen,
 }: {
-  items: readonly ActivityItem[]
+  items: readonly ActivityEntry[]
   now: number
   onOpen(item: ActivityItem): void
 }) {
@@ -683,9 +685,11 @@ function ActivitySection({
   return (
     <>
       <SectionLabel>{copy.sections.activity}</SectionLabel>
-      {items.map((item) => (
-        <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
-      ))}
+      <RowGroup>
+        {items.map((item) => (
+          <ActivityItemRow key={item.id} item={item} now={now} dated onOpen={onOpen} />
+        ))}
+      </RowGroup>
     </>
   )
 }
@@ -778,7 +782,7 @@ function hintsOf({
   contacts: readonly EngineContact[]
   recent?: readonly string[]
   l1Wallets: readonly EngineL1Wallet[]
-  activity: readonly ActivityItem[]
+  activity: readonly ActivityEntry[]
   now: number
 }): string[] {
   const { examples } = searchCopy

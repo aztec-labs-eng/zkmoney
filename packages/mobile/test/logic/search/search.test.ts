@@ -5,6 +5,7 @@ import type {
   EngineContact,
   EngineInvestLine,
 } from "@obsidion/mobile-engine/protocol"
+import { withRow } from "../../../src/logic/demo/demoRow.ts"
 import {
   dateOrderOf,
   exampleL1WalletName,
@@ -111,7 +112,19 @@ test("a status word finds an item in the Activity page's states, and failed by i
       ["sent", "failed"],
     ],
   ]
-  for (const [given, states] of cases) assert.deepEqual(searchRow(given).states, states)
+  for (const [given, states] of cases) assert.deepEqual(searchRow(withRow(given)).states, states)
+})
+
+test("the search reads the words an item's row shows", () => {
+  const link = {
+    ...out,
+    kind: "paylink",
+    state: "success",
+    created: true,
+    label: "Expired",
+  } as const
+  const { title, lead } = withRow(link).row
+  assert.equal(searchRow(withRow(link)).status, `${title} ${lead}`)
 })
 
 test("reads a numeric date in the order the locale writes it", () => {

@@ -16,7 +16,7 @@ export interface DiscProps {
   /** `tile` is an option's mark: a rounded square. */
   shape?: "round" | "tile"
   /** A badge on its corner: a failed payment's cross, or a pending one's ring. */
-  badge?: keyof Palette["tone"]
+  badge?: CornerState
 }
 
 /** A disc holding an icon or a letter: a badge, an option's mark, the check on a finished payment. */
@@ -52,36 +52,50 @@ export function Disc({
           {letter.toUpperCase()}
         </Text>
       )}
-      {badge && <CornerBadge tone={badge} size={size.outcomeBadge} />}
+      {badge && <CornerBadge state={badge} size={size.outcomeBadge} />}
     </View>
   )
 }
 
-const BADGES: Record<keyof Palette["tone"], IconName> = {
-  pending: "circle-notch",
-  failed: "x-bold",
+/** Where what a disc marks stands: on its way, failed, waiting on something, or to be recovered. */
+export type CornerState = "progress" | "failed" | "waiting" | "recovery"
+
+const BADGES: Record<CornerState, { glyph: IconName; tone: keyof Palette["tone"] }> = {
+  progress: { glyph: "circle-notch", tone: "pending" },
+  failed: { glyph: "x-bold", tone: "failed" },
+  waiting: { glyph: "clock-line", tone: "waiting" },
+  recovery: { glyph: "alert-line", tone: "failed" },
 }
 
 /**
- * The badge on a disc's lower right corner, in a ring of the page's color: a pending payment's
- * ring or a failed one's cross, else `glyph`. An activity row's disc wears it too.
+ * The badge on a disc's lower right corner, in a ring of the color it sits on: the page's, or the
+ * tile's for a row in a card. `label` says it to a screen reader.
  */
 export function CornerBadge({
-  tone,
-  glyph = BADGES[tone],
+  state,
+  label,
+  ring = "canvas",
   size: diameter,
 }: {
-  tone: keyof Palette["tone"]
-  glyph?: IconName
+  state: CornerState
+  label?: string
+  ring?: "canvas" | "tile"
   size: number
 }) {
   const styles = useStyles()
-  const { tone: tones } = usePalette()
+  const { color, tone: tones } = usePalette()
+  const { glyph, tone } = BADGES[state]
   return (
     <View
+      accessibilityLabel={label}
       style={[
         styles.badge,
-        { width: diameter, height: diameter, backgroundColor: tones[tone].fill },
+        {
+          width: diameter,
+          height: diameter,
+          borderColor: color[ring],
+          backgroundColor: tones[tone].fill,
+        },
       ]}
     >
       <Icon name={glyph} size={size.badgeIcon} color={tones[tone].glyph} />
@@ -107,7 +121,6 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     bottom: -space[4],
     borderRadius: radius.full,
     borderWidth: 2,
-    borderColor: color.canvas,
     alignItems: "center",
     justifyContent: "center",
   },

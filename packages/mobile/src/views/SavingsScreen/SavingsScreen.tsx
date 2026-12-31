@@ -20,6 +20,7 @@ import {
   Menu,
   MoreButton,
   opacity,
+  RowGroup,
   Shimmer,
   skeleton,
   SkeletonBlock,
@@ -28,7 +29,7 @@ import {
   Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { rowWhen, savingsRowView } from "../../logic/activity/activity"
+import { rowView } from "../../logic/activity/activity"
 import { dollars } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -179,23 +180,19 @@ export function SavingsScreen({
             </Text>
             <MoreButton label={copy.viewAll} onPress={onViewAll} />
           </View>
-          <View style={styles.rows}>
+          <RowGroup>
             {rows.map((item) => {
-              const { counterparty, amount, status, mark, struck } = savingsRowView(item)
+              const row = rowView(item, item.savingsRow ?? item.row, now, true)
               return (
                 <ActivityRow
                   key={item.id}
-                  counterparty={counterparty}
-                  amount={shown(amount)}
-                  status={status}
-                  mark={mark}
-                  struck={struck}
-                  timestamp={rowWhen(item, now)}
+                  {...row}
+                  amount={shown(row.amount)}
                   onPress={() => onOpen(item)}
                 />
               )
             })}
-          </View>
+          </RowGroup>
         </View>
       )}
     </>
@@ -417,7 +414,6 @@ const styles = StyleSheet.create({
   rule: { width: StyleSheet.hairlineWidth },
   section: { gap: space[12] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  rows: { gap: space[8] },
   line: { flexDirection: "row", alignItems: "center", gap: space[16], padding: space[16] },
   text: { flex: 1, gap: space[2] },
   end: { alignItems: "flex-end", gap: space[2] },

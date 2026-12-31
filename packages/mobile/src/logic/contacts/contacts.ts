@@ -7,7 +7,7 @@ import type {
   EngineFailure,
   ChatLine as Bubble,
 } from "@obsidion/mobile-engine/protocol"
-import { rowView, signedFigure } from "../activity/activity.ts"
+import { signedFigure } from "../activity/activity.ts"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"

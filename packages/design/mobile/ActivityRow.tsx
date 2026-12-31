@@ -1,10 +1,9 @@
 import { Pressable, View } from "react-native"
-import { CornerBadge } from "./Disc"
+import { CornerBadge, type CornerState } from "./Disc"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
-import { type BadgeTone } from "./StatusBadge"
 import { Text } from "./Text"
-import { radius, size, space, type Palette } from "./tokens"
+import { radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface ActivityRowAction {
@@ -15,62 +14,61 @@ export interface ActivityRowAction {
   icon?: IconName
 }
 
-/** Where a row's funds stand: in, out, still on their way, or failed, which the last two badge. */
-export type ActivityTone = "credit" | "debit" | keyof Palette["tone"]
+/** A figure's color: `in` a credit, `out` the text's, `muted` while it runs, `failed` struck out. */
+export type ActivityTone = "in" | "out" | "muted" | "failed"
 
 export interface ActivityRowProps {
-  /** Such as "@ada" or "Deposit". */
+  /** The other side, such as "@ada", "USDS vault" or "Ethereum". */
   counterparty: string
-  /** Such as "Today, 12:00". */
+  /** Such as "12:24"; empty for a row that says what it is doing instead. */
   timestamp: string
-  /** The signed figure. */
+  /** Leads the line under the name, before the time, such as "Moved from Wallet". */
+  detail?: string
   amount: string
-  /** Its label leads the line under the name, before the time. */
-  status?: { label: string; tone: BadgeTone }
-  /** The disc before the name: its glyph, and the tone that badges its corner, with the tone's glyph or `badge`. */
-  mark: { icon: IconName; tone: ActivityTone; badge?: IconName }
-  /** The figure is struck out, as its money never moved. Absent, a failed row's is. */
-  struck?: boolean
-  /** Buttons under the row, such as Share and Copy. */
+  tone?: ActivityTone
+  /** The tile's glyph. */
+  icon: IconName
+  /** The mark on the tile's corner, and what it says to a screen reader. */
+  badge?: { state: CornerState; label: string }
+  /** Buttons under the row, such as Share. */
   actions?: readonly ActivityRowAction[]
   /** Makes the top of the row a button; the actions stay their own. */
   onPress?(): void
   accessibilityLabel?: string
 }
 
-/** A transaction's outlined tile in a feed: its disc, who it was with, when, and the amount. */
+/** A transaction's row in a `RowGroup`: its tile, the other side over what happened and when, and the amount. */
 export function ActivityRow({
   counterparty,
   timestamp,
+  detail,
   amount,
-  status,
-  mark,
-  struck = mark.tone === "failed",
+  tone = "out",
+  icon,
+  badge,
   actions = [],
   onPress,
   accessibilityLabel,
 }: ActivityRowProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const badged = mark.tone === "pending" || mark.tone === "failed" ? mark.tone : undefined
   const top = (
     <>
-      <View style={styles.mark}>
-        <Icon name={mark.icon} size={size.rowGlyph} color={color.textPrimary} />
-        {badged && <CornerBadge tone={badged} glyph={mark.badge} size={size.rowBadge} />}
+      <View>
+        <View style={styles.mark}>
+          <Icon name={icon} size={size.rowGlyph} color={color.textPrimary} />
+        </View>
+        {badge && <CornerBadge {...badge} size={size.rowBadge} ring="tile" />}
       </View>
       <View style={styles.who}>
         <Text variant="label" numberOfLines={1}>
           {counterparty}
         </Text>
         <Text variant="caption" tone="secondary" numberOfLines={1}>
-          {status ? `${status.label} · ${timestamp}` : timestamp}
+          {[detail, timestamp].filter(Boolean).join(" · ")}
         </Text>
       </View>
-      <Text
-        variant="label"
-        style={[mark.tone === "credit" && styles.credit, struck && styles.struck]}
-      >
+      <Text variant="label" style={styles[tone]}>
         {amount}
       </Text>
     </>
@@ -93,16 +91,16 @@ export function ActivityRow({
       )}
       {actions.length > 0 && (
         <View style={styles.actions}>
-          {actions.map(({ title: label, onPress: act, tone = "neutral", icon }) => {
-            const ink = tone === "gradient" ? color.white : color.textPrimary
+          {actions.map(({ title: label, onPress: act, tone: fill = "neutral", icon: glyph }) => {
+            const ink = fill === "gradient" ? color.white : color.textPrimary
             return (
               <Pressable
                 key={label}
                 accessibilityRole="button"
                 onPress={act}
-                style={({ pressed }) => [styles.action, styles[tone], pressed && pressable.pressed]}
+                style={({ pressed }) => [styles.action, styles[fill], pressed && pressable.pressed]}
               >
-                {icon && <Icon name={icon} size={size.rowActionIcon} color={ink} />}
+                {glyph && <Icon name={glyph} size={size.rowActionIcon} color={ink} />}
                 <Text variant="bodyMed" numberOfLines={1} style={{ color: ink }}>
                   {label}
                 </Text>
@@ -116,27 +114,21 @@ export function ActivityRow({
 }
 
 const useStyles = themedStyles(({ color, gradient }) => ({
-  row: {
-    gap: space[16],
-    paddingVertical: space[12],
-    paddingHorizontal: space[16],
-    borderRadius: radius[16],
-    borderWidth: 1,
-    borderColor: color.tile,
-    backgroundColor: color.canvas,
-  },
+  row: { gap: space[12], paddingVertical: space[12], paddingHorizontal: space[16] },
   top: { flexDirection: "row", alignItems: "center", gap: space[16] },
   mark: {
     width: size.rowMark,
     height: size.rowMark,
     borderRadius: radius.full,
-    backgroundColor: color.tile,
+    backgroundColor: color.control,
     alignItems: "center",
     justifyContent: "center",
   },
-  who: { flex: 1, gap: space[2] },
-  credit: { color: color.good },
-  struck: { color: color.textSecondary, textDecorationLine: "line-through" },
+  who: { flex: 1, gap: space[4] },
+  in: { color: color.good },
+  out: { color: color.textPrimary },
+  muted: { color: color.textSecondary },
+  failed: { color: color.textSecondary, textDecorationLine: "line-through" },
   actions: { flexDirection: "row", gap: space[12] },
   action: {
     flex: 1,

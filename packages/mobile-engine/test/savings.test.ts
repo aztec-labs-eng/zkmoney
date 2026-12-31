@@ -115,7 +115,8 @@ describe("savingsMoveRow", () => {
       burn: { l2TxHash: "0xb1", operationId: "op-9" } as never,
     }
     const url = (hash: string) => `https://explorer.test/tx/${hash}`
-    expect(activityItems([item], url, undefined, undefined, undefined, PRICES)).toEqual([
+    const listed = activityItems([item], url, undefined, undefined, undefined, PRICES)
+    expect(listed.map(({ row: _row, savingsRow: _savingsRow, ...facts }) => facts)).toEqual([
       {
         id: "move:1",
         ts: 1,

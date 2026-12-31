@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
+  ActivityEntry,
   ActivityItem,
   EngineActivity,
   EngineSavingsLine,
@@ -55,7 +56,10 @@ const failedSend = (code = "tx.failed", more: object = {}) =>
     ...{ step: "failed", during: "proving", failure: { code, report: "r1" } },
     ...more,
   } as EnginePayment)
-const listing = (...items: ActivityItem[]): EngineActivity => ({ items, complete: true })
+const listing = (...items: ActivityItem[]): EngineActivity => ({
+  items: items as ActivityEntry[],
+  complete: true,
+})
 const running = { ...failedSend(), step: "proving" } as EnginePayment
 
 test("a failed send's outcome says what didn't happen and where the money is", () => {

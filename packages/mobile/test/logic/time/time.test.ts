@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { copy } from "../../../src/logic/time/time.copy.ts"
-import { dayLabel, elapsed, rowTime } from "../../../src/logic/time/time.ts"
+import { dayLabel, elapsed, rowDate, rowTime } from "../../../src/logic/time/time.ts"
 
 /** 15 November 2026, 09:05, in the phone's time zone. */
 const NOW = new Date(2026, 10, 15, 9, 5).getTime()
@@ -22,6 +22,15 @@ test("a row's date is today, yesterday, else its day and month, by the phone's c
     dayLabel(new Date(2025, 2, 5, 17, 30).getTime(), NOW),
     `5${copy.suffixes[0]} ${copy.months[2]} 2025`,
   )
+})
+
+test("a row under no day's label says the time today and yesterday, and the short day before that", () => {
+  const today = new Date(2026, 10, 15, 0, 1).getTime()
+  const yesterday = new Date(2026, 10, 14, 23, 59).getTime()
+  assert.equal(rowDate(today, NOW), rowTime(today, NOW))
+  assert.equal(rowDate(yesterday, NOW), rowTime(yesterday, NOW))
+  assert.equal(rowDate(new Date(2026, 8, 5, 17, 30).getTime(), NOW), "5 Sep")
+  assert.equal(rowDate(new Date(2025, 8, 5, 17, 30).getTime(), NOW), "5 Sep 2025")
 })
 
 test("a day of the month reads as an ordinal, with 11th to 13th as the exceptions", () => {
