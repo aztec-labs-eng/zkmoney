@@ -439,18 +439,6 @@ describe("finalizeChannel", () => {
     await expect(channel.waitForReceipt(L1_TX)).resolves.toBe(true)
   })
 
-  it("tips a swap's recipient in the desktop launcher, never the escrow the burn pays", async () => {
-    bridge.isDesktopL1SubmitActive.mockReturnValue(true)
-    const escrow = `0x${"e5".repeat(20)}` as Address
-    const channel = await finalizeChannel({
-      config,
-      record: record({ swapOutput: "USDC", swapEscrow: escrow }),
-      publicClient: {} as never,
-      opts: { session },
-    })
-    expect(channel.target).toBe(RECIPIENT)
-  })
-
   it("still releases a bridge-out from before refund escrows, whose burn names the account", async () => {
     const account = `0x${"ac".repeat(20)}` as Address
     const hiding = { page: { platform: { l1: exitsHiding(account, L1_TX, true) } } } as never

@@ -98,8 +98,8 @@ export function savingsWork(
     milestones: {
       // Marked only once a pass read every rail, while the milestone's own wait also ends on a
       // timeout. A pass that met a burn the node has not indexed marks it too, so that move can
-      // still be missing. `replayed` waits for such a burn, but a plain withdrawal through the
-      // executor always reads as one (`moveBurns`), which would hold Savings loading for good.
+      // still be missing. `replayed` waits for such a burn, but also for a landed burn of an ended
+      // move no vault here owns, which no pass reads: that would hold Savings loading for good.
       mark(milestone) {
         session.milestones.mark(milestone)
         if (milestone === "movesReplayed") passed.set(true)

@@ -209,7 +209,6 @@ import {
   type RescanDeps,
   type WithdrawAuth,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import { shareRescanTokens } from "@obsidion/wallet-features/flows/savings/movesSession"
 import {
   investRescanTokens,
   investWithdrawQuotes,
@@ -909,7 +908,7 @@ const mobileFront =
       deployment: () => page.chain.oxideTuple.read(),
       l1Symbol: async (address) => (await tokenMetadata(page, address)).symbol,
       wake: () => void core.wake(core.withdrawalTracker),
-      readExecutor: page.chain.withdrawalExecutorAt,
+      readExecutor: page.chain.retiredExecutorAt,
       multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
@@ -947,11 +946,8 @@ const mobileFront =
       },
     )
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)
-    // The tokens besides Main a withdrawal can burn: Savings' shares and the investing assets.
-    const heldTokens = async (account: ObsidionAccount) => [
-      ...(await shareRescanTokens(page, account)),
-      ...(await investRescanTokens(page, account)),
-    ]
+    // The tokens besides Main a withdrawal can burn: the investing assets.
+    const heldTokens = (account: ObsidionAccount) => investRescanTokens(page, account)
     const rebuild = withdrawalRescan({ wallet: core.wallet, account, token }, rescan, heldTokens)
     // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
     // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's

@@ -349,8 +349,8 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — broadcast L1 operations (withdrawal completion, swap-on-withdraw escrow
-# deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
+# 6. Oxide relayer — broadcast L1 operations (withdrawal completion). Withdrawal completion needs
+# the registered enclave. The resolver service sweeps deposits.
 RELAYER_MODES="l1-operations"
 stop_services() {
   kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null || true

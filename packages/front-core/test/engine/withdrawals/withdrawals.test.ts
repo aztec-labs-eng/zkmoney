@@ -124,7 +124,7 @@ describe("withdrawals: the migration at open", () => {
     expect(store.list.get()).toMatchObject({ hydrated: true })
     expect((await store.byHash(HASH.toUpperCase().replace("0X", "0x")))?.localId).toBe("wdraw_a")
     expect(backend.entries.get(KEY_WITHDRAWALS)).toBe(FIXTURE_BLOB)
-    expect(backend.entries.get("acct/meta/withdrawals")).toBe("1")
+    expect(backend.entries.get("acct/meta/withdrawals")).toBe("2")
   })
 
   it("never reads the blob again: a later open keeps its own records", async () => {

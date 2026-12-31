@@ -3,11 +3,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
 import { vaultSwapQuotes } from "../../../src/core/services/moves/moveQuotes"
-import {
-  recoverableRails,
-  selectMoveRecoverable,
-  vaultSwapTargets,
-} from "../../../src/core/services/moves/openMoves"
+import { vaultSwapTargets } from "../../../src/core/services/moves/openMoves"
 import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
@@ -22,7 +18,7 @@ import {
   VAULT_HOLDING,
   VAULT_PORTAL,
 } from "./fixtures"
-import { moveWorld, olderSkyMove, type MoveWorld, type WorldOptions } from "./moveWorld"
+import { moveWorld, type MoveWorld, type WorldOptions } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const V = VAULT_HOLDING.id
@@ -30,11 +26,11 @@ const AMOUNT = 1_000n * 10n ** 18n
 const TO = getAddress(`0x${"0d".repeat(20)}`)
 const RUN = { redeemed: 1_040n, took: 1_040n, deposited: 990n }
 
-/** The executor's rail, with Sky's holding and `VAULT`, then Sky's escrow rail. */
+/** Sky's holding and `VAULT`, both on the executor. */
 const skyWorld = (opts: WorldOptions = {}) =>
   moveWorld({
-    rail: "both",
-    balances: { [DAI_PORTAL]: 1_000n, [SUSDS_PORTAL]: AMOUNT, [VAULT_PORTAL]: AMOUNT },
+    holdings: [VAULT_HOLDING, SKY_HOLDING],
+    balances: { [SUSDS_PORTAL]: AMOUNT, [VAULT_PORTAL]: AMOUNT },
     ...opts,
   })
 
@@ -76,28 +72,23 @@ describe("a swap between Sky's savings and a vault", () => {
       const quote = await quotes(from, into, AMOUNT).read()
       expect(await world.service.vaultSwap(from, into, AMOUNT, `op-${from}`, quote)).toMatchObject({
         quote,
-        rail: "executor",
       })
     }
   })
 
-  it("runs on the executor both ways", async () => {
+  it("runs both ways", async () => {
     const world = await skyWorld()
     const out = await world.service.vaultSwap(SKY, V, AMOUNT, "op-1")
     expect(out).toMatchObject({
       holdingId: SKY,
       intoHoldingId: V,
       direction: "out",
-      rail: "executor",
-      destination: getAddress(VAULT_PORTAL),
       phase: "burned",
     })
     const back = await world.service.vaultSwap(V, SKY, AMOUNT, "op-2")
     expect(back).toMatchObject({
       holdingId: V,
       intoHoldingId: SKY,
-      rail: "executor",
-      destination: getAddress(SUSDS_PORTAL),
     })
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
     expect(await world.account.balance(VAULT_HOLDING.held)).toBe(0n)
@@ -111,12 +102,10 @@ describe("a swap between Sky's savings and a vault", () => {
     expect(await world.account.balance(VAULT_HOLDING.held)).toBe(RUN.deposited)
   })
 
-  it("moves Sky's savings in and out on the executor, and a fresh device replays both", async () => {
+  it("moves Sky's savings in and out, and a fresh device replays both", async () => {
     const world = await skyWorld({ balances: { [DAI_PORTAL]: AMOUNT, [SUSDS_PORTAL]: AMOUNT } })
     const into = await world.service.add(SKY, AMOUNT, "op-1")
-    expect(into).toMatchObject({ rail: "executor", destination: getAddress(SUSDS_PORTAL) })
     const out = await world.service.withdraw(SKY, AMOUNT, "op-2")
-    expect(out).toMatchObject({ rail: "executor", destination: getAddress(DAI_PORTAL) })
     for (const [move, portal] of [
       [into, DAI_PORTAL],
       [out, SUSDS_PORTAL],
@@ -143,16 +132,14 @@ describe("a swap between Sky's savings and a vault", () => {
       [out, "out"],
     ] as const)
       expect(replayed.get(move.nonce)).toMatchObject({
-        rail: "executor",
         holdingId: SKY,
         direction,
       })
   })
 
-  it("recovers a stuck swap out of Sky as sUSDS, on the executor", async () => {
+  it("recovers a stuck swap out of Sky as sUSDS", async () => {
     const world = await skyWorld()
     const move = await world.service.vaultSwap(SKY, V, AMOUNT, "op-1")
-    expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
     world.clock.now += RELAYER_MAX_PENDING_AGE_MS
 
     const txHash = await world.service.recover(move.id, TO)
@@ -160,37 +147,5 @@ describe("a swap between Sky's savings and a vault", () => {
     expect(world.l1.executorRecoveries).toMatchObject([
       { txHash, withdrawalId: await world.withdrawalId(move), recipient: TO, amount: AMOUNT },
     ])
-  })
-
-  it("tells a fresh device's swaps out of Sky from an older build's escrow moves out, by the rail that reads each burn", async () => {
-    const world = await skyWorld()
-    const before = await moveWorld({ l1: world.l1, account: world.account })
-    const escrowOut = await olderSkyMove(before, "out", 100n)
-    const out = await world.service.vaultSwap(SKY, V, AMOUNT / 2n, "op-2")
-    const back = await world.service.vaultSwap(V, SKY, AMOUNT, "op-3")
-    await runVaultSwap(world, out)
-
-    const other = await skyWorld({ l1: world.l1, account: world.account })
-    expect(await other.replay()).toMatchObject({ written: 3, skipped: 0 })
-    await other.settle()
-    const replayed = new Map((await other.moves.view.get()).records.map((m) => [m.nonce, m]))
-    expect(replayed.get(escrowOut.nonce)).toMatchObject({
-      rail: "skyEscrow",
-      holdingId: SKY,
-      direction: "out",
-    })
-    expect(replayed.get(escrowOut.nonce)?.intoHoldingId).toBeUndefined()
-    expect(replayed.get(out.nonce)).toMatchObject({
-      rail: "executor",
-      holdingId: SKY,
-      intoHoldingId: V,
-      phase: "claimed",
-    })
-    expect(replayed.get(back.nonce)).toMatchObject({
-      rail: "executor",
-      holdingId: V,
-      intoHoldingId: SKY,
-      phase: "burned",
-    })
   })
 })
