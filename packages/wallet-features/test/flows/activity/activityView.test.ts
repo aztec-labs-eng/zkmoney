@@ -14,6 +14,7 @@ import {
   type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
 import { selectInvestingAssets, type InvestingAssets } from "../../../src/flows/invest/investAsset"
+import type { SplitEntry } from "../../../src/splits/splitFeed"
 import { selectInvestPreview } from "../../../src/flows/invest/assetActivity"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
@@ -89,6 +90,18 @@ const ids = (filters: Partial<ActivityFilters>) =>
   selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now).items.map((i) => i.id)
 
 describe("selectActivity", () => {
+  it("lists a paid split with the completed, but not where its payments or an asset file", () => {
+    const split = { kind: "split", id: "split_0", ts: at(11, 13), pending: false } as SplitEntry
+    const shown = (filters: Partial<ActivityFilters>) =>
+      selectActivity(feed, [split], { ...NO_FILTERS, ...filters }, now).items.length === 1
+    expect(shown({})).toBe(true)
+    expect(shown({ account: "wallet", statuses: ["completed"] })).toBe(true)
+    expect(shown({ types: ["received"] })).toBe(false)
+    expect(shown({ account: "investments" })).toBe(false)
+    expect(shown({ asset: "eth" })).toBe(false)
+    expect(shown({ paylinks: true })).toBe(false)
+  })
+
   it("lists Main's feed without unpaid requests when nothing is filtered", () => {
     expect(ids({})).toEqual([
       "sent",

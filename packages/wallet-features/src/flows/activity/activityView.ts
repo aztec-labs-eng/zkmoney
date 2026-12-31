@@ -13,6 +13,7 @@ import {
   NO_INVESTING_ASSETS,
   type InvestingAssets,
 } from "../invest/investAsset"
+import type { ListedItem } from "../../splits/splitFeed"
 
 export { isUnclaimedLink }
 
@@ -66,16 +67,19 @@ export const ACTIVITY_TYPES: readonly ActivityType[] = [
 export const ACTIVITY_STATUSES: readonly ActivityStatus[] = ["completed", "inProgress", "failed"]
 export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "thisYear"]
 
-export type ActivityList =
+export type ActivityList<T extends ListedItem> =
   /**
    * `assets`: the asset, Wallet or Investments filter waits on the investing assets' read, `pending` or
    * `failed`, and lists nothing. A failed read is read again, so both wait the same way.
    */
-  | { account: "main"; items: readonly FeedItem[]; assets?: "pending" | "failed" }
+  | { account: "main"; items: readonly T[]; assets?: "pending" | "failed" }
   | { account: "savings"; items: readonly MoveItem[] }
 
-/** Which Type chip an item files under; an unpaid request files under none. */
-export function activityType(item: FeedItem): ActivityType | undefined {
+/**
+ * Which Type chip an item files under. An unpaid request files under none, nor does a split, whose
+ * payments file on their own.
+ */
+export function activityType(item: ListedItem): ActivityType | undefined {
   switch (item.kind) {
     case "tx":
       return item.direction === "out" ? "sent" : "received"
@@ -96,13 +100,14 @@ export function activityType(item: FeedItem): ActivityType | undefined {
     case "move":
       return "moves"
     case "request":
+    case "split":
       return undefined
   }
 }
 
 const FAILED_PHASES: ReadonlySet<string> = new Set(["failed", "recoverable", "recovered"])
 
-function failed(item: FeedItem): boolean {
+function failed(item: ListedItem): boolean {
   switch (item.kind) {
     case "tx":
       return item.tx.status === "failed"
@@ -125,7 +130,7 @@ function failed(item: FeedItem): boolean {
 }
 
 /** Whether an item finished, still runs, or failed. */
-export function activityStatus(item: FeedItem): ActivityStatus {
+export function activityStatus(item: ListedItem): ActivityStatus {
   if (failed(item)) return "failed"
   return item.pending ? "inProgress" : "completed"
 }
@@ -164,16 +169,16 @@ export function dateBounds(date: ActivityDate, now: number): { from: number; to:
  * they settle: the Requests and Paylinks pages hold the open ones. `paged`: Main's items as far
  * as the rows read so far reach.
  */
-export function selectActivity(
+export function selectActivity<T extends ListedItem>(
   feed: Pick<Feed, "savings">,
-  paged: readonly FeedItem[],
+  paged: readonly T[],
   filters: ActivityFilters,
   now: number,
   /** Every investing asset the wallet knows, which the asset and Wallet filters read. */
   investing: InvestingAssets = NO_INVESTING_ASSETS,
-): ActivityList {
+): ActivityList<T> {
   const bounds = filters.date && dateBounds(filters.date, now)
-  const keep = (item: FeedItem) => {
+  const keep = (item: ListedItem) => {
     const type = activityType(item)
     if (filters.types.length > 0 && (!type || !filters.types.includes(type))) return false
     if (filters.statuses.length > 0 && !filters.statuses.includes(activityStatus(item)))
@@ -199,6 +204,7 @@ export function selectActivity(
     return { account: "main", items: [], assets: investing.status }
   const assets = investing.status === "ready" ? investing.assets : []
   const asset = assets.find((a) => a.id === id)
+  const showsSplits = !filters.paylinks && id === undefined && account !== "investments"
   const shows = (item: FeedItem) =>
     id !== undefined
       ? !!asset && movesAsset(item, asset)
@@ -209,8 +215,9 @@ export function selectActivity(
     account: "main",
     items: paged.filter(
       (item) =>
-        (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) &&
-        shows(item) &&
+        (item.kind === "split"
+          ? showsSplits
+          : (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) && shows(item)) &&
         keep(item),
     ),
   }

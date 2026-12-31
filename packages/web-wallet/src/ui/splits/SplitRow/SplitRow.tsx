@@ -11,8 +11,8 @@ import rowCopy from "../../parts/ActivityRow.copy"
 import { rowTimestamp } from "../../parts/format"
 
 /**
- * A split in the feed: one row for all its unpaid shares, which opens the split's page. It is laid
- * out as a request link's row, with how many have paid before the time.
+ * A split in the feed: one row, which opens the split's page. It is laid out as a request link's
+ * row, with how many have paid before the time.
  */
 export function SplitRow({ entry }: { entry: SplitEntry }) {
   const navigate = useNavigate()
