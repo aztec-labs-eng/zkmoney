@@ -30,8 +30,10 @@ const unpaidLink = { kind: "request", pending: true, paid: false }
 const paidLink = { kind: "request", pending: false, paid: true }
 const split = { kind: "split", pending: true, index: 0 }
 
+/** An account whose @tag waits for its first deposit. */
 const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
   ({
+    registering: true,
     balance: { atomic, complete: balanceComplete },
     activity: { items, complete },
   } as unknown as WalletAccount)
@@ -51,6 +53,27 @@ test("an account stays unfunded while its first deposit is on its way, until it 
   assert.equal(unfunded(account("0", [arriving], false)), false)
   assert.equal(unfunded(account("0", [arriving, transfer])), false)
   assert.equal(unfunded(account("0", [landed])), false)
+})
+
+test("an account with all its money in Savings or Invest is funded, whatever its activity lists", () => {
+  const held = { atomic: "5", decimals: 18 }
+  for (const items of [[], [arriving]]) {
+    for (const holding of [{ savings: { balance: held } }, { invest: { total: held } }]) {
+      const moved = { ...account("0", items), ...holding } as WalletAccount
+      assert.equal(funded(moved), true)
+      assert.equal(noMoneyYet(moved, false), false)
+      assert.equal(noMoneyYet(moved, true), false)
+    }
+  }
+})
+
+test("a registered @tag had its first deposit, so an empty account that has one isn't new", () => {
+  const registered = account("0", [])
+  delete registered.registering
+  assert.equal(unfunded(registered), false)
+  assert.equal(unfunded({ ...registered, unregistered: true }), true)
+  // The first deposit registers the @tag before the balance holds it: the card follows it still.
+  assert.equal(unfunded({ ...registered, activity: account("0", [arriving]).activity! }), true)
 })
 
 test("an account is funded once it holds money or has moved some", () => {
