@@ -11,27 +11,23 @@ import type { ListedItem, SplitEntry } from "../../splits/splitFeed"
  * said they paid another way. A tagged share's deposit has no row in `items`, so its request dates it.
  */
 function lastPaidAt(items: readonly ListedItem[], requests: readonly PaymentRequest[]) {
-  const byHash = new Map(
-    requests.flatMap((r) =>
-      r.split && r.fulfillmentTxHash ? [[r.fulfillmentTxHash, r.split.index] as const] : [],
+  const landed = new Map(
+    items.flatMap((item) =>
+      item.kind === "tx" && item.tx.txHash ? [[item.tx.txHash, item.ts] as const] : [],
     ),
   )
   const last = new Map<number, number>()
   const keepLatest = (index: number, at: number) =>
     last.set(index, Math.max(last.get(index) ?? 0, at))
-  for (const { split, paidOutside, claimedPaid, paidByDeposit } of requests) {
-    const at = paidOutside ? claimedPaid?.at : paidByDeposit?.at
+  for (const { split, paidOutside, claimedPaid, paidByDeposit, fulfillmentTxHash } of requests) {
+    const at = paidOutside
+      ? claimedPaid?.at
+      : paidByDeposit?.at ?? landed.get(fulfillmentTxHash ?? "")
     if (split && at !== undefined) keepLatest(split.index, at)
   }
-  for (const item of items) {
-    const index =
-      item.kind === "paidLink"
-        ? item.request.split?.index
-        : item.kind === "tx" && item.tx.txHash
-        ? byHash.get(item.tx.txHash)
-        : undefined
-    if (index !== undefined) keepLatest(index, item.ts)
-  }
+  for (const item of items)
+    if (item.kind === "paidLink" && item.request.split)
+      keepLatest(item.request.split.index, item.ts)
   return last
 }
 

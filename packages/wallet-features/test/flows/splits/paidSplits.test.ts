@@ -50,6 +50,19 @@ it("dates a split by its last payment, one no row lists too, or its payer's word
   expect(withPaidSplits(items, [bill], claimed)[0]).toMatchObject({ id: "split_1", ts: 10 })
 })
 
+it("dates each split one transaction paid a share of", () => {
+  const paying = [{ kind: "tx", id: "both", ts: 8, tx: { txHash: "0xboth" } }] as FeedItem[]
+  const requests = [1, 2].flatMap((index) =>
+    last({ split: { index, share: 1 }, fulfillmentTxHash: "0xboth" }),
+  )
+  const listed = withPaidSplits(paying, [bill, { ...bill, index: 2 }], requests)
+  expect(listed.map((item) => [item.id, item.ts])).toEqual([
+    ["split_1", 8],
+    ["split_2", 8],
+    ["both", 8],
+  ])
+})
+
 it("leaves out a split with a share owed, one whose last payment a reorg took, and a cancelled one", () => {
   const pending = last({ status: "pending" })
   expect(withPaidSplits(items, [bill], pending)).toEqual(items)
