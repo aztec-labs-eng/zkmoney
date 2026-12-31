@@ -31,6 +31,7 @@ import {
   useHaptic,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { walletFigure } from "../../logic/accounts/accounts"
 import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { paymentFailed } from "../../logic/failure/failure"
@@ -238,7 +239,7 @@ export function PaySheet({
   /** The payment as this ask last saw it, kept should iOS end the page, which empties its Stores. */
   const [last, setLast] = useState<EnginePayment>()
   // A payment confirmed now goes after the last one, out of what that one leaves.
-  const balance = spendable(account.balance, payment)
+  const balance = spendable(walletFigure(account), payment)
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE

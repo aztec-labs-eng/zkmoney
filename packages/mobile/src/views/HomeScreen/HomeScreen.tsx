@@ -1,6 +1,7 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
 import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
+import { walletFigure } from "../../logic/accounts/accounts"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
@@ -35,7 +36,7 @@ interface Props {
 
 /** Wallet's head: the wallet's balance. */
 export function walletHead(account: WalletAccount | undefined): BalancePage {
-  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance }
+  return { label: copy.wallet, spoken: copy.balance, figure: walletFigure(account) }
 }
 
 /**

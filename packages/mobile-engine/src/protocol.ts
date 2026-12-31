@@ -179,8 +179,10 @@ export type * from "./protocol/withdraw"
  * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
  * Version 62 says while Savings' moves are still read back from the chain, `rebuilding`, when a
  * figure of $0 is left out.
+ * Version 63 says while the Wallet's $0 is not known, `rebuilding`, until the account's past
+ * deposits and its moves from Savings are read back.
  */
-export type ProtocolVersion = 62
+export type ProtocolVersion = 63
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

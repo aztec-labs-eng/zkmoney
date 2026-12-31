@@ -206,6 +206,8 @@ export async function holdsOtherAccount(
 /** What opens an account: a sign-in's or a sign-up's find, or what the app kept of one. */
 type OpenedWith = Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup" | "byPhoneKey"> & {
   passkey?: SignUpPasskey
+  /** The sign-up on this page made the account, so it has no past deposit to read. */
+  isNew?: true
 }
 
 /** What the app keeps of an account a sign-in opened, by which `reopen` opens it again. */
@@ -399,6 +401,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
+      isNew: !!found.isNew,
       ...(second && { second }),
     })
     addRuns = () => addRunsOn(session)
@@ -790,7 +793,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             )
           return open(
             tuple,
-            { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
+            { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation), isNew: true },
             tag,
             creation.created.credentialId,
             second,

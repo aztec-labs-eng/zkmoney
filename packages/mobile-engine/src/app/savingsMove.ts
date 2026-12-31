@@ -50,6 +50,7 @@ export type SavingsMoveSession = Pick<
   | "moveCommands"
   | "withdrawals"
   | "termsAcceptances"
+  | "accountSync"
 > & {
   page: {
     config: Pick<MobilePage["config"], "holdingCopy">
@@ -81,12 +82,13 @@ async function compose(session: SavingsMoveSession, ask: SavingsMoveAsk) {
     picked && bestEffort("unknown", chain.txAmountCap(picked.line.held.portal as Address).read()),
   ])
   const wallet = session.balances.view.get()
+  const known = wallet.readThisSession && !session.accountSync.balance.get()?.rebuilding
   const input: SavingsMoveInput = {
     direction,
     savings,
     picked,
     into: undefined,
-    main: wallet.readThisSession ? wallet.main?.atomic ?? 0n : undefined,
+    main: known ? wallet.main?.atomic ?? 0n : undefined,
     mainCap,
     sharesCap,
     terms: direction === "in" ? row : undefined,

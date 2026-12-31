@@ -6,10 +6,12 @@ import {
   savingsAccount,
   savingsInTotal,
   totalValue,
+  walletFigure,
   type SavingsAccount,
 } from "../../../src/logic/accounts/accounts.ts"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
 import type {
+  EngineBalance,
   EngineInvest,
   EngineInvestLine,
   EngineSavings,
@@ -110,6 +112,25 @@ test("Total value shows no $0 while an account's figure is still loading", () =>
   const zero = { atomic: "0", decimals: 2, complete: true }
   assert.equal(totalValue(empty, { earning: "Earn up to 4.8%" }), undefined)
   assert.deepEqual(totalValue(empty, { value: { ...HELD, atomic: "0" } }), zero)
+})
+
+test("the Wallet shows no $0 until the account's past deposits are read", () => {
+  const wallet = (balance?: EngineBalance) => ({ tag: "maya", balance } as WalletAccount)
+  const empty = { atomic: "0", decimals: 18, symbol: "DAI", complete: false }
+  const rebuilding = { ...empty, rebuilding: true as const }
+  assert.equal(walletFigure(undefined), undefined)
+  assert.equal(walletFigure(wallet()), undefined)
+  assert.equal(walletFigure(wallet(rebuilding)), undefined)
+  // A deposit on its way leaves the $0 up until it lands.
+  assert.equal(walletFigure(wallet(empty)), empty)
+
+  assert.equal(totalValue(rebuilding, undefined), undefined)
+  assert.equal(totalValue(rebuilding, { value: { ...HELD, atomic: "0" } }), undefined)
+  assert.deepEqual(totalValue(rebuilding, SAVINGS), {
+    atomic: "1099",
+    decimals: 2,
+    complete: false,
+  })
 })
 
 test("Total value climbs until Savings is read, before the page says Savings shows", () => {

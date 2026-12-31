@@ -49,13 +49,15 @@ export function funded(account: WalletAccount | undefined) {
 }
 
 /**
- * The account has had no money yet, as Accounts' setup card and Receive read it: `unfunded`, or,
- * for the account a sign-up opened, anything short of `funded`. A new account has had no money,
- * so its card shows from Accounts' first frame while the reads that prove its $0 still run: its
- * activity reads in full only once the scan of its history reaches the chain's head.
+ * The account has had no money yet, as Accounts' setup card and Receive read it: `unfunded`, once
+ * its past money is read back, or, for the account a sign-up opened, anything short of `funded`. A
+ * new account has had no money, so its card shows from Accounts' first frame while the reads that
+ * prove its $0 still run: its activity reads in full only once the scan of its history reaches the
+ * chain's head.
  */
 export function noMoneyYet(account: WalletAccount | undefined, signedUp: boolean) {
-  return unfunded(account) || (signedUp && !!account && !funded(account))
+  const read = !account?.balance?.rebuilding
+  return (read && unfunded(account)) || (signedUp && !!account && !funded(account))
 }
 
 /**

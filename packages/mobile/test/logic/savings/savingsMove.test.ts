@@ -367,6 +367,16 @@ test("a move's price is read again once the balance or a vault's figures change"
   assert.equal(opened, quoteSource(undefined, [{ ...line, name: "Sky Savings Rate" }]))
 })
 
+test("a move waits for the balance it leaves to be read, and prices again once it is", () => {
+  const ask = moveAsk("in", { amount: "1000", max: false })
+  assert.equal(reviewable(ask, { ...IN, available: undefined }), false)
+  const empty = { atomic: "0", complete: false }
+  assert.notEqual(
+    quoteSource({ ...empty, rebuilding: true }, undefined),
+    quoteSource(empty, undefined),
+  )
+})
+
 test("a move failed by the page's reply, or later by Wallet's payment once its burn is dropped", () => {
   const refused = { code: "move.quoteChanged" }
   const dropped = { code: "tx.dropped" }

@@ -123,6 +123,17 @@ test("another account has no money yet only once its reads prove it", () => {
   assert.equal(noMoneyYet(account("0", [transfer]), false), false)
 })
 
+test("an account whose past deposits are still read back may have had money", () => {
+  const reading = (items: object[]) => {
+    const read = account("0", items)
+    return { ...read, balance: { ...read.balance!, complete: false, rebuilding: true as const } }
+  }
+  assert.equal(noMoneyYet(reading([]), false), false)
+  // A past deposit reads as on its way until the balance holds it again.
+  assert.equal(noMoneyYet(reading([arriving]), false), false)
+  assert.equal(noMoneyYet(reading([]), true), true)
+})
+
 test("a deposit on its way is no money yet", () => {
   assert.equal(funded(account("0", [arriving])), false)
   assert.equal(funded(account("1", [arriving])), true)

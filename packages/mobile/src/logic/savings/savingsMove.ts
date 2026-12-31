@@ -320,12 +320,13 @@ export function moveRequest(
  * reads that were still loading when it opened finish.
  */
 export const quoteSource = (
-  balance: Pick<EngineBalance, "atomic" | "complete"> | undefined,
+  balance: Pick<EngineBalance, "atomic" | "complete" | "rebuilding"> | undefined,
   lines: readonly EngineSavingsLine[] | undefined,
 ) =>
   JSON.stringify([
     balance?.atomic,
     balance?.complete,
+    balance?.rebuilding,
     lines?.map(({ id, balance, rate, open }) => [id, balance?.atomic, rate, open]),
   ])
 
@@ -357,10 +358,14 @@ export const moveFailure = (
   reply ??
   (payment?.kind === "moveSavings" && payment.step === "failed" ? payment.failure : undefined)
 
-/** The form can go on to its review: a figure above zero, or MAX, priced with no problem. */
+/**
+ * The form can go on to its review: a figure above zero, or MAX, priced with no problem, once what
+ * it leaves is read.
+ */
 export const reviewable = (ask: SavingsMoveAsk, quote: SavingsMoveQuote | undefined) =>
   (ask.max === true || ask.amount !== "") &&
   !!quote?.price &&
+  !!quote.available &&
   quote.problems.length === 0 &&
   quote.direction === ask.direction
 
