@@ -60,6 +60,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import type { SpotHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
@@ -193,6 +194,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const scanComplete = memoryStore(false)
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
+  /**
+   * `sipaScan`'s passes, counted from a number that differs at each load, so that short visits do
+   * not all start their balance read at the same addresses. No other pass counts: a gap in the
+   * numbers can keep the scan from some addresses for longer.
+   */
+  let scans = deps.page.now()
   /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
 
@@ -351,6 +358,15 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     observedAt.set(deps.page.now())
   }
 
+  /**
+   * Fails the run of a pass that read no balance at all, once the rest of what it read is in place,
+   * so the backoff spaces the next. After a pass that read some, the next comes at its usual time.
+   */
+  const requireBalances = ({ askedBalances, unreadBalances }: SipaScanResult) => {
+    if (askedBalances > 0 && unreadBalances === askedBalances)
+      throw new WalletError("balance.unread", `${unreadBalances} deposit addresses`)
+  }
+
   const check: Task = task("sipaCheck", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     when: watched,
@@ -374,6 +390,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
+      requireBalances(result)
     },
   })
 
@@ -401,6 +418,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
+            pass: scans++,
             resolverCandidates: (await candidates) ?? [],
             selfCandidates: (deployment, records, salts) =>
               ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
@@ -423,6 +441,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       } finally {
         end?.()
       }
+      requireBalances(result)
       return { nextMs: result.active === 0 ? IDLE_MS : ACTIVE_MS }
     },
   })

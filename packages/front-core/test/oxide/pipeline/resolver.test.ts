@@ -1,65 +1,49 @@
 // @vitest-environment node
 /** Addresses the resolver handed out: recorded by the scan that sees them funded. */
-import { describe, expect, it } from "vitest"
-import { secp256k1 } from "@noble/curves/secp256k1"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { zeroAddress, type Address, type Hex } from "viem"
+import { mainnet } from "viem/chains"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
-import {
-  createResolverWindow,
-  RESOLVER_SLOTS,
-  type ResolverDeployment,
-} from "../../../src/oxide/resolverPayments"
+import { l1PublicClient } from "../../../src/engine/page/pageChain"
+import { createResolverWindow, RESOLVER_SLOTS } from "../../../src/oxide/resolverPayments"
+import { HOLDINGS_READER, readsBalances } from "./fakeL1"
+import { isCompactRead, rpcOf } from "./fakeRpc"
 import {
   DAI,
   DAI_ROW,
-  DEPOSIT_IMPL,
-  FACTORY,
   pipelineWorld,
-  PORTAL,
   RECIPIENT,
-  RECOVERY_ACCOUNT,
+  RESOLVER_DEPLOYMENT,
   SAVINGS_ROW,
-  TABLE,
   TUPLE,
+  USDC,
   type PipelineWorld,
 } from "./world"
 
 const ONE = 10n ** 18n
-const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
-
-const deployment: ResolverDeployment = {
-  portal: PORTAL,
-  sipaFactory: FACTORY,
-  protocol: "account",
-  forwardingTable: TABLE,
-  implementation: DEPOSIT_IMPL,
-  rollupVersion: BigInt(TUPLE.rollupVersion),
-  resolverPublicKey: { x: RESOLVER.x, y: RESOLVER.y },
-  recoveryAccount: RECOVERY_ACCOUNT,
-  accountFactory: TUPLE.accountFactory as Address,
-  tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
-}
 
 /** The marker a route that sweeps ETH lists it by. */
 const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
 
 /** The resolver's addresses for the chain's day, as the scan task reads them. */
-async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
+async function candidates(w: PipelineWorld, tokens = RESOLVER_DEPLOYMENT.tokens) {
   return createResolverWindow(RESOLVER_SLOTS)(
     { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
-    [{ ...deployment, tokens }],
+    [{ ...RESOLVER_DEPLOYMENT, tokens }],
     await w.records(),
     Number(w.l1.timeOf(w.l1.head)) * 1000,
   )
 }
 
+afterEach(() => vi.unstubAllGlobals())
+
 // Each case derives the whole resolver window of a deployment: 1,440 real addresses.
 describe("resolver payments", { timeout: 60_000 }, () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
-    // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
+    // One day's addresses fit one call: the count shows they add no read of their own.
     const all = await candidates(w)
     const window = all.filter((c) => c.day === all[0]!.day)
     const paid = window[10]!
@@ -68,7 +52,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     const result = await w.scan({ resolverCandidates: window })
 
     expect(result.resolverFunded).toBe(1)
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(1)
     expect(await w.records()).toHaveLength(1)
     const record = (await w.get(paid.sipaAddress))!
     expect(record).toMatchObject({
@@ -102,6 +86,97 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     },
   )
 
+  it.each<[string, (w: PipelineWorld) => void]>([
+    [
+      "the RPC refuses the compact read",
+      (w) => {
+        w.l1.failing = (call) => call.fn === HOLDINGS_READER
+      },
+    ],
+    [
+      "another token's balance does not read",
+      (w) => {
+        w.l1.reverts = (target, fn) => target === USDC && fn === "balanceOf"
+      },
+    ],
+  ])("records a payment when %s", async (_, given) => {
+    const w = await pipelineWorld()
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    given(w)
+
+    const result = await w.scan({ resolverCandidates: window })
+
+    expect(result.resolverFunded).toBe(1)
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+  })
+
+  it("records a payment on the next pass when no balance reads on this one", async () => {
+    const w = await pipelineWorld()
+    const window = await candidates(w)
+    const paid = window[700]!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    w.l1.failing = readsBalances
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({
+      resolverFunded: 0,
+      askedBalances: window.length,
+      unreadBalances: window.length,
+      complete: false,
+    })
+
+    w.l1.failing = () => false
+    expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 1 })
+
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+  })
+
+  it("records a payment, and follows a tracked address, on an RPC that always drops the compact read", async () => {
+    const w = await pipelineWorld()
+    const tracked = await w.announced(1)
+    await w.saved(tracked, { phase: "broadcast" })
+    w.pay(tracked.address, ONE)
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    vi.stubGlobal("fetch", rpcOf(w.l1, isCompactRead))
+    const publicClient = l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "https://rpc.test" })
+
+    const result = await w.scan({ publicClient, resolverCandidates: window })
+
+    expect(result).toMatchObject({ failed: 0, resolverFunded: 1, complete: true })
+    expect(await w.get(paid.sipaAddress)).toMatchObject({ phase: "sweeping", tokenAddress: DAI })
+    expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
+  })
+
+  it("keeps the window of a tracked address whose part of the read fails, and records a payment in another part", async () => {
+    const w = await pipelineWorld()
+    const tracked = await w.announced(1)
+    const from = w.l1.head - 1_000n
+    await w.saved(tracked, { phase: "broadcast", observedFrom: from.toString() })
+    w.pay(tracked.address, ONE)
+    const window = await candidates(w)
+    const paid = window.at(-1)!
+    w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
+    const lost = tracked.address.slice(2).toLowerCase()
+    w.l1.failing = (call) => readsBalances(call) && JSON.stringify(call.params).includes(lost)
+
+    const first = await w.scan({ resolverCandidates: window })
+
+    expect(first).toMatchObject({ failed: 1, resolverFunded: 1, complete: false })
+    // No read counted them as empty.
+    expect(first.unreadBalances).toBeGreaterThan(0)
+    expect(first.unreadBalances).toBeLessThan(first.askedBalances)
+    const waiting = (await w.get(tracked.address))!
+    expect(waiting).toMatchObject({ phase: "broadcast" })
+    expect(waiting.rescanFrom).toBeDefined()
+
+    w.l1.failing = () => false
+    w.l1.head += 1n
+    expect(await w.scan()).toMatchObject({ failed: 0 })
+    expect(await w.get(tracked.address)).toMatchObject({ phase: "sweeping" })
+  })
+
   it("records ETH no route sweeps, and owes it no broadcast", async () => {
     const w = await pipelineWorld()
     const window = await candidates(w)
@@ -121,7 +196,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
   it("owes the broadcast of ETH a route sweeps, on the pass that sees it", async () => {
     const ether = { address: ETH_MARKER, symbol: "ETH", decimals: 18 }
     const w = await pipelineWorld([DAI_ROW, { ...SAVINGS_ROW, swapped: [ether] }])
-    const window = await candidates(w, [...deployment.tokens, ether])
+    const window = await candidates(w, [...RESOLVER_DEPLOYMENT.tokens, ether])
     const paid = window[3]!
     w.l1.setBalance(paid.sipaAddress, zeroAddress, ONE)
 

@@ -51,7 +51,7 @@ export type { SipaEvent }
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
 /** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
-const BALANCE_CALLS_PER_MULTICALL = 1_000
+export const BALANCE_CALLS_PER_MULTICALL = 1_000
 
 /** What every deposit of one recipient through one token shares in its consumed check. */
 export interface SipaDepositClaimScope {

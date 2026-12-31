@@ -75,6 +75,7 @@ import { deriveSelfSipaKey, deriveStealthKey } from "../src/oxide/oxideAccountKe
 import { createResolverWindow, SELF_SLOTS } from "../src/oxide/resolverPayments"
 import { scanSipaDeposits } from "../src/oxide/sipaScan"
 import { claimSipaDeposits } from "../src/oxide/sipaClaim"
+import { answerHoldingsRead } from "../test/oxide/pipeline/fakeL1"
 
 const HEAD = 21_000_000n
 const DEPLOYED = HEAD - 500_000n
@@ -316,7 +317,12 @@ function handle(method: string, params: unknown[]): unknown {
         .map(rpcLog)
     }
     case "eth_call": {
-      const { to, data } = params[0] as { to: string; data: Hex }
+      const { to, data } = params[0] as { to?: string; data: Hex }
+      // Only the compact balance read names no recipient.
+      if (!to)
+        return answerHoldingsRead(data, blockTime(HEAD), (token, holder) =>
+          token ? balances.get(holder) ?? 0n : 0n,
+        )
       if (to.toLowerCase() !== MULTICALL3) return answerCall(to, data)
       const { args } = decodeFunctionData({ abi: multicall3Abi, data }) as unknown as {
         args: [readonly { target: string; callData: Hex }[]]

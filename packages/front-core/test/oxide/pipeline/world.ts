@@ -2,6 +2,7 @@
  * One account's SIPA pipeline over the fake chain: a real store on a memory database, the real
  * address derivation, and helpers that pay, sweep and announce the account's addresses.
  */
+import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -24,6 +25,7 @@ import { computeStealthRecipientHash } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
+import type { ResolverDeployment } from "../../../src/oxide/resolverPayments"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { FakeL1, type CloneArgs } from "./fakeL1"
 import { FakeL2 } from "./fakeL2"
@@ -81,6 +83,21 @@ export const SAVINGS_ROW: SipaRow = {
   intents: ["deposit"],
 }
 
+const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
+/** The resolver that hands out the account's addresses on the world's SIPA set. */
+export const RESOLVER_DEPLOYMENT: ResolverDeployment = {
+  portal: PORTAL,
+  sipaFactory: FACTORY,
+  protocol: "account",
+  forwardingTable: TABLE,
+  implementation: DEPOSIT_IMPL,
+  rollupVersion: BigInt(TUPLE.rollupVersion),
+  resolverPublicKey: { x: RESOLVER.x, y: RESOLVER.y },
+  recoveryAccount: RECOVERY_ACCOUNT,
+  accountFactory: TUPLE.accountFactory as Address,
+  tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
+}
+
 /** A salt as a test names it. */
 export const salt = (n: number) => new Fr(BigInt(n) * 0x1000n + 0x7n)
 
@@ -98,7 +115,8 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       for (const intent of [1, 2, 4])
         l1.row(t.address, intent, { portal: row.portal, sweepTip: FEE })
   }
-  const db = openDatabase(memoryBackend())
+  const backend = memoryBackend()
+  const db = openDatabase(backend)
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
 
@@ -148,6 +166,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
   return {
     l1,
     l2,
+    backend,
     db,
     store,
     stealth,

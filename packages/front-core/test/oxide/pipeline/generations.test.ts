@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/deposits/sipaDeposits"
+import { readsBalances } from "./fakeL1"
 import {
   DAI,
   L2_TOKEN,
@@ -300,7 +301,7 @@ describe("earlier SIPA sets", () => {
     await w.scan(scan)
 
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
-    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+    expect(w.l1.calls.filter(readsBalances)).toHaveLength(1)
   })
 
   // A device handed out the earlier-set address before the set was replaced, and another reused

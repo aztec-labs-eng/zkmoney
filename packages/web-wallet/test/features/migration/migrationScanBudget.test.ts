@@ -3,17 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createPublicClient,
   custom,
-  decodeFunctionData,
+  decodeDeployData,
   encodeAbiParameters,
   encodeEventTopics,
-  encodeFunctionResult,
   erc20Abi,
-  multicall3Abi,
   pad,
+  size,
   toHex,
   type Hex,
   type PublicClient,
 } from "viem"
+import { HoldingsReaderAbi, HoldingsReaderBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -37,10 +37,9 @@ const blockTime = (block: bigint) => CHAIN_START_SEC + Number(block) * SEC_PER_B
 
 /**
  * One observation per retired deployment, however many sources: its portal's `Deposit` logs by commitment and its
- * token's `Transfer` logs from the SIPAs, each one request on an archive RPC, and one multicall of every balance.
+ * token's `Transfer` logs from the SIPAs, each one request on an archive RPC, and one read of every balance.
  */
 const LOG_READS_PER_DEPLOYMENT = 2
-const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11"
 
 interface LogRange {
   address: string | string[]
@@ -117,18 +116,19 @@ function logsFor(chain: Chain, filter: LogRange) {
   return []
 }
 
-/** Answers Multicall3 with a zero balance for every call it batches. */
-function multicallResult(data: Hex) {
-  const { args } = decodeFunctionData({ abi: multicall3Abi, data })
-  const calls = (args?.[0] ?? []) as unknown[]
-  return encodeFunctionResult({
-    abi: multicall3Abi,
-    functionName: "aggregate3",
-    result: calls.map(() => ({
-      success: true,
-      returnData: encodeAbiParameters([{ type: "uint256" }], [0n]),
-    })),
+/** Answers the compact balance read with a zero balance for every read. */
+function holdingsResult(data: Hex) {
+  const { args } = decodeDeployData({
+    abi: HoldingsReaderAbi,
+    bytecode: HoldingsReaderBytecode,
+    data,
   })
+  const [tokens, holders] = args
+  const reads = (size(holders) / 20) * (tokens.length + 1)
+  return encodeAbiParameters(
+    [{ type: "uint256" }, { type: "uint256[]" }, { type: "bytes" }],
+    [0n, [], toHex(new Uint8Array(Math.ceil(reads / 8)))],
+  )
 }
 
 function countingClient(chain: Chain): CountingClient {
@@ -140,8 +140,8 @@ function countingClient(chain: Chain): CountingClient {
       if (method === "eth_chainId") return toHex(sepolia.id)
       if (method === "eth_blockNumber") return toHex(HEAD)
       if (method === "eth_call") {
-        const [call] = params as [{ to: string; data: Hex }]
-        if (call.to.toLowerCase() === MULTICALL) return multicallResult(call.data)
+        const [call] = params as [{ to?: string; data: Hex }]
+        if (!call.to) return holdingsResult(call.data)
         return "0x" + "0".repeat(64)
       }
       if (method === "eth_getCode") return "0x6001"
@@ -332,7 +332,7 @@ describe("migration scan budget of one wallet boot", () => {
     async (sources) => {
       const { l1 } = await boot([tuple(1)], sources)
       expect(l1.calls.eth_getLogs).toBe(LOG_READS_PER_DEPLOYMENT)
-      // The portal's freeze check, and one multicall of every balance.
+      // The portal's freeze check, and one read of every balance.
       expect(l1.calls.eth_call).toBe(2)
       expect(l1.calls.eth_getCode).toBeUndefined()
       expect(l1.calls.eth_getBlockByNumber).toBeUndefined()

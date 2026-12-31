@@ -20,7 +20,10 @@ const SOL = join(PKG, "solidity")
 const REPO = resolve(PKG, "../..")
 const FORGE = process.env.FORGE ?? "forge"
 // zk.money's own sources, which Oxide never had.
-const NOT_MOVED = new Set(["src/periphery/ZkMoneyConstants.sol"])
+const NOT_MOVED = new Set([
+  "src/periphery/HoldingsReader.sol",
+  "src/periphery/ZkMoneyConstants.sol",
+])
 
 const args = process.argv.slice(2)
 const option = (name) => {

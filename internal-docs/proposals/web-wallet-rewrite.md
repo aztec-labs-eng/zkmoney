@@ -38,7 +38,7 @@ These are the things that cost real time to learn. Several of them are not visib
 **SIPA pipeline (#2718–#2729, `packages/front-core/src/oxide/sipaObservation.ts`)**
 
 - **Every flavor is one subject:** SIPA address plus commitment.
-- **Request budget per tick is fixed:** 3 `getLogs` and 1 Multicall3 (`aggregate3`) whatever the SIPA count, with up to 500 topics per filter.
+- **Request budget per tick:** 3 `getLogs`, with up to 500 topics per filter, and 1 `eth_call` per 4,000 balances (`HoldingsReader`), all sent as one request. When such a call fails, Multicall3 reads its addresses, one request per 1,000 balances.
 - **Claim inputs come from the `Deposit` log itself**, so no receipt is read.
 - **A `Deposit` is attributed to the SIPA that sent tokens in the same transaction**, never by commitment alone, because commitments collide across a name's registrations. A deposit no tracked SIPA sent is adopted as a stray via one receipt read.
 - **One cursor per portal**, with a 128-block reorg overlap. It advances only after every strict write lands, and the head is read once per pass with no cache.

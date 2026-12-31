@@ -6,6 +6,7 @@ import type { WalletError } from "@obsidion/core/errors"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDepositTransition"
 import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
+import { readsBalances } from "./fakeL1"
 import {
   DAI,
   DAI_ROW,
@@ -110,7 +111,7 @@ describe("observation windows", () => {
     w.pay(funded.address, ONE)
     w.pay(swept.address, ONE, undefined, w.l1.head - 510n)
     w.sweep(swept, 7n, { block: w.l1.head - 500n })
-    w.l1.failing = (c) => c.fn === "aggregate3"
+    w.l1.failing = readsBalances
 
     const first = await w.pass()
 
@@ -304,8 +305,7 @@ describe("observation windows", () => {
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1)
     // No balance reads: the funding probe cannot tell the address is empty, and throws.
-    w.l1.failing = (c) =>
-      c.fn === "aggregate3" || c.fn === "balanceOf" || c.method === "eth_getBalance"
+    w.l1.failing = (c) => readsBalances(c) || c.fn === "balanceOf" || c.method === "eth_getBalance"
 
     expect(await w.scan()).toMatchObject({ failed: 1 })
     expect(await w.get(sipa.address)).toMatchObject({
