@@ -107,3 +107,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2797: the RainbowKit modal test failed on mobile-branch PR #5515 at 2695db9ae1 (CI3 1eb8be6350512a71) and
+  # passed on the rerun of the same commit. #5515 touches no web-wallet code. Add an error_regex once someone reads
+  # that log; remove this entry once the deflake finds the cause.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test:wallet-modal'
+    retry: true
+    channel: *ci_channel
+    owners: [*madztheo]
