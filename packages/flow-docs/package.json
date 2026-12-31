@@ -1,0 +1,16 @@
+{
+  "name": "@obsidion/flow-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "check": "node scripts/generate.mjs --check",
+    "dev": "node scripts/generate.mjs && vitepress dev docs --port 5178 --strictPort",
+    "build": "node scripts/generate.mjs && vitepress build docs",
+    "screens": "node scripts/screens.mjs"
+  },
+  "devDependencies": {
+    "@dbanks12/scrawlies": "github:dbanks12/scrawlies#9136eb94d7eb9fcaf2da8f8972dd5b7800459bf4",
+    "vitepress": "^1.6.4"
+  }
+}
