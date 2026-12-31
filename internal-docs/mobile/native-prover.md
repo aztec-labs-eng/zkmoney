@@ -84,6 +84,64 @@ The PXE makes a transaction's steps one circuit at a time. A streamed proof send
 - A failed step ends the streamed proof. When a step or the finish fails, the page proves every step in one go with `zkm_prove_v6`.
 - One lock covers all three functions, so the library proves one proof at a time. A streamed proof that never finishes keeps its memory until the next first step.
 
+## The Metal test pin
+
+`pins/v6-metal.json` is a test pin, not a release pin. Its iOS prover gives the GPU a share of each commitment, through Apple's Metal. `pnpm --filter @obsidion/mobile-prover build:xcframework v6-metal` builds it as `ZkmProverV6.xcframework`, so `pnpm prover:sync` puts it in the app in place of the release build.
+
+A Chonk proof commits to its polynomials with multi-scalar multiplications (MSMs) over the CRS. On the M5 Pro they take about a third of a native proof. So a free MSM would make a proof at most 1.5 times as fast.
+
+The pin's barretenberg is the v6.0.0 release plus one commit, `0216787414` on the branch `nc/bb-metal-msm-seam` of the fork `Cheetah0x/aztec-packages`. That commit adds `set_bn254_msm_offload` to barretenberg's MSM facade. Code outside barretenberg installs an offload through it. The offload then sums the leading scalars of each BN254 commitment MSM while barretenberg's CPU MSM sums the rest. Without an installed offload, barretenberg behaves as before. The `metal` flag in the pin makes the build compile and link `src/metal/`:
+
+- `msm_kernels.inc` holds the Metal kernels: a Pippenger MSM with signed windows of 11 to 13 bits and buckets in XYZZ coordinates.
+- `metal_msm.mm` is the Objective-C++ host. It compiles the kernels on a background queue when a proof starts, keeps the CRS points on the GPU, and runs each call's MSMs in one command buffer. Its interface, `metal_msm.h`, is plain C, because Zig compiles barretenberg against another libc++.
+- `metal_offload.cpp` connects the host to the seam. It picks each MSM's share and turns the GPU's window sums into a barretenberg point.
+
+The GPU takes an MSM only when it has at least 2^14 points, the kernels have compiled, and most of 32 sampled scalars are nonzero, at least 128 bits long and distinct. The CPU MSM is far faster than the GPU on zeros, small values and repeated values. The GPU's share starts at one half. After each call it moves toward the share at which the GPU and the CPU would have finished together, so it fits each phone's GPU and CPU. The offload times the GPU by when its result arrives, because the simulator's GPU clock reads far too short. Low memory mode leaves the GPU off, because the GPU copies each share's scalars.
+
+`ZKM_METAL_MSM_SHARE` fixes the share, and 0 turns the GPU off. `ZKM_METAL_MSM_LOG=1` prints each offloaded call's times.
+
+### What the Metal pin measured
+
+The Mac results are from the M5 Pro Mac mini of the [parity test](#parity-test), on 2026-12-15, while other builds loaded the machine.
+
+`test/metal_msm_bench.sh` checks the kernels alone against barretenberg's CPU MSM, on the first points of the CRS. Every result matched for random, 20-bit, zero-heavy and 0/1 scalars, from 2^12 to 2^18 points. For random scalars, the median of 7 runs was:
+
+| Points | CPU     | GPU     | GPU and CPU together, best share |
+| ------ | ------- | ------- | -------------------------------- |
+| 2^16   | 15.5 ms | 7.0 ms  | 5.5 ms (70%)                     |
+| 2^17   | 22.7 ms | 12.1 ms | 10.8 ms (60%)                    |
+| 2^18   | 41.9 ms | 22.1 ms | 17.1 ms (70%)                    |
+
+On 0/1 scalars of 2^16 points, the GPU took 24.8 ms and the CPU 0.8 ms. That is why the offload samples the scalars.
+
+The parity test with this pin proved and verified all 11 transactions, with the GPU on and with it off. In one transaction, `ecdsar1+transfer_1_recursions+private_fpc`, the GPU took a share of 21 MSMs. Each table row is the median of five alternating runs of one build:
+
+| Transaction                                    | GPU off | GPU on |
+| ---------------------------------------------- | ------- | ------ |
+| `ecdsar1+transfer_1_recursions+private_fpc`    | 1.91 s  | 1.76 s |
+| `ecdsar1+storage_proof_7_layers+sponsored_fpc` | 4.51 s  | 4.52 s |
+
+An earlier build, which timed the GPU by its own clock, measured 1.78 s against 1.70 s and 4.56 s against 4.32 s. So on the Mac the GPU takes 0 to 8% off a proof.
+
+`test:parity v6-metal --simulator` proved and verified both transactions in the iOS simulator with the GPU on. The simulator runs the Mac's CPU and GPU, so its times say nothing about a phone.
+
+On 2026-12-15 an iPhone 17 Pro with iOS 27.2.1 proved the same two transactions with this framework, in a throwaway app that called `zkm_prove_v6`. Each launch proved each transaction once to warm up and then three more times. Six launches alternated between the GPU off and on, so each row is the median of nine proofs. All 48 proofs passed barretenberg's own verification. The phone's thermal state stayed nominal, except for the last launch, with the GPU on, which reached fair.
+
+| Transaction | GPU off | GPU on |
+| --- | --- | --- |
+| `ecdsar1+transfer_1_recursions+private_fpc` | 4.42 s | 3.85 s |
+| `ecdsar1+storage_proof_7_layers+sponsored_fpc` | 10.21 s | 8.87 s |
+
+On the phone the GPU takes 13% off each proof. The fastest proof with the GPU off was slower than the slowest with it on. The GPU's share settled near 0.7, as on the Mac. The phone gains more than the Mac, because its CPU is slower next to its GPU.
+
+Two limits keep the gain small. Only part of a proof's MSM time is in full-width scalars, the ones the GPU sums faster. The CPU MSM also runs about a quarter slower per point while the GPU works. The kernels' compile takes about 60 ms, or 200 ms on a cold shader cache, and it runs beside the proof.
+
+### What the Metal pin lacks
+
+- The seam is not upstream. It lives on the fork `Cheetah0x/aztec-packages` and is in no pull request to `AztecProtocol/aztec-packages`, so no Aztec release has it.
+- One phone, an iPhone 17 Pro, has run the Metal prover, on upstream's benchmark transactions only. The gain on other phones and on the wallet's own transactions is not known.
+- The GPU sums each bucket's segments with one thread, so repeated values are slow there. The offload avoids them instead of making them fast.
+
 ## The pin
 
 `pins/v6.json` pins barretenberg to the `v6.0.0` release of `AztecProtocol/aztec-packages`. The tag names commit `0219f11d8133970df3974fe5ae65e006bf8c193a` directly, which `git ls-remote https://github.com/AztecProtocol/aztec-packages.git refs/tags/v6.0.0` prints. It is the release whose `bb` the parity test verifies with and whose packages the wallet runs. The build takes the commit as it is, with no patch.
