@@ -6,16 +6,21 @@ import type {
   ActivityRowWords,
   EngineActivity,
 } from "@obsidion/mobile-engine/protocol"
+import {
+  filterTest,
+  NO_FILTERS,
+  type ActivityFilters,
+} from "../../../../wallet-features/src/activity/activityFilters.ts"
 import { fill } from "../../../src/logic/fill/fill.ts"
 import { copy as days } from "../../../src/logic/time/time.copy.ts"
 import { rowDate } from "../../../src/logic/time/time.ts"
 import { copy } from "../../../src/logic/activity/activity.copy.ts"
 import {
-  activityGroups,
   ARRIVAL_SLACK_MS,
   arrivalsAfter,
   expiryLabel,
   figure,
+  filteredItems,
   groupByDay,
   itemMark,
   matches,
@@ -254,18 +259,10 @@ test("a deposit that registered the tag reads Registration", () => {
   assert.deepEqual(crediting, { label: "Crediting", tone: "pending" })
 })
 
-test("the filters split sent from received, and pending from the rest", () => {
-  const items = [transfer("out", { tag: "bob" }), transfer("in", { tag: "bob" }, "pending")]
-  const shown = (filter: Parameters<typeof matches>[1]) =>
-    items.filter((item) => matches(item, filter)).map((item) => item.direction)
-  assert.deepEqual(shown("All"), ["out", "in"])
-  assert.deepEqual(shown("Sent"), ["out"])
-  assert.deepEqual(shown("Received"), ["in"])
-  assert.deepEqual(shown("Pending"), ["in"])
-})
-
-test("Failed holds what failed or reads as failed, and Savings the moves to and from Savings", () => {
+test("a state's word finds what was sent, received, is on its way or failed", () => {
   const items: ActivityItem[] = [
+    { ...transfer("out", { tag: "bob" }), id: "sent" },
+    { ...transfer("in", { tag: "bob" }, "pending"), id: "receiving" },
     { ...transfer("out", { tag: "bob" }, "failed"), id: "failed" },
     {
       ...at,
@@ -277,22 +274,13 @@ test("Failed holds what failed or reads as failed, and Savings the moves to and 
       created: true,
       label: "Expired",
     },
-    { ...transfer("out", { tag: "bob" }), id: "sent" },
-    {
-      ...at,
-      id: "move",
-      direction: "out",
-      amount: "-$9.00",
-      kind: "savingsMove",
-      move: "in",
-      state: "moving",
-      savings: { title: "Savings", amount: "+$9.00" },
-    },
   ]
-  const shown = (filter: Parameters<typeof matches>[1]) =>
-    items.filter((item) => matches(item, filter)).map(({ id }) => id)
-  assert.deepEqual(shown("Failed"), ["failed", "expired"])
-  assert.deepEqual(shown("Savings"), ["move"])
+  const found = (state: Parameters<typeof matches>[1]) =>
+    items.filter((item) => matches(item, state)).map(({ id }) => id)
+  assert.deepEqual(found("sent"), ["sent", "failed", "expired"])
+  assert.deepEqual(found("received"), ["receiving"])
+  assert.deepEqual(found("pending"), ["receiving"])
+  assert.deepEqual(found("failed"), ["failed", "expired"])
 })
 
 test("Activity lists what settled, and an open request or paylink only on its own page", () => {
@@ -300,6 +288,7 @@ test("Activity lists what settled, and an open request or paylink only on its ow
     ...transfer("out", { tag: "bob" }),
     id,
     row: { title: "", lead: "", timed: true, amount: "", tone: "out", icon: "link" },
+    filed: { type: "sent", status: "completed" },
     ...(listedOn && { listedOn }),
   })
   const activity = {
@@ -319,29 +308,50 @@ test("Activity lists what settled, and an open request or paylink only on its ow
   assert.deepEqual([settledItems(undefined), openItems(undefined, "requests")], [[], []])
 })
 
-test("the page's rows are its filter's newest, by day, up to its limit", () => {
+test("the filters list what the web's would: by account, vault, type, status and date, and nothing unsettled", () => {
   const now = new Date(2026, 2, 5, 12).getTime()
-  const older = new Date(2026, 2, 3, 9).getTime()
-  const items: ActivityItem[] = [
-    { ...transfer("in", { tag: "bob" }, "pending"), id: "receiving", ts: now - 1000 },
-    { ...transfer("out", { tag: "bob" }), id: "sent", ts: now - 2000 },
-    { ...transfer("out", { tag: "bob" }, "pending"), id: "sending", ts: older },
-  ]
-  const shown = (filter: Parameters<typeof matches>[1], limit: number) =>
-    activityGroups(items, filter, limit, now).map(([label, rows]) => [
-      label,
-      rows.map(({ id }) => id),
-    ])
-  const third = `3${days.suffixes[3]} ${days.months[2]}`
-  assert.deepEqual(shown("Pending", 50), [
-    [days.today, ["receiving"]],
-    [third, ["sending"]],
-  ])
-  assert.deepEqual(shown("Pending", 1), [[days.today, ["receiving"]]])
-  assert.deepEqual(shown("All", 50), [
-    [days.today, ["receiving", "sent"]],
-    [third, ["sending"]],
-  ])
+  const day = (date: number) => new Date(2026, 2, date, 9).getTime()
+  const entry = (
+    id: string,
+    ts: number,
+    filed: ActivityEntry["filed"],
+    listedOn?: ActivityEntry["listedOn"],
+  ): ActivityEntry => ({
+    ...transfer("out", { tag: "bob" }),
+    id,
+    ts,
+    row: { title: "", lead: "", timed: true, amount: "", tone: "out", icon: "link" },
+    filed,
+    ...(listedOn && { listedOn }),
+  })
+  const activity: EngineActivity = {
+    items: [
+      entry("sending", day(5), { type: "sent", status: "inProgress" }),
+      entry("unclaimed", day(5), { type: "sent", status: "inProgress" }, "paylinks"),
+      entry("received", day(4), { type: "received", status: "completed" }),
+      entry("eth", day(3), { type: "deposits", status: "completed", invests: true }),
+      entry("switch", day(2), { type: "moves", status: "failed", vaults: ["sky", "aave"] }),
+      entry("move", day(1), { type: "moves", status: "completed", vaults: ["sky"] }),
+    ],
+    complete: true,
+  }
+  const listed = (filters: Partial<ActivityFilters>, given = activity) => {
+    const all = { ...NO_FILTERS, ...filters }
+    return filteredItems(given, all, filterTest(all, now))?.map(({ id }) => id)
+  }
+  assert.deepEqual(listed({}), ["sending", "received", "eth", "switch", "move"])
+  assert.deepEqual(listed({ account: "wallet" }), ["sending", "received", "switch", "move"])
+  assert.deepEqual(listed({ account: "investments" }), ["eth"])
+  assert.deepEqual(listed({ account: "savings" }), ["switch", "move"])
+  assert.deepEqual(listed({ account: "savings", vault: "aave" }), ["switch"])
+  assert.deepEqual(listed({ types: ["sent", "received"] }), ["sending", "received"])
+  assert.deepEqual(listed({ types: ["moves"], statuses: ["failed"] }), ["switch"])
+  assert.deepEqual(listed({ date: { from: "2026-03-02", to: "2026-03-03" } }), ["eth", "switch"])
+
+  const unread: EngineActivity = { ...activity, investing: "pending" }
+  assert.equal(listed({ account: "wallet" }, unread), undefined)
+  assert.equal(listed({ account: "investments" }, unread), undefined)
+  assert.deepEqual(listed({ account: "savings" }, unread), ["switch", "move"])
 })
 
 test("a sheet names a settled transfer as done and an unsettled one by its action", () => {
@@ -422,8 +432,8 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
   ]
   for (const [item, tone, received] of cases) {
     assert.deepEqual(sheetStatus(item), { label: item.label, tone })
-    assert.equal(matches(item, "Received"), received)
-    assert.equal(matches(item, "Sent"), false)
+    assert.equal(matches(item, "received"), received)
+    assert.equal(matches(item, "sent"), false)
   }
 })
 
@@ -463,8 +473,8 @@ test("a request sent to a contact shows their name and owes you, and counts neit
   }
   assert.equal(sheetStatus(item).tone, "request")
   assert.deepEqual(itemMark(item), { name: "Alice" })
-  assert.equal(matches(item, "Received"), false)
-  assert.equal(matches(item, "Sent"), false)
+  assert.equal(matches(item, "received"), false)
+  assert.equal(matches(item, "sent"), false)
 })
 
 test("a request's badge takes its color from its fields: paid, its payment seen, or still owed", () => {
@@ -634,7 +644,7 @@ test("a split waits for its payers: it lists under Pending, and as funds moved n
     count: 3,
     paidCount: 1,
   }
-  assert.equal(matches(split, "Received"), false)
-  assert.equal(matches(split, "Pending"), true)
-  assert.equal(matches(split, "Failed"), false)
+  assert.equal(matches(split, "received"), false)
+  assert.equal(matches(split, "pending"), true)
+  assert.equal(matches(split, "failed"), false)
 })

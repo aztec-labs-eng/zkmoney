@@ -188,11 +188,23 @@ export type ActivityEntry = ActivityItem & {
   row: ActivityRowWords
   /** A Savings move's row on the Savings page, which sees it from Savings' side. */
   savingsRow?: ActivityRowWords
+  filed: FiledAs
   /**
    * Set until the item settles, while Activity and Wallet leave it out, as the web's do: the page
    * that lists it, or `nowhere` for a link still being funded or claimed.
    */
   listedOn?: "requests" | "paylinks" | "nowhere"
+}
+
+/** What Activity's filters read of an item, as the web's page files it. */
+export interface FiledAs {
+  /** Its Type chip; an unpaid request has none. */
+  type?: "sent" | "received" | "deposits" | "withdrawals" | "moves"
+  status: "completed" | "inProgress" | "failed"
+  /** It moves an investing asset, so it is Investments' and not Wallet's. */
+  invests?: true
+  /** The vaults a Savings move took from or put into. */
+  vaults?: string[]
 }
 
 /** An open request a contact sent the account, which Requests lists and Activity never does. */
@@ -212,6 +224,11 @@ export interface EngineActivity {
    * payments are read, without which a paid one would list.
    */
   received?: ReceivedRequest[]
+  /**
+   * Set while the investing assets are unread, so nothing yet tells Investments' items from
+   * Wallet's. `failed` once the read gave up, which `readInvest` starts again.
+   */
+  investing?: "pending" | "failed"
   /**
    * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
    * `address`), by lowercase address. Absent until one is read.

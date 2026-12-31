@@ -256,6 +256,8 @@ export const size = {
   menuIcon: 24,
   /** The least width, and the height, of a pill that holds a count. */
   countBadge: 20,
+  /** The height of a day in a `MonthCalendar`. */
+  calendarDay: 40,
   /** An activity row's action button. */
   rowAction: 40,
   /** The icon leading an activity row's action. */

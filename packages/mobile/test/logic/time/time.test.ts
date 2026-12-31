@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { copy } from "../../../src/logic/time/time.copy.ts"
-import { dayLabel, elapsed, rowDate, rowTime } from "../../../src/logic/time/time.ts"
+import {
+  dayLabel,
+  elapsed,
+  longDay,
+  monthName,
+  rowDate,
+  rowTime,
+  shortDay,
+} from "../../../src/logic/time/time.ts"
 
 /** 15 November 2026, 09:05, in the phone's time zone. */
 const NOW = new Date(2026, 10, 15, 9, 5).getTime()
@@ -62,4 +70,12 @@ test("a wait reads in minutes and seconds, with hours once it passes one", () =>
     "1:02:03",
     "0:00",
   ])
+})
+
+test("a calendar day reads short on a filter and in full aloud, and a month by its name", () => {
+  const november = copy.months[10]!
+  assert.equal(shortDay("2026-11-05", false), `5 ${november.slice(0, 3)}`)
+  assert.equal(shortDay("2026-11-05", true), `5 ${november.slice(0, 3)} 2026`)
+  assert.equal(longDay("2026-11-05"), `5 ${november} 2026`)
+  assert.equal(monthName("2026-11"), `${november} 2026`)
 })

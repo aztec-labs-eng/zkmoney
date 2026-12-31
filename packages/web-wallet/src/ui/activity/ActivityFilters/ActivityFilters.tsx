@@ -21,8 +21,8 @@ import {
   type ActivityDate,
   type ActivityFilters as Filters,
   type ActivityPeriod,
-} from "@obsidion/wallet-features/flows/activity/activityView"
-import copy from "./ActivityFilters.copy"
+} from "@obsidion/wallet-features/activity/activityFilters"
+import copy from "@obsidion/wallet-features/activity/ActivityFilters/ActivityFilters.copy"
 
 /** The panel's state while it is open: the filters being chosen, and the custom range step. */
 export interface FilterDraft {

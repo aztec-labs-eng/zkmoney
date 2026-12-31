@@ -25,6 +25,10 @@ import copy from "@obsidion/wallet-features/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import {
+  NO_INVESTING_ASSETS,
+  type InvestingAssets,
+} from "@obsidion/wallet-features/flows/invest/investAsset"
 import type { VaultFaces } from "@obsidion/wallet-features/flows/savings/vaultFaces"
 import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
@@ -43,11 +47,14 @@ const ROWS = {
   vaults: memoryStore<VaultFaces>(new Map()).readonly,
   claims: memoryStore<ClaimSources>({ methods: [], splits: [], contacts: [] }).readonly,
   chainName: () => "",
+  investing: memoryStore<InvestingAssets>(NO_INVESTING_ASSETS).readonly,
 }
 
-/** The items without their rows, which `the rows` below covers. */
+/** The items without their rows and filing, which `the rows` and `the filing` below cover. */
 const facts = (...given: Parameters<typeof activityItems>) =>
-  activityItems(...given).map(({ row: _row, savingsRow: _savingsRow, ...item }) => item)
+  activityItems(...given).map(
+    ({ row: _row, savingsRow: _savingsRow, filed: _filed, ...item }) => item,
+  )
 
 const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
   status: "pending",
@@ -296,6 +303,61 @@ describe("the rows", () => {
     })
     expect(row.amount).not.toMatch(/^[+-]/)
     expect(savingsRow?.amount).not.toMatch(/^[+-]/)
+  })
+})
+
+describe("the filing", () => {
+  const WETH = `0x${"4e".repeat(20)}` as const
+  const investing = {
+    status: "ready",
+    assets: [{ id: "eth", held: { underlying: WETH, l2Token: BOB } }],
+  } as unknown as InvestingAssets
+  const filed = (item: FeedItem, assets?: InvestingAssets) =>
+    activityItems(
+      [item],
+      url,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        vaults: new Map(),
+        chainName: () => "",
+        ...(assets && { investing: assets }),
+      },
+    )[0].filed
+  const switched = {
+    id: "move:1",
+    ts: 1,
+    direction: "out",
+    pending: false,
+    kind: "move",
+    move: { holdingId: "sky", intoHoldingId: "aave", direction: "switch", amount: DAI },
+    state: { kind: "failed" },
+  } as unknown as FeedItem
+
+  it("files each item under the web's type and status, and an unpaid request under no type", () => {
+    expect(filed(transfer("out", { txHash: "0xt" }))).toEqual({ type: "sent", status: "completed" })
+    expect(filed(transfer("in", { txHash: "0xf", status: "failed" }))).toEqual({
+      type: "received",
+      status: "failed",
+    })
+    expect(filed(link(true))).toMatchObject({ type: "sent" })
+    expect(filed(request("outgoingLink"))).not.toHaveProperty("type")
+  })
+
+  it("files a switch under both its vaults", () => {
+    expect(filed(switched)).toEqual({ type: "moves", status: "failed", vaults: ["sky", "aave"] })
+  })
+
+  it("files a deposit of an investing asset under Investments, once the assets are read", () => {
+    const eth = deposit({ phase: "claimed", tokenAddress: WETH })
+    expect(filed(eth, investing)).toMatchObject({ type: "deposits", invests: true })
+    expect(filed(deposit({ phase: "claimed" }), investing)).not.toHaveProperty("invests")
+    expect(filed(eth, { status: "pending" })).not.toHaveProperty("invests")
   })
 })
 

@@ -4,7 +4,9 @@ import type {
   ActivityRowWords,
   EngineActivity,
   EngineSavingsLine,
+  FiledAs,
 } from "@obsidion/mobile-engine/protocol"
+import type { ActivityFilters } from "@obsidion/wallet-features/activity/activityFilters"
 import type { ActivityRowProps, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
@@ -12,10 +14,6 @@ import { clock, dayLabel, rowDate } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
-
-export type ActivityFilter = keyof typeof copy.filters
-
-export const FILTERS = Object.keys(copy.filters) as ActivityFilter[]
 
 /** Newest-first items under their day's label, as the Activity page groups them. */
 export function groupByDay<T extends ActivityItem>(
@@ -40,21 +38,44 @@ export const openItems = (
   page: "requests" | "paylinks",
 ): ActivityEntry[] => (activity?.items ?? []).filter(({ listedOn }) => listedOn === page)
 
+/** The state words the search finds an item by. */
+export type ItemState = "sent" | "received" | "pending" | "failed"
+
 /**
- * The Activity page's filters. An unpaid request moves no funds, so it is neither way, nor is a
- * split, which folds its unpaid share requests. Failed is an item badged as failed, such as an
- * expired paylink or a deposit that needs recovery, or a transaction that failed, such as a
- * withdrawal whose money came back.
+ * Whether the search finds `item` by a state's word. An unpaid request moves no funds, so it is
+ * neither sent nor received, nor is a split, which folds its unpaid share requests. Failed is an item
+ * badged as failed, such as an expired paylink or a deposit that needs recovery, or a transaction
+ * that failed, such as a withdrawal whose money came back.
  */
-export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
+export function matches(item: ActivityItem, state: ItemState): boolean {
   const unpaid = (item.kind === "request" && !item.paid) || item.kind === "split"
-  if (filter === "Sent") return item.direction === "out" && !unpaid
-  if (filter === "Received") return item.direction === "in" && !unpaid
-  if (filter === "Pending") return item.pending
-  if (filter === "Failed")
-    return sheetStatus(item).tone === "failed" || ("state" in item && item.state === "failed")
-  if (filter === "Savings") return item.kind === "savingsMove"
-  return true
+  if (state === "sent") return item.direction === "out" && !unpaid
+  if (state === "received") return item.direction === "in" && !unpaid
+  if (state === "pending") return item.pending
+  return sheetStatus(item).tone === "failed" || ("state" in item && item.state === "failed")
+}
+
+/** Whether an item passes the type, status and date filters, as wallet-features' `filterTest`. */
+export type FilterTest = (item: FiledAs & Pick<ActivityEntry, "ts">) => boolean
+
+/**
+ * The settled items the Activity page lists under its filters, as the web's `selectActivity`.
+ * Undefined while the Wallet or Investments filter waits for the investing assets, which alone tell
+ * their items apart.
+ */
+export function filteredItems(
+  activity: EngineActivity,
+  { account, vault }: Pick<ActivityFilters, "account" | "vault">,
+  passes: FilterTest,
+): ActivityEntry[] | undefined {
+  if (activity.investing && (account === "wallet" || account === "investments")) return undefined
+  return settledItems(activity).filter(({ ts, filed }) => {
+    const inAccount =
+      account === "savings"
+        ? filed.vaults !== undefined && (vault === undefined || filed.vaults.includes(vault))
+        : account === undefined || !!filed.invests === (account === "investments")
+    return inAccount && passes({ ...filed, ts })
+  })
 }
 
 /**
@@ -64,14 +85,6 @@ export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
 export function openRequestLink(item: ActivityItem): boolean {
   return item.kind === "request" && item.link && !item.paid && !item.detected
 }
-
-/** The Activity page's first `limit` rows for `filter`, by day. */
-export const activityGroups = <T extends ActivityItem>(
-  items: readonly T[],
-  filter: ActivityFilter,
-  limit: number,
-  now: number,
-): [string, T[]][] => groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
 
 export interface Badge {
   label: string

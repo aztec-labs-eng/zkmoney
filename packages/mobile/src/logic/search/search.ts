@@ -16,20 +16,13 @@ import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 
 /**
  * An item as the search reads it: what its row says, and the states a status word finds it in.
- * Sent, received and failed are the Activity page's filters, so an unpaid request is neither sent
- * nor received.
  */
 export function searchRow(item: ActivityEntry) {
-  const states: [SearchStatus, boolean][] = [
-    ["sent", matches(item, "Sent")],
-    ["received", matches(item, "Received")],
-    ["pending", matches(item, "Pending")],
-    ["failed", matches(item, "Failed")],
-  ]
+  const states: readonly SearchStatus[] = ["sent", "received", "pending", "failed"]
   return {
     ...item,
     status: `${item.row.title} ${item.row.lead}`,
-    states: states.flatMap(([state, on]) => (on ? [state] : [])),
+    states: states.filter((state) => matches(item, state)),
   }
 }
 

@@ -11,7 +11,16 @@ import { copy } from "./demo.copy.ts"
 /** `item` with the row the page would word for it and the page that lists it, of the kinds the demo makes. */
 export const withRow = (item: ActivityItem): ActivityEntry => {
   const listedOn = openOn(item)
-  return { ...item, row: rowOf(item), ...(listedOn && { listedOn }) }
+  return { ...item, row: rowOf(item), filed: filedAs(item), ...(listedOn && { listedOn }) }
+}
+
+/** What the filters read of `item`, of the kinds the demo makes. */
+function filedAs(item: ActivityItem): ActivityEntry["filed"] {
+  const failed = "state" in item && item.state === "failed"
+  const status = failed ? "failed" : item.pending ? "inProgress" : "completed"
+  if (item.kind === "request" && !item.paid) return { status }
+  if (item.kind === "withdrawal") return { type: "withdrawals", status }
+  return { type: item.direction === "out" ? "sent" : "received", status }
 }
 
 /** The page that lists `item` until it settles. */

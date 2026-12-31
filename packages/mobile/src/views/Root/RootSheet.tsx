@@ -19,6 +19,7 @@ import type { Sends } from "../../logic/payment/sends"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
+import { FiltersSheet } from "../FiltersSheet/FiltersSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PasskeyChoiceSheet } from "../PasskeyChoiceSheet/PasskeyChoiceSheet"
@@ -133,6 +134,8 @@ export function rootSheet({
     closePay,
     closeMove,
     closeInvestWithdraw,
+    activityFilters,
+    filterActivity,
     setOver,
     open,
     openSend,
@@ -364,6 +367,17 @@ export function rootSheet({
         contact={askedChat}
         onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
         onClose={() => closeSheet(askedSheet)}
+      />
+    ) : pageSheet?.kind === "filters" ? (
+      <FiltersSheet
+        key={opens}
+        filters={activityFilters}
+        account={account}
+        onApply={(filters) => {
+          filterActivity(filters)
+          closeSheet(pageSheet)
+        }}
+        onClose={() => closeSheet(pageSheet)}
       />
     ) : account && pageSheet?.kind === "ask" ? (
       <AskSheet

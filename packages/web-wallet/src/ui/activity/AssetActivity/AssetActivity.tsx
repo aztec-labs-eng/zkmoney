@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom"
 import { ActivityFeedRow, RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
 import { UNREAD, type InvestLineFigures } from "@obsidion/front-core"
-import { NO_FILTERS, selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
+import { NO_FILTERS } from "@obsidion/wallet-features/activity/activityFilters"
+import { selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
 import {
   selectAssetActivity,
   type AssetActivityRow,

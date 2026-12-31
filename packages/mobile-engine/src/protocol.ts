@@ -181,8 +181,10 @@ export type * from "./protocol/withdraw"
  * color and marks the web's Activity draws it with.
  * Version 63 names the page each unsettled item is listed on, `listedOn`, gives an unpaid request
  * link its `url`, and adds the activity's `received`: the open requests the contacts sent.
+ * Version 64 gives each activity item what Activity's filters read of it, `filed`, and the activity
+ * `investing`, while the investing assets are unread.
  */
-export type ProtocolVersion = 63
+export type ProtocolVersion = 64
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

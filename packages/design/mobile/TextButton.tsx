@@ -1,4 +1,5 @@
 import { Pressable } from "react-native"
+import { CountBadge } from "./CountBadge"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
@@ -6,13 +7,16 @@ import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 /**
- * A small capsule that acts, such as Max beside an amount. `icon` follows the label. `brand` sits on
+ * A small capsule that acts, such as Max beside an amount. `icon` follows the label, `lead` goes
+ * before it, and `count` ends it with how many apply, such as the filters on a list. `brand` sits on
  * the action gradient at a row button's size, such as a row's own Pay. `link` is its words alone,
  * in the link color.
  */
 export function TextButton({
   label,
   icon,
+  lead,
+  count,
   expanded,
   tone = "control",
   disabled,
@@ -21,6 +25,8 @@ export function TextButton({
 }: {
   label: string
   icon?: IconName
+  lead?: IconName
+  count?: number
   /** Whether the list or menu this button toggles is open, for VoiceOver. */
   expanded?: boolean
   tone?: "control" | "brand" | "link"
@@ -50,10 +56,12 @@ export function TextButton({
         pressed && !disabled && pressable.pressed,
       ]}
     >
+      {lead && <Icon name={lead} size={16} color={ink} />}
       <Text variant={brand ? "bodyBold" : "captionBold"} style={{ color: ink }}>
         {label}
       </Text>
       {icon && <Icon name={icon} size={14} color={ink} />}
+      {!!count && <CountBadge count={count} />}
     </Pressable>
   )
 }

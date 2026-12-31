@@ -1,6 +1,9 @@
 import type { ActivityItem, DepositToken, EngineInvestLine } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useReducer, useState } from "react"
-import type { ActivityFilter } from "../../logic/activity/activity"
+import {
+  NO_FILTERS,
+  type ActivityFilters,
+} from "@obsidion/wallet-features/activity/activityFilters"
 import type { Person } from "../../logic/contacts/contacts"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import type { AddedKey } from "../../logic/keyAdd/keyAdd"
@@ -29,7 +32,7 @@ export type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; addr
  * outcome of the failed payment Wallet carries or of the queued one a restart dropped, a request to
  * a contact, a contact's or saved wallet's rename, an open request's from its bubble, the pay sheet
  * with the account it opened on, since it outlives a page that loses the account, a move to or from
- * Savings with the figure it opens with, or a Savings vault's details.
+ * Savings with the figure it opens with, a Savings vault's details, or Activity's filters.
  */
 type PageSheet =
   | { kind: "send" }
@@ -51,6 +54,7 @@ type PageSheet =
       opening?: InvestOpening
     }
   | { kind: "keyAdd"; key?: AddedKey }
+  | { kind: "filters" }
   | { kind: "payWay"; id?: number }
 
 /** The bill the split form opens on: Request link's amount and note. */
@@ -129,8 +133,8 @@ export function useNavigation({ onOpen, splits }: Options) {
   const [listFrom, setListFrom] = useState<Where["listFrom"]>()
   /** Where the back of the requests from outside the contacts goes, when not Contacts. */
   const [requestsFrom, setRequestsFrom] = useState<Where["requestsFrom"]>()
-  /** The filter Activity opens on. */
-  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
+  /** The filters on Activity's list. */
+  const [activityFilters, setActivityFilters] = useState<ActivityFilters>(NO_FILTERS)
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
@@ -140,14 +144,19 @@ export function useNavigation({ onOpen, splits }: Options) {
   const closeInvestWithdraw = useCallback(() => {
     if (investWithdrawing) changeSheet({ close: investWithdrawing })
   }, [investWithdrawing])
-  /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
-  const open = (next: Tab, filter: ActivityFilter = "All") => {
+  /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filters`. */
+  const open = (next: Tab, filters: ActivityFilters = NO_FILTERS) => {
     if (isBarTab(next)) setBar(next)
     setTab(next)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
-    setActivityFilter(filter)
+    setActivityFilters(filters)
     onOpen()
+  }
+  /** Lists Activity under `filters`, from its newest row. */
+  const filterActivity = (filters: ActivityFilters) => {
+    setActivityFilters(filters)
+    setShown(ROWS_PER_PAGE)
   }
   const showAccounts = () => {
     setBar("accounts")
@@ -176,10 +185,10 @@ export function useNavigation({ onOpen, splits }: Options) {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
-  /** Opens the open requests or paylinks, whose back keeps the filter Activity is on. */
+  /** Opens the open requests or paylinks, whose back keeps the filters on Activity. */
   const openList = (list: "openRequests" | "openPaylinks") => {
     setListFrom(tab === "activity" ? "activity" : undefined)
-    open(list, activityFilter)
+    open(list, activityFilters)
   }
   /** Opens the requests from outside the contacts, over Contacts or over the open requests. */
   const openNonContacts = () => {
@@ -217,7 +226,8 @@ export function useNavigation({ onOpen, splits }: Options) {
   }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
-  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab, activityFilter))
+  const goBack = (to: Where) =>
+    to.tab === tab ? setOver(undefined) : open(to.tab, activityFilters)
   /** A page's own back, where the page under it depends on how it opened. */
   const leave = () => {
     const to = back(where)
@@ -247,7 +257,8 @@ export function useNavigation({ onOpen, splits }: Options) {
     investAsset,
     sendQuery,
     requestAmount,
-    activityFilter,
+    activityFilters,
+    filterActivity,
     where,
     openSheet,
     closeSheet,

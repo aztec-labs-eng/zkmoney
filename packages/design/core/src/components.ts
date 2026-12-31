@@ -14,6 +14,7 @@ export interface ComponentEntry {
 }
 
 export const components = {
+  ActiveFilters: { web: "ActiveFilters", native: "ActiveFilters" },
   ActivityRow: { web: "ActivityListRow", native: "ActivityRow" },
   ActivityRowSkeleton: {
     native: "ActivityRowSkeleton",
@@ -53,6 +54,7 @@ export const components = {
   CopyableLinkRow: { web: "CopyableLinkRow" },
   CountBadge: { web: "CountBadge", native: "CountBadge" },
   CrossFade: { native: "CrossFade" },
+  DateRangeFields: { web: "DateRangeFields", native: "DateRangeFields" },
   DestructiveActionButton: { web: "DestructiveActionButton" },
   DetailRow: { web: "ConfirmationSheetDetailRow", native: "DetailRow" },
   DetailRows: { native: "DetailRows", note: "the web wallet's .ww-txd__card" },
@@ -63,6 +65,7 @@ export const components = {
   EntryCard: { native: "EntryCard", note: "the web's EntryTiles, each a MenuListRow" },
   FactBox: { web: "FactBox" },
   Field: { web: "TextField", native: "Field" },
+  FilterSection: { web: "FilterSection", native: "FilterSection" },
   Glass: { native: "Glass" },
   GlassRowCard: { web: "GlassRowCard" },
   GlyphShimmer: {
@@ -93,6 +96,7 @@ export const components = {
     note: "the system's own menu: a UIMenu on iOS, Material's dropdown menu on Android",
   },
   ModalBackground: { web: "ModalBackground" },
+  MonthCalendar: { web: "MonthCalendar", native: "MonthCalendar" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
   NetworkPicker: {
     native: "NetworkPicker",

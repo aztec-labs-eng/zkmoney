@@ -118,6 +118,7 @@ test("a send runs its steps on timers, answers once the node would have it, then
       state: "success",
       counterparty: { tag: "ada-lumen", address: PEOPLE[0]!.address },
       note: "Lunch",
+      filed: { type: "sent", status: "completed" },
     },
   )
   // Wallet shows the landed transfer's row alone, not the payment's beside it.
