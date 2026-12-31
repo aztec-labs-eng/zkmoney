@@ -33,6 +33,7 @@ export default {
   saysPaidAmount: "Says they paid {amount} by {method}",
   saysPaidAnotherWay: "Says they paid another way",
   confirm: "Confirm",
+  markPaid: "Mark paid",
   anyoneCanPay: "Anyone can pay with the link",
   openPlace: "1 more person can pay with the link",
   openPlaces: "{count} more people can pay with the link",
@@ -51,6 +52,10 @@ export default {
   paidInto: "Paid into",
   notYet: "Not yet",
   yesArrived: "Yes, it arrived",
+  markPaidTitle: "Mark {amount} from {name} paid?",
+  markPaidBody:
+    "Only do this if {name} sent you {amount} outside zk.money. Anyone with the link will see it paid, and you can’t undo this.",
+  markPaidCancel: "Cancel",
   confirmFailed: "That wasn't saved. Try again.",
   cancelFailed: "Your request wasn't cancelled. Try again.",
   cancelled: "You cancelled this request.",

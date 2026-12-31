@@ -92,6 +92,11 @@
   line-height: 18px;
   color: var(--text-secondary);
 }
+.owedActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
 .actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

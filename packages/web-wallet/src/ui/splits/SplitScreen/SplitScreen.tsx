@@ -18,7 +18,11 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import type { ShareWho, SplitShareRow } from "@obsidion/wallet-features/flows/splits/splitPage"
+import {
+  canMarkPaid,
+  type ShareWho,
+  type SplitShareRow,
+} from "@obsidion/wallet-features/flows/splits/splitPage"
 import {
   openSplitPageFlow,
   type SplitPageFailure,
@@ -44,7 +48,7 @@ import styles from "./SplitScreen.module.css"
 
 /**
  * A split's page, routed at /splits/:index: who has paid and who still owes, the one link every
- * payer opens, and the payments made another way to confirm.
+ * payer opens, and the payments made another way to confirm or mark paid.
  */
 export function SplitScreen() {
   const index = Number(useParams().index)
@@ -160,6 +164,11 @@ export function SplitScreen() {
         chip(copy.confirm, () => flow.openConfirm(row.share))
       ) : s.unsent.includes(row.share) ? (
         chip(copy.sendAgain, () => void flow.resend(row.share))
+      ) : canMarkPaid(row, view) ? (
+        <span className={styles.owedActions}>
+          {!view.even && <span className={styles.owed}>{usd(row.amount)}</span>}
+          {chip(copy.markPaid, () => flow.openConfirm(row.share))}
+        </span>
       ) : view.even ? undefined : (
         <span className={styles.owed}>{usd(row.amount)}</span>
       )
@@ -299,6 +308,7 @@ export function SplitScreen() {
           name={named(confirming.who)}
           amount={usd(confirming.amount)}
           method={confirming.method}
+          unclaimed={confirming.status !== "claimed"}
           busy={s.busy}
           failure={failedLine("confirm", copy.confirmFailed)}
           onConfirm={() => void flow.confirm()}

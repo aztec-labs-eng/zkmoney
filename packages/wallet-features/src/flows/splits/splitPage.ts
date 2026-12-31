@@ -134,6 +134,14 @@ export function requestLinkRow(
   return { ...base, ...how, who: "open" in who ? openPayer(how.via, from) : who }
 }
 
+/**
+ * Whether the requester can mark an owed share paid another way, on a split not cancelled. Only a
+ * share that names a payer without a tag: a tagged payer's wallet is never told, so it would still
+ * ask them to pay.
+ */
+export const canMarkPaid = (row: SplitShareRow, view: Pick<SplitPageView, "cancelled">) =>
+  row.status === "owed" && "name" in row.who && !view.cancelled
+
 /** Split `record`'s page: each share's status as its request reads, and how it was paid. */
 export function splitPageView(record: SplitRecord, sources: SplitPageSources): SplitPageView {
   const byShare = new Map(
