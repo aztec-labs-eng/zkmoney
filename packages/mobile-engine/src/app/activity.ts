@@ -604,14 +604,28 @@ function filed(
   }
 }
 
-/** An item's row in the web's words, and a move's as the web's Savings page lists it, unsigned. */
+/** A Savings move's arrow: the way its money moves the account whose row it is. */
+const moveArrow = (into: boolean) => (into ? "arrow-down-left" : "arrow-up-right")
+
+/**
+ * An item's row in the web's words, and a move's as the web's Savings page lists it, unsigned. A
+ * move's tile keeps the arrow its sheet shows, where the web's shows the vault's coin.
+ */
 function rowsOf(item: FeedItem, words: WordsContext): Pick<ActivityEntry, "row" | "savingsRow"> {
   if (item.kind === "request") return { row: requestWords(item) }
   if (item.kind === "link" && isOutstandingLink(item)) return { row: paylinkWords(item) }
   const row = entryRow(item, entryWords(item, words))
   if (item.kind !== "move") return { row }
   const savings = moveWords(item, "savings", words)
-  return { row, savingsRow: entryRow(item, { ...savings, amount: unsigned(savings.amount) }) }
+  const icon = moveArrow(item.direction === "in")
+  const { intoHoldingId, direction } = item.move
+  return {
+    row: { ...row, icon },
+    savingsRow: {
+      ...entryRow(item, { ...savings, amount: unsigned(savings.amount) }),
+      icon: intoHoldingId === undefined ? moveArrow(direction === "in") : icon,
+    },
+  }
 }
 
 /** The feed's items the page has sources for, as the app lists them, newest first. */

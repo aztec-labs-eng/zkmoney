@@ -16,7 +16,6 @@ const meta = {
         timestamp="12:24"
         amount="$2,259.50"
         icon="arrow-up-right"
-        coin="USDC"
         onPress={action("press")}
       />,
       <ActivityRow

@@ -282,27 +282,44 @@ describe("the rows", () => {
     expect(rowOf(sent).row.title).toBe(alias)
   })
 
-  it("draws a Savings move by its vault, signed in neither account", () => {
-    const move = {
+  const move = (direction: "in" | "out", over = {}) =>
+    ({
       id: "move:1",
       ts: 1,
-      direction: "out",
+      direction,
       pending: false,
       kind: "move",
-      move: { holdingId: "sky", direction: "in", amount: 5n * DAI, phase: "done" },
+      move: {
+        holdingId: "sky",
+        direction: direction === "in" ? "out" : "in",
+        amount: 5n * DAI,
+        phase: "done",
+        ...over,
+      },
       state: { kind: "done" },
-    } as unknown as FeedItem
-    const { row, savingsRow } = rowOf(move, [], {
-      vaults: new Map([["sky", { name: "USDS", coin: "USDS" }]]),
-    })
+    } as unknown as FeedItem)
+  const vaults = new Map([["sky", { name: "USDS" }]])
+
+  it("names a Savings move by its vault, signed in neither account", () => {
+    const { row, savingsRow } = rowOf(move("out"), [], { vaults })
     expect(row).toMatchObject({
       title: fmt(entryCopy.title.vault, { vault: "USDS" }),
       lead: entryCopy.move.movedFromWallet,
-      coin: "USDS",
       tone: "out",
     })
     expect(row.amount).not.toMatch(/^[+-]/)
     expect(savingsRow?.amount).not.toMatch(/^[+-]/)
+  })
+
+  it("points a Savings move's arrow the way its money moves each account, and a switch's one way in both", () => {
+    const arrows = (item: FeedItem) => {
+      const { row, savingsRow } = rowOf(item, [], { vaults })
+      return [row.icon, savingsRow?.icon]
+    }
+    expect(arrows(move("out"))).toEqual(["arrow-up-right", "arrow-down-left"])
+    expect(arrows(move("in"))).toEqual(["arrow-down-left", "arrow-up-right"])
+    const [main, savings] = arrows(move("out", { intoHoldingId: "aave" }))
+    expect(savings).toBe(main)
   })
 })
 
