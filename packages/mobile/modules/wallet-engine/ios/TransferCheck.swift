@@ -44,6 +44,9 @@ enum TransferCheck {
   @MainActor private static var running: BGTask?
   /// The active work task, cancelled if iOS expires the background run.
   @MainActor private static var work: Task<Void, Never>?
+  /// How many times `delete` ran. A run compares it, since another account's bundle may be stored by
+  /// the time a post finishes.
+  @MainActor private static var deletes = 0
   /// Where Settings' "Check for payments" pace is kept.
   private static let everyKey = "transferCheckTest.everyMinutes"
   private static let defaultEvery = 60
@@ -161,6 +164,7 @@ enum TransferCheck {
   /// so sign-out leaves nothing of the account behind. It also runs when the phone forgets the
   /// account that Face ID opens, and the page's next sync saves a new bundle.
   @MainActor static func delete() {
+    deletes += 1
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     // First, so a file whose delete fails stays unreadable.
     try? TransferCheckSeal.forget()
@@ -256,12 +260,12 @@ enum TransferCheck {
       // Atomically schedule the next run, snapshot the bundle and read seen ids on MainActor so
       // delete() cannot land between them. Scheduled first, so a bundle that does not open now is
       // tried again.
-      let initial = try await MainActor.run { () -> (String, Set<String>)? in
+      let initial = try await MainActor.run { () -> (String, Set<String>, Int)? in
         guard hasBundle() else { return nil }
         schedule()
-        return try read().map { ($0, readSeen()) }
+        return try read().map { ($0, readSeen(), deletes) }
       }
-      guard let (text, initialSeen) = initial else {
+      guard let (text, initialSeen, initialDeletes) = initial else {
         return ("skipped: no bundle; open the account in the app first", true)
       }
       var seen = initialSeen
@@ -280,7 +284,7 @@ enum TransferCheck {
         guard !Task.isCancelled else { return ("expired", false) }
         // Sign-out or account switch deletes or replaces the bundle while the check runs.
         // A read that throws ends the run before the bundle moves, so the next run finds the rest.
-        let unchanged = try await MainActor.run { try read() == text }
+        let unchanged = try await MainActor.run { try deletes == initialDeletes && read() == text }
         guard unchanged else { break }
         guard let id = event["id"] as? String, let title = event["title"] as? String,
           let body = event["description"] as? String
@@ -290,15 +294,17 @@ enum TransferCheck {
         content.title = title
         content.body = body
         content.sound = .default
+        let notice = "transfer-check:\(id)"
         // Throws once the person turns the app's notifications off, so the next run finds it again.
-        try await center.add(
-          UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
+        try await center.add(UNNotificationRequest(identifier: notice, content: content, trigger: nil))
         step("notification posted", since: started)
         let nextSeen = seen.union([id])
         let stillUnchanged = try await MainActor.run { () -> Bool in
-          guard hasBundle() else {
-            // A sign-out during the post cleared the others before this one showed.
-            clearNotices()
+          guard deletes == initialDeletes else {
+            // A sign-out during the post cleared the others before this one showed. Another
+            // account may be open by now, so its seen ids and notifications stay as they are.
+            center.removePendingNotificationRequests(withIdentifiers: [notice])
+            center.removeDeliveredNotifications(withIdentifiers: [notice])
             return false
           }
           // Before the read, so no run posts it again, whatever the read finds.
@@ -315,7 +321,7 @@ enum TransferCheck {
       if let moved = result["bundle"] {
         let data = try JSONSerialization.data(withJSONObject: moved)
         try await MainActor.run {
-          if try read() == text {
+          if try deletes == initialDeletes && read() == text {
             try write(String(decoding: data, as: UTF8.self))
           }
         }
