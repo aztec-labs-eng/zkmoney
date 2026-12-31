@@ -13,6 +13,7 @@ import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   type CreationRoute,
+  type CreationTrace,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
   PROTON_PASS_AAGUID,
@@ -348,6 +349,41 @@ describe("providerNameFor", () => {
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
     expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
+  })
+
+  // iCloud Keychain on iOS, as an app's creation reports it: a zero id leaves `aaguid` out.
+  const icloudOnIos = {
+    attestedAaguid: ZERO_AAGUID,
+    backupEligible: true,
+    authenticatorAttachment: "platform" as const,
+    osFamily: "ios" as const,
+    securityKey: false,
+  }
+
+  it("names iCloud Keychain from a creation that reported a zero id on an Apple device", () => {
+    const apple = providerNameFor(APPLE_ICLOUD_AAGUID)
+    expect(providerNameFor(undefined, icloudOnIos)).toBe(apple)
+    expect(providerNameFor(ZERO_AAGUID, { ...icloudOnIos, osFamily: "macos" })).toBe(apple)
+  })
+
+  it.each<{ unlike: string; trace: CreationTrace }>([
+    { unlike: "a security key", trace: { securityKey: true } },
+    { unlike: "another device's answer", trace: { authenticatorAttachment: "cross-platform" } },
+    { unlike: "a passkey that can't sync", trace: { backupEligible: false } },
+    { unlike: "an unknown backup flag", trace: { backupEligible: undefined } },
+    ...(["android", "windows", "linux", "chromeos", "unknown"] as const).map((os) => ({
+      unlike: `a passkey made on ${os}`,
+      trace: { osFamily: os },
+    })),
+    { unlike: "an OS nobody named", trace: { osFamily: undefined } },
+    { unlike: "a creation with no attested id", trace: { attestedAaguid: undefined } },
+  ])("leaves a zero id unnamed for $unlike", ({ trace }) => {
+    expect(providerNameFor(undefined, { ...icloudOnIos, ...trace })).toBeUndefined()
+  })
+
+  it("names a reported id by the id alone, whatever the creation says", () => {
+    expect(providerNameFor(ONEPASSWORD_AAGUID, icloudOnIos)).toBe("1Password")
+    expect(providerNameFor(UNMEASURED, icloudOnIos)).toBeUndefined()
   })
 })
 
