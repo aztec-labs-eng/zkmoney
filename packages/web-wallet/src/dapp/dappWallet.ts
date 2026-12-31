@@ -3,7 +3,9 @@
  *
  * It forwards public reads and contract registration to the zk.money wallet. It asks the user
  * before anything else: a transaction, a simulation, a private read or private events. A private
- * read also takes a passkey signature over a hash of the whole request.
+ * read also takes a passkey signature over a hash of the whole request. The user can let the dapp
+ * repeat a read without asking until it disconnects (`ReadGrants`): on a read's approval, or once
+ * for the read scopes its capability manifest names.
  *
  * A transaction takes two approvals. The first lets zk.money simulate the calls with the user's
  * private state (`planDappTx`), which finds every authorization they ask for. The second shows each
@@ -15,7 +17,14 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import type { Aliased, Wallet } from "@aztec-labs/aztec.js/wallet"
+import {
+  type Aliased,
+  type AppCapabilities,
+  CAPABILITY_VERSION,
+  type GrantedCapability,
+  type Wallet,
+  type WalletCapabilities,
+} from "@aztec-labs/aztec.js/wallet"
 import { type FunctionCall, FunctionType } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
@@ -30,11 +39,18 @@ import {
   planDappTx,
   sendDappTx,
 } from "@obsidion/sdk"
+import {
+  type ReadGrants,
+  type ReadRequest,
+  type ReadScope,
+  scopesOf,
+  scopesOfCapabilities,
+} from "@obsidion/wallet-features/flows/dapp/readGrants"
 
 export type DappRequest =
-  | { kind: "simulate"; calls: DescribedCall[] }
-  | { kind: "utility"; calls: DescribedCall[] }
-  | { kind: "events"; contract: string; event: string; range: string }
+  | ReadRequest
+  /** Read scopes from the dapp's capability manifest, to run without asking until it disconnects. */
+  | { kind: "grant"; scopes: ReadScope[] }
   | { kind: "prepare"; calls: DescribedCall[] }
   | {
       kind: "send"
@@ -48,8 +64,14 @@ export interface PendingRequest {
   origin: string
   appId: string
   request: DappRequest
-  approve(): void
+  /** `remember`: on a read, the user also lets the dapp repeat it until it disconnects. */
+  approve(remember?: boolean): void
   reject(): void
+}
+
+/** How the user approved a request. */
+export interface Approval {
+  remember: boolean
 }
 
 /** The open requests, for the screen to show. One listener: the dapp screen. */
@@ -66,19 +88,26 @@ export class DappRequests {
     }
   }
 
-  ask(origin: string, appId: string, request: DappRequest): Promise<void> {
+  ask(origin: string, appId: string, request: DappRequest): Promise<Approval> {
     return new Promise((resolve, reject) => {
       const id = this.next++
-      const settle = (ok: boolean) => {
+      const settle = (approval: Approval | undefined) => {
         if (!this.pending.some((p) => p.id === id)) return
         this.pending = this.pending.filter((p) => p.id !== id)
         this.listener?.(this.pending)
-        if (ok) resolve()
+        if (approval) resolve(approval)
         else reject(new Error("The user rejected the request in zk.money"))
       }
       this.pending = [
         ...this.pending,
-        { id, origin, appId, request, approve: () => settle(true), reject: () => settle(false) },
+        {
+          id,
+          origin,
+          appId,
+          request,
+          approve: (remember = false) => settle({ remember }),
+          reject: () => settle(undefined),
+        },
       ]
       this.listener?.(this.pending)
     })
@@ -96,6 +125,8 @@ export interface DappWalletDeps {
   /** Built when a transaction needs it: the sponsor, the tokens and their co-signers. */
   txContext: () => Promise<DappTxContext>
   requests: DappRequests
+  /** The reads this connection may repeat without asking; they end with it. */
+  grants: ReadGrants
   /** Activity the screen logs: what the dapp did and what it got. */
   log: (line: string) => void
   /** Aborted when the connection ends: nothing this adapter started may ask or sign after. */
@@ -132,8 +163,9 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
   }
   const ask = async (request: DappRequest) => {
     live()
-    await requests.ask(origin, appId, request)
+    const approval = await requests.ask(origin, appId, request)
     live()
+    return approval
   }
 
   /** A passkey signature over the read as it will run: the user's consent to a private read. */
@@ -148,15 +180,28 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
       })
   }
 
-  /** Approval, then the passkey over exactly the inputs the read will run with, then the read. */
+  /**
+   * A read a grant covers runs at once. Any other takes an approval, then the passkey over exactly
+   * the inputs the read will run with and the scope it grants, if the user lets it repeat.
+   */
   const askRead = async <T>(
-    request: DappRequest,
+    request: ReadRequest,
     method: string,
     inputs: unknown,
     run: () => Promise<T>,
   ): Promise<T> => {
-    await ask(request)
-    await passkeyConsent(method, inputs)
+    live()
+    if (deps.grants.covers(request)) {
+      log(`${method} under your grant`)
+    } else {
+      const since = deps.grants.mark()
+      const { remember } = await ask(request)
+      const grant = remember ? scopesOf(request) : []
+      await passkeyConsent(method, { inputs, grant })
+      live()
+      // A revoke during the approval voids its grant; the read itself was approved and runs.
+      if (grant.length > 0 && !deps.grants.add(grant, since)) log(`${method}: grant revoked`)
+    }
     live()
     try {
       return await run()
@@ -285,12 +330,34 @@ export function createDappWallet(origin: string, appId: string, deps: DappWallet
       return new AuthWitness(hash, [])
     },
     profileTx: () => Promise.reject(new Error("zk.money does not profile dapp transactions")),
-    requestCapabilities: (manifest) =>
-      Promise.resolve({
-        version: "1.0",
-        granted: manifest.capabilities,
+    requestCapabilities: async (manifest: AppCapabilities): Promise<WalletCapabilities> => {
+      const asked = deps.grants.missing(scopesOfCapabilities(manifest.capabilities))
+      if (asked.length > 0) {
+        try {
+          const since = deps.grants.mark()
+          await ask({ kind: "grant", scopes: asked })
+          await passkeyConsent("requestCapabilities", { grant: asked })
+          live()
+          if (deps.grants.add(asked, since))
+            log(`granted ${asked.length} read scope(s) until disconnect`)
+          else log("read grants revoked during approval")
+        } catch (err) {
+          live()
+          log("read grants declined: each read asks")
+          console.warn("[dapp] read grants declined", err)
+        }
+      }
+      // Every capability stays allowed: an ungranted read still runs, after its own approval.
+      const granted = manifest.capabilities.map(
+        (cap): GrantedCapability =>
+          cap.type === "accounts" ? { ...cap, accounts: [{ alias: "zk.money", item: user }] } : cap,
+      )
+      return {
+        version: CAPABILITY_VERSION,
+        granted,
         wallet: { name: "zk.money", version: "dapp-connect-prototype" },
-      } as never),
+      }
+    },
   }
 
   dapp.batch = (async (methods: { name: keyof Wallet; args: unknown[] }[]) => {
