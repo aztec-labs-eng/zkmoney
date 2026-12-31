@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native"
 import { EntryCard, space } from "@obsidion/mobile-ds"
 import { openItems } from "../../logic/activity/activity"
 import { fill } from "../../logic/fill/fill"
+import { RequestsUnavailable } from "../RequestsUnavailable/RequestsUnavailable"
 
 /**
  * The ways in to Requests and Paylinks, over Activity's rows and under Wallet's, as the web's. Each
@@ -34,6 +35,7 @@ export function EntryCards({
         countLabel={fill(copy.paylinksCount, { count: String(paylinks) })}
         onPress={() => onOpen("openPaylinks")}
       />
+      {activity?.requestsUnavailable && <RequestsUnavailable />}
     </View>
   )
 }

@@ -35,19 +35,13 @@ import { shortAddr } from "../../shortenAddr"
 import { taggedPayerName } from "../../splits/splitPayer"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import withdrawalPhaseCopy from "../../withdraw/withdrawalPhase.copy"
-import { bridgeInNet, depositNet } from "../deposit/arrivingNet"
+import { bridgeInNet } from "../deposit/arrivingNet"
 import { shortL1Addr } from "../l1Address"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../backupFee"
 import type { VaultFaces } from "../savings/vaultFaces"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { withdrawalHeroAmount } from "../withdraw/withdrawalHeroAmount"
-import {
-  activityRow,
-  arrivingRowLabel,
-  depositRowAmount,
-  depositRowStatusLabel,
-  upgradeRowStatusLabel,
-} from "./activityRows"
+import { activityRow, arrivingRowLabel, depositRow, upgradeRowStatusLabel } from "./activityRows"
 import type { ActivityStatus, ActivityType } from "../../activity/activityFilters"
 import { activityStatus, activityType, isUnclaimedLink } from "./activityView"
 import type { PaidLinkFace } from "./paidLinkFace"
@@ -297,14 +291,12 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       }
     }
     case "deposit": {
-      const { record, intent, subline, arriving, offer } = item
-      // On its way, it credits its net: off its stored fee, else off the fee its bridge-in quoted.
-      const net =
-        item.pending && !arriving
-          ? item.bridgeIn
-            ? bridgeInNet(item.bridgeIn, record)
-            : depositNet(record)
-          : undefined
+      const { record, intent, subline, offer } = item
+      const row = depositRow(
+        item,
+        host.depositDecimals(record.tokenAddress),
+        host.depositUnit(record),
+      )
       const from = record.walletAddress ?? record.fundingFromAddress
       return {
         title:
@@ -318,7 +310,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
             ? host.chainName(item.bridgeIn.originChainId)
             : record.walletName?.trim() || copy.ethereum,
         kind: intent === "registration" ? rowCopy.badge.registration : undefined,
-        label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record, net),
+        label: row.statusLabel,
         detail: intent === "deposit" && from ? shortL1Addr(from) : undefined,
         note:
           subline === "stuck"
@@ -326,17 +318,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
             : subline
             ? processingReasonCopy[subline.reason].short
             : undefined,
-        amount: arriving
-          ? arriving.net !== undefined
-            ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
-            : ""
-          : depositRowAmount(
-              record,
-              !!offer,
-              host.depositDecimals(record.tokenAddress),
-              host.depositUnit(record),
-              net,
-            ),
+        amount: row.amount,
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }
     }
