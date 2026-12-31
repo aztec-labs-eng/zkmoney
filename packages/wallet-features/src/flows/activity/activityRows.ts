@@ -35,7 +35,7 @@ import { truncateMiddle } from "../../truncateMiddle"
 import { assetFigure, usdFigure } from "../../format"
 import { usdCents } from "../../money"
 import { requestAmountText } from "../../requestAmount"
-import type { ArrivingNet } from "../deposit/arrivingNet"
+import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
 
@@ -197,9 +197,15 @@ export function depositRow(item: DepositItem, decimals?: number, unit?: string) 
           : "",
       statusLabel: copy.status.pending,
     }
+  // On its way, it credits its net: off its stored fee, else off the fee its bridge-in quoted.
+  const net = !item.pending
+    ? undefined
+    : item.bridgeIn
+    ? bridgeInNet(item.bridgeIn, record)
+    : depositNet(record)
   return {
-    amount: depositRowAmount(record, !!item.offer, decimals, unit),
-    statusLabel: depositRowStatusLabel(record),
+    amount: depositRowAmount(record, !!item.offer, decimals, unit, net),
+    statusLabel: depositRowStatusLabel(record, net),
   }
 }
 
