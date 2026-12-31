@@ -255,6 +255,22 @@ describe("an address paid twice", () => {
     }
   })
 
+  it("lists the deposit that paid a tagged split share as the share, dated by its claim", () => {
+    const share = request({
+      id: "share",
+      direction: "outgoing",
+      kind: "contact",
+      contactTag: "bo",
+      sipaAddress: SIPA,
+      amountAtomic: (9n * E18).toString(),
+      split: { index: 1, share: 0 },
+    })
+    const requests = resolveRequests([share] as never, { rows: [], deposits: [once] })
+    const items = feedOf({ requests, deposits: [once] }).items
+    expect(kinds(items)).toEqual(["paidLink:share"])
+    expect(items[0]).toMatchObject({ amount: { atomic: NET_1 }, ts: FIRST_AT })
+  })
+
   it("lists a later payment to an edited link's address as a deposit", () => {
     const link = { direction: "outgoing", kind: "link", contactTag: "", sipaAddress: SIPA } as const
     // The edit cancelled the link it replaced, at the same address; neither payment fits that one.
@@ -284,7 +300,7 @@ describe("an address paid twice", () => {
       fulfillmentTxHash: "0xclaim",
     })
     const requests = resolveRequests([link as never], { rows: [], deposits: [twice] })
-    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "7", at: FIRST_AT })
+    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "7" })
     expect(kinds(feedOf({ requests, deposits: [twice] }).items)).toEqual([
       `deposit:${SIPA}`,
       "paidLink:link",

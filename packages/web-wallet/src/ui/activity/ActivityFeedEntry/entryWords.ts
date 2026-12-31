@@ -38,7 +38,7 @@ import {
   usdBalance,
   usdFigure,
 } from "../../parts/format"
-import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
+import { BRIDGE_IN_LABEL, paidLinkTitle, phaseLabel } from "../ActivityRow/ActivityRow"
 import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
 import {
@@ -213,8 +213,8 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     case "paidLink": {
       const face = ctx.paidLink?.(item.request) ?? { outside: false }
       return {
-        title: face.payer ?? copy.title.someoneViaLink,
-        detail: face.method,
+        title: paidLinkTitle(face),
+        detail: face.method ?? face.note,
         amount: requestAmountText(item.amount, face.outside ? "" : "+", true),
         ...(face.outside && { neutral: true as const }),
       }
