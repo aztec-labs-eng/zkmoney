@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { bestEffort, WalletError, toFailure } from "../errors"
+import { bestEffort, WalletError, toFailure, type ErrorCode } from "../errors"
 import type { Database } from "../store/database"
 import type { Operations } from "../operations/operations"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
@@ -15,6 +15,7 @@ import type {
 } from "./sipaDeposits"
 import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
+import type { BroadcastRelay } from "./broadcastRelays"
 
 /** A job that cannot run yet: a locked wallet, a rail not open yet. It runs again at `until`. */
 export interface BroadcastDeferral {
@@ -31,21 +32,29 @@ export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
   source: Extract<BroadcastSource, { type: T }>
 }
 
+/** Saves a sent broadcast's hash, with the tokens it sweeps and its relay requests. */
+export type BroadcastSentHook = (
+  txHash: string,
+  tokens: readonly Address[],
+  relays?: readonly BroadcastRelay[],
+) => Promise<void>
+
 export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   /** The broadcast already landed: an earlier page sent it, or another device did. */
   landed(job: J): Promise<boolean>
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
-   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx's sweeps
-   * sweep, which the record keeps to tell a token added to the table since. Resolves with the hash once the node
-   * accepted the tx, or with a deferral when the job cannot run yet. Throws
-   * `WalletError("deposit.addressRetired")` when nothing is left to publish.
+   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx sweeps
+   * and the relay requests it makes for them, which the record keeps: a token with no awaited
+   * request is requested again. Resolves with the hash once the node accepted the tx, or with a
+   * deferral when the job cannot run yet. Throws `WalletError("deposit.addressRetired")` when
+   * nothing is left to publish.
    */
   send(
     job: J,
     attempt: {
       operationId?: string
-      onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void>
+      onTxHash: BroadcastSentHook
     },
   ): Promise<string | BroadcastDeferral>
   /**
@@ -54,6 +63,8 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
    * open: the records cannot follow yet.
    */
   onLanded?(job: J, txHash: string | undefined): Promise<BroadcastDeferral | void> | void
+  /** The chain dropped the job's tx, which a reorg may have done after it landed. */
+  onDropped?(job: J): Promise<void>
 }
 
 /** One executor per source type. */
@@ -61,6 +72,7 @@ export type BroadcastExecutors = {
   [T in BroadcastSource["type"]]: BroadcastExecutor<BroadcastJobOf<T>>
 }
 
+/** Where a sent tx stands. A reorg can still drop an `included` one. */
 export type BroadcastTxState = "included" | "pending" | "dropped"
 
 /** How often a sent broadcast's receipt is read. */
@@ -68,6 +80,15 @@ export const SENT_POLL_MS = 5_000
 
 /** How long a broadcast waits for an unlock or a claim server before asking again. */
 export const BROADCAST_WAIT_MS = 30_000
+
+/** How long a broadcast that the sponsor refused waits before it is tried again. */
+export const BROADCAST_SPONSOR_WAIT_MS = 5 * 60_000
+
+/** The sponsor's refusals that time lifts, as the wait each one is. Nothing was sent. */
+const SPONSOR_WAITS: Partial<Record<ErrorCode, SipaBroadcastWait>> = {
+  "sponsorship.allowanceExhausted": "allowance",
+  "sponsorship.feesTooHigh": "fees",
+}
 
 /** Every record's broadcast, with its address. */
 export function broadcastJobs(records: readonly SipaDeposit[]): BroadcastJob[] {
@@ -237,9 +258,13 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         executor.send(job, {
           operationId: owned,
           // The Operation takes the hash as the job goes sent: the chain decides both from here.
-          onTxHash: (txHash, tokens) =>
+          onTxHash: (txHash, tokens, relays) =>
             deps.db.write(async (w) => {
-              await store.apply(job.address, { type: "broadcastSent", tokens: lowered(tokens) }, w)
+              await store.apply(
+                job.address,
+                { type: "broadcastSent", tokens: lowered(tokens), relays: relays && [...relays] },
+                w,
+              )
               await operations.apply(owned, { type: "sent", txHash }, w)
             }),
         }),
@@ -252,11 +277,17 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         await dropBroadcast(deps, job.address)
       } else if (current(job).state !== "sent") {
         // A sent job's tx may be on the node (a wait that timed out): the chain decides it.
-        await store.apply(job.address, {
-          type: "broadcastFailed",
-          failure: toFailure(err, "deposit.broadcastFailed"),
-          at: now(),
-        })
+        const wait = err instanceof WalletError ? SPONSOR_WAITS[err.code] : undefined
+        await store.apply(
+          job.address,
+          wait
+            ? { type: "broadcastDeferred", until: now() + BROADCAST_SPONSOR_WAIT_MS, wait }
+            : {
+                type: "broadcastFailed",
+                failure: toFailure(err, "deposit.broadcastFailed"),
+                at: now(),
+              },
+        )
       }
     } finally {
       if (operationId) operations.release(operationId)
@@ -274,12 +305,10 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       if (!txHash) throw new WalletError("invariant", `sipaBroadcasts: ${sent.address} has no hash`)
       const state = await within(deps.txState(wallet, txHash), "broadcast state", { signal })
       if (state === "pending") return false
-      if (state === "included") return landed(executor(sent), sent, txHash)
-      await store.apply(sent.address, {
-        type: "broadcastFailed",
-        failure: { code: "deposit.broadcastDropped" },
-        at: now(),
-      })
+      if (state !== "dropped") return landed(executor(sent), sent, txHash)
+      // First: a landing its records still held would read as this job's.
+      await executor(sent).onDropped?.(sent)
+      await dropAttempt(deps, sent)
       return true
     }
     if (deps.busy?.()) return false
@@ -335,6 +364,40 @@ export function landBroadcast(
   return deps.db.write(async (w) => {
     await store.apply(job.address, { type: "broadcastLanded" }, w)
     if (job.operationId) await operations.apply(job.operationId, { type: "settled", at: now() }, w)
+  })
+}
+
+/**
+ * The chain dropped the job's tx: the job is owed again and its Operation forgets the hash, in one
+ * write. A broadcast then found on chain is not that tx, so no reorg pass reads the hash again.
+ */
+function dropAttempt(
+  deps: BroadcastWrites,
+  { address, operationId }: Pick<BroadcastJob, "address" | "operationId">,
+): Promise<void> {
+  const { store, operations, now } = deps
+  const failure = { code: "deposit.broadcastDropped" } as const
+  return deps.db.write(async (w) => {
+    await store.apply(address, { type: "broadcastFailed", failure, at: now() }, w)
+    if (operationId) await operations.apply(operationId, { type: "resumed" }, w)
+  })
+}
+
+/**
+ * A reorg took the landed tx of `operationId` off the chain: the job at `address` and its
+ * Operation are sent again in one write, and the task decides them from there. False, with nothing
+ * written, when the job moved on.
+ */
+export function reopenBroadcast(
+  { db, store, operations }: Omit<BroadcastWrites, "now">,
+  address: string,
+  operationId: string,
+): Promise<boolean> {
+  return db.write(async (w) => {
+    if (!(await store.apply(address, { type: "broadcastDemoted", operationId }, w))) return false
+    if (!(await operations.apply(operationId, { type: "demoted" }, w)))
+      throw new WalletError("invariant", `sipaBroadcasts: no ended operation ${operationId}`)
+    return true
   })
 }
 

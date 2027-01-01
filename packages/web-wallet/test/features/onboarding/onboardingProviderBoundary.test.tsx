@@ -134,7 +134,10 @@ let started: () => boolean
 let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   // The page's wallet is up; the token and co-signer build only when a host asks.
-  session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
+  session = openTestSession({
+    wallet: { wallet: true, networkId: "0xrollup" },
+    registrationRowFee: 0n,
+  })
   started = () => session.assetsWanted.get()
   await session.registrations.ready
 })

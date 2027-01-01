@@ -87,6 +87,8 @@ export interface WithdrawalSpeedupEstimate {
   checkpointIndex: number
   /** Seconds from the burn's landing until it is finalizable without a tip. */
   standardEtaSeconds: number
+  /** Unix seconds at which the burn is finalizable without a tip. */
+  standardAt: number
   /** Seconds from the burn's landing until it is finalizable with a tip. */
   tippedEtaSeconds: number
   speedupSeconds: number
@@ -155,6 +157,7 @@ export function estimateWithdrawalSpeedup(
     epoch,
     checkpointIndex,
     standardEtaSeconds: standard - landsAt,
+    standardAt: standard,
     tippedEtaSeconds: tipped - landsAt,
     speedupSeconds: standard - tipped,
     worstSpeedupSeconds,

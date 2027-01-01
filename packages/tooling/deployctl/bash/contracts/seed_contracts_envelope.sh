@@ -31,7 +31,8 @@ entry="$(jq -c '.versions[.current] // empty' "${prev}")"
 prior_portal="$(jq -r '.oxide.portal // empty' <<< "${entry}")"
 [ -n "${prior_portal}" ] ||
   { echo "seed-envelope: ${PROFILE_ID}'s live entry pins no portal — republish it with oxide.portal before carrying it forward" >&2; exit 1; }
-claim_fpc="$(jq -r '.contracts.claimFpc | select(.meta.policyManifest != null) | .address // empty' <<< "${entry}")"
+# An older ClaimFPC keeps its config on chain, and its record names a policy instead.
+claim_fpc="$(jq -r '.contracts.claimFpc | select((.meta.config // .meta.policyManifest) != null) | .address // empty' <<< "${entry}")"
 MANIFEST_URL="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
 PORTAL_PIN="${OXIDE_PORTAL:?seed-envelope: OXIDE_PORTAL unset}"
 manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
@@ -63,7 +64,7 @@ if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
       exit 0 ;;
     "ok "*)
       [ -n "${claim_fpc}" ] ||
-        { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC policy to retire" >&2; exit 1; }
+        { echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN}, but ${PROFILE_ID}'s live entry carries no ClaimFPC config to retire" >&2; exit 1; }
       echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} on rollup ${verdict#ok }" ;;
     *) echo "seed-envelope: portal ${prior_portal} → ${PORTAL_PIN} refused: ${verdict} in ${MANIFEST_URL}" >&2; exit 1 ;;
   esac

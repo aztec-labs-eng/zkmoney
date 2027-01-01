@@ -30,10 +30,12 @@ export default {
   "withdrawal.inactiveTab": "This tab is not the active zk.money tab.",
   "withdrawal.failed": "Withdrawal failed",
   "sponsorship.paused": "Nothing was sent. Try again later.",
+  // Proposed copy, pending review: Ethereum's fees raise it too.
   "sponsorship.feesTooHigh":
-    "Nothing was sent. Aztec network fees are too high right now. Your money is safe, and you can try again when fees settle.",
+    "Nothing was sent. Network fees are too high right now. Your money is safe, and you can try again when fees settle.",
+  // Proposed copy, pending review: some allowance can be left.
   "sponsorship.allowanceExhausted":
-    "Nothing was sent. Your account has used up its sponsored allowance for now. Settings shows when it renews.",
+    "Nothing was sent. Your sponsored allowance doesn't cover this for now. Settings shows when it renews.",
   "sponsorship.unconfirmed":
     "Money not sent. We couldn't cover the network fee, so try again in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
@@ -374,7 +376,8 @@ export default {
 export const titles = {
   "sponsorship.paused": "Sponsored payments paused",
   "sponsorship.feesTooHigh": "Network fees are too high",
-  "sponsorship.allowanceExhausted": "No sponsored payments left",
+  // Proposed copy, pending review.
+  "sponsorship.allowanceExhausted": "Not enough sponsored allowance",
   "registration.walletDisconnected": "Wallet disconnected",
   "deposit.alreadySwept": "Deposit already added",
   "paylink.windowNotOpen": "Not claimable yet",

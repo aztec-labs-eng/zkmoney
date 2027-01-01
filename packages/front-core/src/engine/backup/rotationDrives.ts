@@ -144,8 +144,8 @@ export const resumeKey = (record: BackupRotationRecord, ops: OperationIndex) =>
   ].join("|")
 
 /** A park the chain alone can lift. */
-const parked = (record: BackupRotationRecord) =>
-  record.attention === "route" || record.attention === "stranded"
+const parked = ({ attention }: BackupRotationRecord) =>
+  attention === "route" || attention === "stranded" || attention === "corrupt"
 
 /** A flow result as the record's drive shows it. */
 export const resumeAnswer = ({ wait, watch, soon }: FlowResult): ResumeAnswer => ({

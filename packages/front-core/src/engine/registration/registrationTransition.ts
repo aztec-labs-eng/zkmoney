@@ -1,6 +1,7 @@
 import type { Hex } from "viem"
 import {
   isTerminalRegistrationPhase,
+  registrationFundsCommitted,
   type PendingRegistrationPhase,
   type PendingRegistrationRecord,
   type RegistrationRoute,
@@ -43,11 +44,16 @@ export type RegistrationEvent =
   /**
    * The registration an account record names, on a browser that never held it, with the terms the
    * record kept. The broadcast that wrote the record published this address for a settled tag, so
-   * nothing is owed and nothing broadcasts again.
+   * no publish is owed: only its sweep is requested, once the address is funded.
    */
   | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
   /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
+  /**
+   * The registration moved to the address the current deployment derives: this one closes as retired
+   * and replaced. Refused once funds reached the address or left for it: they are recovered here.
+   */
+  | { type: "renewed" }
   | { type: "funded"; fundingTxHash?: Hex }
   | { type: "swept"; txHash: Hex }
   /** This wallet sent a transfer to the address, or its manual sweep; the receipt is to come. */
@@ -76,8 +82,7 @@ export type RegistrationEvent =
   | { type: "abandoned" }
   | { type: "tagConfirmed" }
   | { type: "retried" }
-  /** The record's committed intent re-derived under the current deployment: `lands` when it gave
-   *  this address back. */
+  /** The record's address was checked against the current deployment: `lands` when it derives it. */
   | { type: "derived"; lands: boolean }
 
 /** A changed record, and the fields this event set for the first time. */
@@ -187,6 +192,9 @@ function next(
   switch (event.type) {
     case "replaced":
       return { ...record, phase: "replaced" }
+    case "renewed":
+      if (registrationFundsCommitted(record)) return undefined
+      return { ...record, phase: "replaced", retiredAt: record.retiredAt ?? now }
     case "funded":
       if (record.phase !== "awaiting_deposit") return undefined
       return {
@@ -205,6 +213,8 @@ function next(
         sweepTxHash: record.sweepTxHash ?? event.txHash,
         fundedAt: record.fundedAt ?? now,
         firstFundedAt: record.firstFundedAt ?? record.fundedAt ?? now,
+        // Another deployment's relayer swept it: the address was not stranded.
+        retiredAt: undefined,
       }
     case "fundingSubmitted":
       return { ...record, submittedFunding: event.tx }
@@ -279,6 +289,8 @@ function next(
         ...(event.tag ? { tag: event.tag } : {}),
         ...(event.nameHash ? { nameHash: event.nameHash } : {}),
         ...(event.outcome === "recovery" ? { notice: { ...record.notice, recovery: true } } : {}),
+        // A sweep registered the name: the address was not stranded.
+        ...(event.outcome === "confirmed" ? { retiredAt: undefined } : {}),
       }
     case "noticeAcknowledged": {
       const failed = record.phase === "failed_taken" || record.phase === "failed_terminal"

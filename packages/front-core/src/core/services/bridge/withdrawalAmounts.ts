@@ -6,24 +6,22 @@ import type { WithdrawalRecord } from "./types"
  * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
  *
  * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
- * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
- * the burn offered one, the executor's fee, and the relayer tip the executor pays out of the rest.
+ * the recipient on L1. The fee is everything the recipient does not receive: the executor's fee, a
+ * faster withdrawal's price, and the relayer tip where the burn offered one.
  *
  * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
  * `withdrawalFee` and `proverTip` are raw base-unit strings, all in units of `tokenDecimals`.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
-  /** Relayer tip, 0 where the record does not carry one. */
-  tipAtomic: bigint
-  /** Prover tip, 0 where the burn offered none. */
+  /** A faster withdrawal's price, 0 on a standard burn. */
   proverTipAtomic: bigint
   /** The executor's fee, 0 where the record carries none. */
   withdrawalFeeAtomic: bigint
   /** The tips and the fee — the whole deduction. */
   feeAtomic: bigint
   netAtomic: bigint
-  /** False on records written without a relayer tip — hide the breakdown. */
+  /** False on records written with neither a fee nor a relayer tip — hide the breakdown. */
   feeKnown: boolean
   grossDisplay: string
   feeDisplay: string
@@ -36,25 +34,22 @@ type WithdrawalAmountFields = Pick<
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
-  const feeKnown = record.relayerTip != null
-  const tipAtomic = feeKnown ? BigInt(record.relayerTip as string) : 0n
+  const feeKnown = record.withdrawalFee != null || record.relayerTip != null
+  const tipAtomic = record.relayerTip != null ? BigInt(record.relayerTip) : 0n
   const proverTipAtomic = feeKnown && record.proverTip != null ? BigInt(record.proverTip) : 0n
-  const withdrawalFeeAtomic =
-    feeKnown && record.withdrawalFee != null ? BigInt(record.withdrawalFee) : 0n
+  const withdrawalFeeAtomic = record.withdrawalFee != null ? BigInt(record.withdrawalFee) : 0n
 
   const grossAtomic =
     record.rawAmount != null
       ? BigInt(record.rawAmount)
       : parseAmount(record.amount, record.tokenDecimals)
 
-  // The portal takes the prover tip; the executor takes its fee and pays the relayer tip out of the rest.
   const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 
   return {
     grossAtomic,
-    tipAtomic,
     proverTipAtomic,
     withdrawalFeeAtomic,
     feeAtomic,
@@ -104,6 +99,14 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
     | "executorSwap"
   >
 
+/** Whether the burn set a tip aside for whoever sends its release. */
+export const offersReleaseTip = (
+  record: Pick<WithdrawalRecord, "relayerTip" | "swapRelayerTip" | "bridgeOut">,
+): boolean =>
+  [record.relayerTip, record.swapRelayerTip, record.bridgeOut?.relayerTip].some(
+    (tip) => tip != null && BigInt(tip) > 0n,
+  )
+
 /** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
 export const ACROSS_INPUT_DECIMALS = 6
 
@@ -124,16 +127,15 @@ export function swapWithdrawalAmounts(
 ): SwapWithdrawalAmounts | undefined {
   const payout = record.stablecoinPayout
   if (record.swapOutput == null && !payout) return undefined
-  const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
+  const { grossAtomic, feeAtomic: directFeeAtomic, feeKnown } = withdrawalAmounts(record)
 
-  // A bridge-out keeps its release's tip and Across's cut on `bridgeOut`.
+  // A bridge-out keeps Across's cut on `bridgeOut`, and the tip of a release that paid one.
   const { bridgeOut } = record
   const relayerTip = record.swapRelayerTip ?? bridgeOut?.relayerTip
   const acrossFee = bridgeOut
     ? BigInt(bridgeOut.acrossFee) * 10n ** BigInt(record.tokenDecimals - ACROSS_INPUT_DECIMALS)
     : 0n
   const feeAtomic = directFeeAtomic + (relayerTip != null ? BigInt(relayerTip) : 0n) + acrossFee
-  const feeKnown = record.relayerTip != null
   const gasAtomic =
     payout?.daiForGas != null && payout.gasDelivered !== "0" ? BigInt(payout.daiForGas) : 0n
   const gasOut = payout?.gasDelivered ?? payout?.estimatedGasOut

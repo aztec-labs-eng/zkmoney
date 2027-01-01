@@ -29,10 +29,13 @@ test("the fork variables reach anvil as whole arguments, and none without the UR
   const url = "https://rpc.example/v2/key?a=*&b=1"
   for (const [env, args] of [
     [{}, []],
-    [{ SANDBOX_L1_FORK_URL: "wss://rpc.example" }, ["--fork-url", "wss://rpc.example"]],
+    [
+      { SANDBOX_L1_FORK_URL: "wss://rpc.example" },
+      ["--fork-url", "wss://rpc.example", "--retries", "20"],
+    ],
     [
       { SANDBOX_L1_FORK_URL: url, SANDBOX_L1_FORK_BLOCK: "26335681" },
-      ["--fork-url", url, "--fork-block-number", "26335681"],
+      ["--fork-url", url, "--retries", "20", "--fork-block-number", "26335681"],
     ],
   ]) {
     const result = forkArgs(env)

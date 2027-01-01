@@ -84,19 +84,31 @@ export async function manifestClassIds(
 }
 
 export interface ClaimFpcMeta {
-  configHash?: string
-  policyManifest?: unknown
   /**
-   * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
-   * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like a retired paylink's refund.
+   * The config the address commits to, which every caller of the FPC gives it. Clients hash it
+   * against the address, so it is published whole.
+   */
+  config: unknown
+  /**
+   * Instances displaced by an oxide portal roll. Clients read which account each one binds, and
+   * keep them for cross-generation flows.
    */
   retired?: RetiredClaimFpcGeneration[]
 }
 
-export interface RetiredClaimFpcGeneration {
-  address: string
-  policyManifest: unknown
+/** A displaced instance: its config, or the policy of one that keeps its config on chain. */
+export type RetiredClaimFpcGeneration =
+  | { address: string; config: unknown }
+  | { address: string; policyManifest: unknown }
+
+/** What a retired instance keeps of its live record, or undefined when the record names neither. */
+function retiredClaimFpc(
+  address: string,
+  meta: { config?: unknown; policyManifest?: unknown } | undefined,
+): RetiredClaimFpcGeneration | undefined {
+  if (isRecord(meta?.config)) return { address, config: meta.config }
+  if (isRecord(meta?.policyManifest)) return { address, policyManifest: meta.policyManifest }
+  return undefined
 }
 
 /**
@@ -111,17 +123,21 @@ export function carryRetiredClaimFpc(
   currentAddress: string,
 ): RetiredClaimFpcGeneration[] {
   const prevRecord = previous?.contracts?.claimFpc as
-    | { address?: string; meta?: { policyManifest?: unknown; retired?: unknown } }
+    | {
+        address?: string
+        meta?: { config?: unknown; policyManifest?: unknown; retired?: unknown }
+      }
     | undefined
   const carried = Array.isArray(prevRecord?.meta?.retired) ? prevRecord.meta.retired : []
   carried.forEach((item, i) => assertRetiredRecord(item, `claimFpc.meta.retired[${i}]`))
   const list = [...carried]
-  const prevAddress = prevRecord?.address
-  const prevManifest = prevRecord?.meta?.policyManifest
-  if (prevAddress && prevManifest && prevAddress.toLowerCase() !== currentAddress.toLowerCase()) {
-    const hit = list.findIndex((r) => r.address.toLowerCase() === prevAddress.toLowerCase())
-    if (hit >= 0) list[hit] = { address: prevAddress, policyManifest: prevManifest }
-    else list.push({ address: prevAddress, policyManifest: prevManifest })
+  const displaced = prevRecord?.address
+    ? retiredClaimFpc(prevRecord.address, prevRecord.meta)
+    : undefined
+  if (displaced) {
+    const hit = list.findIndex((r) => r.address.toLowerCase() === displaced.address.toLowerCase())
+    if (hit >= 0) list[hit] = displaced
+    else list.push(displaced)
   }
   return list.filter((r) => r.address.toLowerCase() !== currentAddress.toLowerCase())
 }
@@ -210,8 +226,9 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
     }
     const record: Record<string, unknown> = { address, classId: classIdFor(input.classIds, name) }
     if (name === "claimFpc") {
-      const meta = claimFpcMeta(input.claimFpcMeta)
-      if (meta) record.meta = meta
+      if (!input.claimFpcMeta) throw new Error("the slice names a ClaimFPC without its config")
+      const { config, retired } = input.claimFpcMeta
+      record.meta = { config, ...(retired?.length ? { retired } : {}) }
     }
     contracts[name] = record
   }
@@ -229,8 +246,12 @@ function assertRetiredRecord(
   value: unknown,
   where: string,
 ): asserts value is RetiredClaimFpcGeneration {
-  if (!isRecord(value) || typeof value.address !== "string" || value.policyManifest == null) {
-    throw new Error(`${where} is not a {address, policyManifest} record`)
+  if (
+    !isRecord(value) ||
+    typeof value.address !== "string" ||
+    !retiredClaimFpc(value.address, value)
+  ) {
+    throw new Error(`${where} is no {address, config} and no {address, policyManifest} record`)
   }
 }
 
@@ -248,9 +269,9 @@ function assertRetiredList(retired: unknown, where: string): void {
 }
 
 /**
- * The seed's ClaimFPC record must have the shape the carry reads — 32-byte addresses, a policy on
- * every record, one entry per retired address — or the deploy stops before any chain call. What a
- * policy manifest means is its consumer's business.
+ * The seed's ClaimFPC record must have the shape the carry reads — 32-byte addresses, a config or
+ * a policy on every record, one entry per retired address — or the deploy stops before any chain
+ * call. What a config means is its consumer's business.
  */
 function assertSeedClaimFpc(envelope: unknown, path: string): void {
   if (!isRecord(envelope) || !isRecord(envelope.contracts)) {
@@ -265,7 +286,9 @@ function assertSeedClaimFpc(envelope: unknown, path: string): void {
   if (!L2_ADDRESS.test(record.address)) throw new Error(`${where}.address is not a 32-byte address`)
   if (record.meta === undefined) return
   if (!isRecord(record.meta)) throw new Error(`${where}.meta is not an object`)
-  if (record.meta.policyManifest == null) throw new Error(`${where}.meta has no policyManifest`)
+  if (!retiredClaimFpc(record.address, record.meta)) {
+    throw new Error(`${where}.meta has no config and no policyManifest`)
+  }
   if (record.meta.retired !== undefined)
     assertRetiredList(record.meta.retired, `${where}.meta.retired`)
 }
@@ -288,12 +311,4 @@ function classIdFor(classIds: Record<string, string>, name: string): string {
   const classId = classIds[name]
   if (!classId) throw new Error(`no class id resolved for manifest entry "${name}"`)
   return classId
-}
-
-function claimFpcMeta(meta: ClaimFpcMeta | undefined): Record<string, unknown> | undefined {
-  const record: Record<string, unknown> = {}
-  if (meta?.configHash) record.configHash = meta.configHash
-  if (meta?.policyManifest) record.policyManifest = meta.policyManifest
-  if (meta?.retired?.length) record.retired = meta.retired
-  return Object.keys(record).length > 0 ? record : undefined
 }

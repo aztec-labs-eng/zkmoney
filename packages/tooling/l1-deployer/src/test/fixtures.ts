@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
@@ -145,10 +146,6 @@ const objects = JSON.parse(readFileSync(file, 'utf8'));
 const key = flags['--key'];
 const bytes = objects[key] === undefined ? undefined : Buffer.from(objects[key], 'base64');
 const etag = value => '"' + createHash('sha256').update(value).digest('hex').slice(0, 12) + '"';
-if (args[0] === 'ssm' && args[1] === 'get-parameter') {
-  console.error('An error occurred (ParameterNotFound)');
-  process.exit(254);
-}
 if (args[0] !== 's3api') process.exit(2);
 if (args[1] === 'list-objects-v2') {
   const keys = Object.keys(objects).filter(name => name.startsWith(flags['--prefix'])).sort();
@@ -260,7 +257,7 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
     withdrawalPriceFeed: hex('c', 40),
     fpcFunder: hex('b', 40),
-    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
+    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), configHash: hex('7', 64) },
     gadgetDeployment: { fpcFunder: proof('d') },
     ...overrides,
   };
@@ -347,8 +344,8 @@ export function tableRowsOf(
   bridges: Record<string, { id: string; portal?: string; token?: string }>,
 ): Record<string, TableRow> {
   const factories = {
-    [sipaFactories.deposit]: { sipaType: 'deposit' as const, sweepTip: '1', beneficiaryFee: '0' },
-    [sipaFactories.registration]: { sipaType: 'registration' as const, sweepTip: '2', beneficiaryFee: '0' },
+    [sipaFactories.deposit]: { sipaType: 'deposit' as const, sweepTip: '0', beneficiaryFee: '1' },
+    [sipaFactories.registration]: { sipaType: 'registration' as const, sweepTip: '0', beneficiaryFee: '2' },
   };
   return Object.fromEntries(
     Object.entries(bridges).map(([key, item]) => [
@@ -410,19 +407,23 @@ export function addFeature(
   return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }
 
+// A ClaimFPC seed, and the address of its domain owner: the first Anvil account.
+const domainOwnerAccount = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
+export const domainOwner = domainOwnerAccount.address;
+export const claimFpcSeed = {
+  classId: hex('a', 64),
+  salt: `0x0${'b'.repeat(63)}`,
+  domainOwnerPubKey: domainOwnerAccount.publicKey as string,
+  namePortalRecipient: `0x0${'c'.repeat(63)}`,
+  migrationClaimDeadline: '4102444800',
+};
+
 // A fees seed, and a fees record.
 export const feesSeed = {
   rollupVersion: onChain.rollupVersion,
-  claimFpc: { classId: hex('a', 64), salt: hex('b', 64), passwordHash: hex('c', 64) },
+  claimFpc: claimFpcSeed,
   feeAsset: { address: hex('1', 40), codeHash: hex('1', 64) },
-  pool: {
-    minFundableBalance: '100000000000000000000',
-    amountPerPeriod: '100000000000000000000',
-    period: '86400',
-    idleTimeout: '31536000',
-    activeUntil: '4102444800',
-    reserve: '0',
-  },
+  relayBps: '8000',
   converter: {
     factoryAddress: hex('2', 40),
     factoryCodeHash: hex('2', 64),
@@ -430,6 +431,14 @@ export const feesSeed = {
     ethUsdFeedCodeHash: hex('3', 64),
     targetUsd: '50000000000000000000',
   },
+};
+
+// aztec-relay's deployment, as a relay seed names it.
+export const relaySeed = {
+  vault: { address: hex('a', 39) + '1', codeHash: hex('a', 63) + '1' },
+  executor: { address: hex('a', 39) + '2', codeHash: hex('a', 63) + '2' },
+  oxideWithdrawer: { address: hex('a', 39) + '3', codeHash: hex('a', 63) + '3' },
+  ledger: hex('0', 63) + 'f',
 };
 
 export const feesContract = (digit: string) => ({
@@ -445,14 +454,15 @@ export function feesCandidate(overrides: Json = {}): TestCandidate {
     requires: {},
     sourceCommit: 'a'.repeat(40),
     ...onChain,
-    owner: hex('4', 40),
+    portalOwner: hex('4', 40),
     fpcBeneficiary: hex('d', 64),
     seed: feesSeed,
     seedSha256: 'b'.repeat(64),
+    relay: relaySeed,
+    relaySeedSha256: 'c'.repeat(64),
     contracts: {
       feeJarThresholdSetter: feesContract('5'),
-      feePool: feesContract('6'),
-      fpcFunderFeePool: feesContract('7'),
+      feeSplitter: feesContract('6'),
     },
     jar: hex('8', 40),
     releaser: hex('9', 40),

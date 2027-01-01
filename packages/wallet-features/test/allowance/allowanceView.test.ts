@@ -1,12 +1,13 @@
 /**
- * What the wallet says about the sponsored-transaction allowance, from the existing ClaimFPC reads. A
- * stored zero that may renew blocks nothing.
+ * What the wallet says about the sponsored allowance, in AZTEC. An empty allowance that renews
+ * blocks nothing.
  */
 import { describe, expect, it } from "vitest"
 import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core/headless"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {
   allowanceRowValue,
+  aztecFigure,
   formatPeriod,
   sponsoredActionBlock,
 } from "../../src/allowance/allowanceView"
@@ -14,8 +15,17 @@ import copy from "../../src/allowance/allowanceView.copy"
 
 type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
 
+const AZTEC = 10n ** 18n
+const CENT = AZTEC / 100n
+
 const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
-  const allowance = { subscribed: true, uses: 0, maxTx: 100, refillPeriod: 86_400, ...over }
+  const allowance = {
+    subscribed: true,
+    spendable: 0n,
+    allowance: 500n * AZTEC,
+    refillPeriod: 86_400,
+    ...over,
+  }
   return {
     status: "ready",
     read: { fpcAddress: "0xf9c", railId: 1, payer: "alice", allowance },
@@ -24,10 +34,26 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
   }
 }
 
-/** A snapshot with `count` uses known to be left. */
-const available = (count: number): Ready => ({
-  ...ready({ uses: count }),
-  state: { kind: "available", available: count, renews: true },
+describe("aztecFigure", () => {
+  /** The figure `aztecFigure` shows for `amount`, before its unit. */
+  const shown = (amount: bigint) => {
+    const [figure, unit, ...rest] = aztecFigure(amount).split(" ")
+    expect(unit).toBe(copy.aztec)
+    expect(rest).toEqual([])
+    return figure
+  }
+
+  it.each([
+    ["a whole amount without decimals", 500n * AZTEC, "500"],
+    ["at most two decimals", 48_765n * CENT, "487.65"],
+    ["no trailing zero", 48_760n * CENT, "487.6"],
+    ["a fraction of a cent rounded down", 48_766n * CENT - 1n, "487.65"],
+    ["an amount no float holds, exactly", 123_456_789_012_345_678n * AZTEC, "123456789012345678"],
+    ["none as zero", 0n, "0"],
+    ["dust as less than a cent, never as none", 1n, "<0.01"],
+  ])("shows %s", (_, amount, figure) => {
+    expect(shown(amount)).toBe(figure)
+  })
 })
 
 describe("sponsoredActionBlock", () => {
@@ -47,22 +73,21 @@ describe("formatPeriod", () => {
 })
 
 describe("allowanceRowValue", () => {
-  it("gives each allowance state and each read its own value, with the count when known", () => {
+  it("gives each allowance state and each read its own value", () => {
     const values = [
-      allowanceRowValue(ready({ uses: 42 })),
+      allowanceRowValue(ready({ spendable: 42n * AZTEC })),
       allowanceRowValue(ready({ subscribed: false })),
       allowanceRowValue(ready({})),
-      allowanceRowValue(ready({ refillPeriod: 0 })),
       allowanceRowValue({ status: "unavailable", error: new Error("x") }),
       allowanceRowValue({ status: "loading" }),
     ]
     expect(new Set(values).size).toBe(values.length)
-    expect(values[0]).toBe(allowanceRowValue(available(42)))
   })
 
-  it("shows none left only for a rail that never renews, and no count for one that may", () => {
-    expect(allowanceRowValue(ready({ refillPeriod: 0 }))).toBe(allowanceRowValue(available(0)))
-    expect(allowanceRowValue(ready({}))).not.toBe(allowanceRowValue(available(0)))
-    expect(allowanceRowValue(ready({}))).not.toMatch(/\d/)
+  it("shows the AZTEC left, and none on an empty allowance whether or not it renews", () => {
+    expect(allowanceRowValue(ready({ spendable: 48_765n * CENT }))).toContain("487.65")
+    const empty = allowanceRowValue(ready({}))
+    expect(empty).toContain(aztecFigure(0n))
+    expect(allowanceRowValue(ready({ refillPeriod: 0 }))).toBe(empty)
   })
 })

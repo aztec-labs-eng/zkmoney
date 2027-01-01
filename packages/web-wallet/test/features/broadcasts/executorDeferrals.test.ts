@@ -22,6 +22,7 @@ import {
   type RegistrationBroadcastStores,
   type RegistrationRebuildFront,
 } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
+import { feeRowTable } from "../../support/feeRowTable"
 import { closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
@@ -162,6 +163,12 @@ describe("a registration's broadcast", () => {
         getAuthProvider: () => authProvider,
       }),
     } as unknown as ObsidionWallet
+    const tuple = {
+      ...TUPLE,
+      token: FACTORY,
+      forwardingTable: FACTORY,
+      relayExecutor: FACTORY,
+    } as OxideEnvTuple
     // The test page reads the env through the resolver record on L1, so the read is replaced.
     const chain = over(session.page.chain, {
       oxideEnv: {
@@ -171,6 +178,10 @@ describe("a registration's broadcast", () => {
           publicClient: {},
         }),
       },
+      // The address holds nothing, so the first broadcast asks no sweep and goes on to its payload.
+      feeTokenBridgeTuple: { read: async () => tuple },
+      sipaDeploymentTable: () => ({ read: async () => feeRowTable(tuple, ["registration"]) }),
+      l1Client: () => ({ readContract: async () => 0n }),
     })
     const front = {
       askRules: {},

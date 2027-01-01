@@ -1,19 +1,25 @@
 import { describe, expect, it, vi } from "vitest"
+import type { AccountUpdateRelay } from "@obsidion/sdk"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import type {
   MetadataMigrationRecord,
   MetadataMigrationSteps,
 } from "../../src/core/migration/metadataMigrationFlow"
-import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 
+const RELAY: AccountUpdateRelay = {
+  requestId: `0x${"01".repeat(32)}`,
+  deadline: 1_800_000_000,
+  attempt: 0,
+  recordUpdate: "signed-update",
+}
+
+/** A run a closed tab left, whose saved plan no controller holds. */
 function savedRun(saved: Partial<MetadataMigrationRecord>) {
   let raw = JSON.stringify({
     id: "upgrade",
     phase: "needsAttention",
     binding: "current",
-    allowance: "unknown",
     plan: "unreadable saved plan",
-    draft: "unreadable draft",
     ...saved,
   })
   const storage = {
@@ -24,10 +30,7 @@ function savedRun(saved: Partial<MetadataMigrationRecord>) {
   }
   const steps = {
     binding: vi.fn(async () => "current"),
-    prepare: vi.fn(async (draft) => {
-      if (draft) throw new Error("used old draft")
-      return "fresh-plan"
-    }),
+    prepare: vi.fn(async () => "fresh-plan"),
     ready: vi.fn(async () => {
       throw new Error("restored old plan")
     }),
@@ -35,10 +38,9 @@ function savedRun(saved: Partial<MetadataMigrationRecord>) {
       throw new Error("observed through old plan")
     }),
     observeSubmitted: vi.fn<MetadataMigrationSteps["observeSubmitted"]>(),
-    subscribeSubmitted: vi.fn<MetadataMigrationSteps["subscribeSubmitted"]>(),
     repairSubmitted: vi.fn<MetadataMigrationSteps["repairSubmitted"]>(),
-    subscribe: vi.fn(),
     broadcast: vi.fn(),
+    rebroadcast: vi.fn<MetadataMigrationSteps["rebroadcast"]>(),
     recoverRemaining: vi.fn(),
   } satisfies MetadataMigrationSteps
   const controller = new MetadataMigrationController(storage, steps, "upgrade")
@@ -61,7 +63,7 @@ describe("reopening an interrupted upgrade", () => {
   })
 
   it("follows a submitted refund to settlement without executing the old plan", async () => {
-    const { controller, steps, read } = savedRun({ fundsSent: true, halt: "account" })
+    const { controller, steps, read } = savedRun({ fundsSent: true, stale: true })
     steps.observeSubmitted.mockResolvedValueOnce({ kind: "waiting" }).mockResolvedValueOnce({
       kind: "complete",
     })
@@ -80,19 +82,29 @@ describe("reopening an interrupted upgrade", () => {
   it("does not treat a send attempt without conclusive evidence as a fresh start", async () => {
     const { controller, steps, read } = savedRun({ fundsSent: true })
     steps.observeSubmitted.mockResolvedValue({ kind: "unknown" })
-    const result = await controller.advance(true)
-    expect(hardHalt(result)).toBe(true)
-    expect(read()).toMatchObject({ phase: "needsAttention", fundsSent: true })
+    await controller.advance(true)
+    expect(read()).toMatchObject({ phase: "needsAttention", halt: "submission", fundsSent: true })
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
   })
 
-  it("can finish a definitively failed subscription on an observe-only reopen", async () => {
-    const { controller, steps, read } = savedRun({ subscriptionTx: "original subscription" })
-    steps.observeSubmitted.mockResolvedValue({ kind: "subscribe" })
-    steps.subscribeSubmitted.mockImplementation(async (onHash) => onHash("replacement"))
+  it("asks again for an account update no relayer ran, on a reopen that only observes", async () => {
+    const { controller, steps, read } = savedRun({ bootstrapTx: "original", updateRelay: RELAY })
+    const again = { ...RELAY, requestId: `0x${"02".repeat(32)}` as const, attempt: 1 }
+    steps.observeSubmitted.mockResolvedValue({ kind: "update" })
+    steps.rebroadcast.mockImplementation(async (sent, onHash) =>
+      onHash("replacement", {
+        recordNonce: 4n,
+        relay: { ...again, recordUpdate: sent.recordUpdate },
+      }),
+    )
     await controller.advance(false, undefined, { observeOnly: true })
-    expect(read()).toMatchObject({ phase: "waiting", subscriptionTx: "replacement" })
+    expect(read()).toMatchObject({
+      phase: "waiting",
+      bootstrapTx: "replacement",
+      updateRelay: again,
+    })
+    expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 

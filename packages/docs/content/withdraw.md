@@ -42,28 +42,29 @@ Recover them from **Activity**.
 
 Your balance leaves the Aztec Network as DAI. If a withdrawal swaps to another token, adds ETH or
 goes to another network, the Ethereum transaction that releases it does that step. A relayer sends
-that transaction and earns a tip for it.
+that transaction, and the [fee-paying contract](/docs/glossary#fee-paying-contract) pays the
+relayer.
 
 If no relayer sends it after the usual wait, **Activity** offers **Finalize manually**. Send it from
-your own Ethereum wallet, pay the gas and keep the tip, or recover the DAI to an Ethereum address.
-Sending it yourself links that wallet to the withdrawal, so do it only when you need to.
+your own Ethereum wallet and pay the gas, or recover the DAI to an Ethereum address. Sending it
+yourself links that wallet to the withdrawal, so do it only when you need to.
 
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 
 A withdrawal arrives once the Aztec Network proves the block that holds it. **Standard** adds no
-tip. **Fast** pays a prover tip so the block is proven sooner. zk.money offers **Fast** only when it
-saves time.
+tip. **Fast** pays a prover tip so the block is proven sooner. zk.money offers **Fast** only when the
+tip saves time and your [network fee allowance](/docs/fees) covers the withdrawal.
 
 ## What it costs
 
 zk.money deducts the fees from the amount you withdraw.
 
-- A withdrawal as DAI or USDC costs $0.20. Of that, $0.10 pays for the Ethereum transaction that
-  releases your funds, and $0.10 tops up the [fee-paying
-  contract](/docs/glossary#fee-paying-contract).
-- A swap, added ETH or a bridge adds the relayer's tip, priced at the current Ethereum gas price. A
-  bridge also adds Across's bridging fee.
-- **Fast** adds the prover tip.
+- You pay $0.20 for each withdrawal. The fee tops up the [fee-paying
+  contract](/docs/glossary#fee-paying-contract), which pays the relayer that releases your funds on
+  Ethereum.
+- If you swap, you also pay the price of the swap. If you withdraw to another network, you also pay
+  Across's bridging fee.
+- If you choose **Fast**, you also pay the prover tip.
 
 Each withdrawal, including fees, must be under $5,000. See [Limits](/docs/limits).
 
@@ -75,7 +76,7 @@ In each of these cases, your funds stay yours.
   move.
 - The fee does not load. Check your connection and try again.
 - No relayer finished the withdrawal. After the usual wait, **Activity** offers **Finalize
-  manually**. Send the final transaction from your own Ethereum wallet and keep the tip.
+  manually**. Send the final transaction from your own Ethereum wallet and pay the gas.
 - No [Oxide enclave](/docs/glossary#enclave) is running. Withdrawals wait until one is, or you can
   [run your own](/docs/exit#own-enclave).
 

@@ -25,8 +25,9 @@ export const fees = {
   registrationMin: '100',
   registrationFee: '20',
 };
-export const tip = (sweepTip: string, beneficiaryFee = '0') => ({ sweepTip, beneficiaryFee });
-export const sweepFees = { deposit: { dai: tip('1') }, registration: { dai: tip('2') } };
+// The fees of a row. Its whole fee goes to the beneficiary; only a row of a recorded seed has a tip.
+export const rowFee = (beneficiaryFee: string, sweepTip = '0') => ({ sweepTip, beneficiaryFee });
+export const sweepFees = { deposit: { dai: rowFee('1') }, registration: { dai: rowFee('2') } };
 
 // Accounts, a DAI bridge, a channel, a forwarding table and a name-core on them, each with a current revision.
 export function units() {

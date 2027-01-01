@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from "vitest"
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { EntryPointAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { encodeExecuteBatch, type WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
+import {
+  encodeExecuteBatch,
+  encodeR1UserOpSignature,
+  type WebAuthnAuthArg,
+} from "@obsidion/l1-contracts/account.js"
 import {
   encodeSetUserRecord,
   type UserRecordArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { recordUpdateCalls } from "@obsidion/app-client/record_update.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import { decodeFunctionData, zeroHash, type Address, type Hex, type PublicClient } from "viem"
 import {
   checkRecordUpdate,
   prepareRecordUpdate,
@@ -33,10 +36,10 @@ const destination: MetadataDestination = {
   portal: addr(5),
   namePortal: addr(7),
   token: addr(17),
-  operationExecutor: addr(19),
 }
 const owner = addr(11)
-const fpc = AztecAddress.fromBigIntUnsafe(14n)
+/** The profile's attestation recipient, which is not the FPC's address. */
+const namePortalRecipient = AztecAddress.fromBigIntUnsafe(14n)
 const record: UserRecordArg = {
   l2Address: field(12),
   rollupVersion: 5n,
@@ -53,7 +56,7 @@ const assertion: WebAuthnAuthArg = {
   clientDataJSON: '{"type":"webauthn.get"}',
 }
 
-type Signed = Omit<PreparedRecordUpdate, "operation">
+type Signed = Omit<PreparedRecordUpdate, "call">
 
 function fixture() {
   const state = { registry: destination.metadataRegistry, hash: zeroHash as Hex, nonce: 3n }
@@ -90,12 +93,12 @@ function fixture() {
   const sign = vi.fn<(userOpHash: Hex, expectedStateHash: Hex) => Promise<WebAuthnAuthArg>>(
     async () => assertion,
   )
-  const context = { client, destination, owner, record, fpc }
+  const context = { client, destination, owner, record, namePortalRecipient }
   const prepare = (overrides: Partial<typeof context> = {}) =>
     prepareRecordUpdate({ ...context, ...overrides, passkey, sign })
   const signed = async (): Promise<Signed> => {
     const rest: Partial<PreparedRecordUpdate> = { ...(await prepare()) }
-    delete rest.operation
+    delete rest.call
     return rest as Signed
   }
   return { state, call, sign, client, context, prepare, signed }
@@ -123,7 +126,6 @@ describe("preparing a record update", () => {
         record,
         keyIndex: 1n,
       })
-      expect(BigInt(update.namePortalRecipient)).toBe(fpc.toBigInt())
       expect(update.userOp).toMatchObject({
         sender: owner,
         nonce: 3n,
@@ -132,16 +134,37 @@ describe("preparing a record update", () => {
         preVerificationGas: 0n,
         gasFees: field(0),
       })
-      const { operation } = prepared
-      expect(operation.target.equals(EthAddress.fromString(CANONICAL_ENTRY_POINT_V08))).toBe(true)
-      expect(
-        operation.payoutToken.equals(
-          depositPayoutTokenFor(destination.chainId, EthAddress.fromString(destination.token)),
-        ),
-      ).toBe(true)
-      expect(operation.condition).toEqual(L1OperationCondition.immediate())
     },
   )
+
+  it("returns the EntryPoint call a relayer runs: the signed update, alone", async () => {
+    const { update, call } = await fixture().prepare()
+    expect(call.to).toBe(CANONICAL_ENTRY_POINT_V08)
+    expect(decodeFunctionData({ abi: EntryPointAbi, data: call.data })).toEqual({
+      functionName: "handleOps",
+      args: [
+        [{ ...update.userOp, signature: encodeR1UserOpSignature(update.keyIndex, assertion) }],
+        owner,
+      ],
+    })
+  })
+
+  it("notifies the profile's attestation recipient of the name", async () => {
+    const { update } = await fixture().prepare()
+    expect(BigInt(update.namePortalRecipient)).toBe(namePortalRecipient.toBigInt())
+    expect(update.userOp.callData).toBe(
+      encodeExecuteBatch(
+        recordUpdateCalls({
+          owner,
+          metadataRegistry: destination.metadataRegistry,
+          writeData: update.write.data,
+          namePortal: destination.namePortal,
+          namePortalRecipient: namePortalRecipient.toString(),
+          rollupVersion: destination.rollupVersion,
+        }),
+      ),
+    )
+  })
 
   it("refuses a record for another rollup before signing", async () => {
     const f = fixture()
@@ -168,13 +191,10 @@ describe("preparing a record update", () => {
 })
 
 describe("checking a signed update before publication", () => {
-  it("rebuilds the same operation while nothing changed", async () => {
+  it("rebuilds the same call while nothing changed", async () => {
     const f = fixture()
-    const { operation, ...signed } = await f.prepare()
-    expect(await checkRecordUpdate(f.client, destination, signed)).toEqual({
-      ...signed,
-      operation,
-    })
+    const { call, ...signed } = await f.prepare()
+    expect(await checkRecordUpdate(f.client, destination, signed)).toEqual({ ...signed, call })
   })
 
   it("is stale once the record changed, though the nonce did not", async () => {
@@ -210,7 +230,7 @@ describe("a saved record update", () => {
     ["name registry", (s) => void (s.update.nameRegistry = addr(90))],
     ["metadata registry", (s) => void (s.update.metadataRegistry = addr(90))],
     ["name portal", (s) => void (s.update.namePortal = addr(90))],
-    ["recipient FPC", (s) => void (s.update.namePortalRecipient = field(90))],
+    ["attestation recipient", (s) => void (s.update.namePortalRecipient = field(90))],
     ["rollup version", (s) => void (s.update.rollupVersion = 6n)],
     ["record", (s) => void (s.update.record = other)],
     ["write data", (s) => void (s.update.write.data = encodeSetUserRecord(owner, other))],

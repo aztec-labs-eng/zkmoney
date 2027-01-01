@@ -21,7 +21,6 @@ import type {
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
@@ -522,7 +521,7 @@ export function demoTransactions(now: number): Transaction[] {
 }
 
 /**
- * One record per phase. Every record carries `rawAmount` and `relayerTip`, written at the seed
+ * One record per phase. Every record carries `rawAmount` and `withdrawalFee`, written at the seed
  * because both are fixed when the burn is built; post-mine records add
  * `l2TxHash` and `blockNumber`, which `markMined` writes with them. `withdrawalId` joins them from
  * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
@@ -533,8 +532,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     tokenDecimals: 18,
     recipientProvenance: "saved-recipient" as const,
-    // The executor takes its fee and pays the tip out of the burn, so the fee row renders on every record.
-    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+    // The executor takes its fee out of the burn, so the fee row renders on every record.
     withdrawalFee: DEMO_WITHDRAWAL_FEE.toString(),
   }
   return [
@@ -665,7 +663,6 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
         minReceived: "59400000",
         acrossFee: "120000",
         nonce: hash("e5") as Hex,
-        relayerTip: "0",
         executor: address("5e"),
         refundTo: l1Recipient("9a"),
         fillTxHash: hash("e7") as Hex,

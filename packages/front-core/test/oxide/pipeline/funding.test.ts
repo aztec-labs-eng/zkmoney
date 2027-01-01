@@ -2,6 +2,7 @@
 /** The funding probe: what an unswept address holds, how it is priced, and where its exit is. */
 import { describe, expect, it } from "vitest"
 import { erc20Abi, getAddress, zeroAddress, type Abi, type Address } from "viem"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/core/constants"
 import { CAP, DAI, DAI_ROW, FEE, pipelineWorld, salt, USDC } from "./world"
 
 const ONE = 10n ** 18n
@@ -222,6 +223,27 @@ describe("pricing", () => {
     // One cap read for the window; the fee read reads only the row.
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
   })
+
+  // The signed fee is what its sweep pays, and only the device that signed it holds the figure.
+  it.each([
+    [REGISTRATION_SWEEP_FEE, "recoverable"],
+    [2n * REGISTRATION_SWEEP_FEE, "sweeping"],
+  ])(
+    "counts the least signed fee for a registration another device signed: %s",
+    async (held, phase) => {
+      const w = await pipelineWorld()
+      const a = await w.derive(salt(1))
+      await w.saved(a, { phase: "broadcast", intent: "registration" })
+      w.pay(a.address, held)
+
+      await w.scan()
+
+      expect(await w.get(a.address)).toMatchObject({
+        phase,
+        fee: REGISTRATION_SWEEP_FEE.toString(),
+      })
+    },
+  )
 
   it.each([
     ["short of the schedule minimum", 2n * 10n ** 17n, "recoverable"],

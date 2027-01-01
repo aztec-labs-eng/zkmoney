@@ -40,6 +40,8 @@ import {
   type RecordSet,
   type RecoveryState,
   type RotationDrive,
+  type SipaBroadcastWait,
+  type SponsoredAllowanceState,
   fasterIsWorthIt,
   type FasterWithdrawal,
   type BackupRotationState,
@@ -123,6 +125,8 @@ export interface BackupScreenInput {
   operations: RecordSet<OperationRecord>
   /** The attempt's funding as the withdrawal tracker has it, once sent. */
   funding?: BackupFundingRow
+  /** What the sweep of the attempt's deposit address waits for. */
+  sweepWait?: SipaBroadcastWait
   /** When the funding is released; read only while a screen shows the add's time. */
   release?: BackupAddRelease
   /** The release read for a new add failed, so the add's time can't show. */
@@ -195,7 +199,7 @@ export interface BackupProgress {
   refunds?: { landed: number; total: number }
   /** The latest move run: chunks in over chunks planned. */
   moved?: { included: number; total: number }
-  /** A reorg dropped the sweep; the relayer's re-sweep has yet to settle. */
+  /** A reorg dropped the sweep, and it has yet to land again and settle. */
   relanding?: true
   /** Chunks of that run approved and sent that no block holds yet. */
   out?: number
@@ -455,8 +459,14 @@ export interface BackupScreenProps<Id extends BackupScreenId> {
   actions: BackupActions
 }
 
-/** The sponsored sends the whole flow takes besides the refunds and moves: the publish and the funding. */
-const FIXED_USES = 2
+/**
+ * Whether the allowance pays an add that charges `charge`. A whole allowance always starts one: at
+ * L1 fees that high the add waits for a refill between its requests.
+ */
+function paysAdd(state: SponsoredAllowanceState, charge: bigint): boolean {
+  const whole = state.kind !== "does-not-renew" && charge > state.allowance
+  return allowanceCovers(state, whole ? state.allowance : charge)
+}
 
 /** Stands in for the chain facts on an account not registered yet: that condition is named first. */
 const UNREGISTERED_FACTS: EntryFacts = {
@@ -467,7 +477,7 @@ const UNREGISTERED_FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   fits: () => false,
   plan: true,
-  moves: 0,
+  charge: 0n,
   savingsMoving: false,
   withdrawalInFlight: false,
   links: 0,
@@ -661,7 +671,7 @@ function addState(
     verified,
     registering: registering === true,
     // An account with no subscription yet can start: the publish, its first batch, subscribes.
-    usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
+    usesLeft: paysAdd(allowance.state, facts.charge),
   })
   const block = blocks.find((b) => !b.done)
   if (block) {
@@ -694,7 +704,7 @@ const SAVED_JUST_NOW_MS = 2 * 60_000
 /** What a saved record's screen reads besides the record and the driver; without `now`, no time. */
 type RecordInput = Pick<
   BackupScreenInput,
-  "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
+  "keys" | "tokens" | "release" | "funding" | "sweepWait" | "fit" | "emptyUnder" | "busy"
 > &
   Partial<Pick<BackupScreenInput, "passkey">> & { now?: number; ops: OperationIndex }
 
@@ -902,6 +912,7 @@ function recordScreen(
     id: "adding",
     ...at(phase),
     ...timingOf(record, input, answer.answered),
+    ...(input.sweepWait === "allowance" && { delay: "uses" as const }),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",

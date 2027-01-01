@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { oxideRoot, root } from '../lib/commands.js';
+import { create2Salt } from '../lib/l1_artifact.js';
 
 type Json = Record<string, unknown>;
 type RootIds = { ids: string[]; contracts: Record<string, { salt?: unknown; saltDerivation?: unknown; args?: unknown }> };
@@ -137,16 +138,16 @@ test('the NameRegistry points at the controller only after the whitelist and the
   assert.ok(after.includes('call:module2_13_forwardingRow_k11_row2abcdef0_configure'));
 });
 
-test('the forwarding table pays the jar of the fees, which pays the FeePool', async () => {
+test('the forwarding table pays the jar of the fees, which pays the fee splitter', async () => {
   const main = path.join(root, 'etherplan/deployment/main.ethp');
   const id = (name: string) => resourceId('fees', 'main', name);
   const fees = (inputs.fees as Record<string, Json>).main!;
-  const feePool = { ref: `contracts.${id('feePool')}.address` };
+  const feeSplitter = { ref: `contracts.${id('feeSplitter')}.address` };
   const spec = await loadRoot(main);
   const call = spec.calls.find(item => item.id === id('deployFeeJar'));
   assert.deepEqual(call?.args, [
     { ref: `externals.${id('feeAsset')}.address` },
-    feePool,
+    feeSplitter,
     (2n ** 256n - 1n).toString(),
     '0x000000000000000000000000000000000000dEaD',
     { ref: `contracts.${id('feeJarThresholdSetter')}.address` },
@@ -156,7 +157,7 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.deepEqual(call?.before, { absent: true });
   assert.deepEqual(spec.contracts.find(item => item.id === id('feeJarThresholdSetter'))?.args?.slice(2), [
     { ref: `externals.${id('ethUsdFeed')}.address` },
-    feePool,
+    feeSplitter,
     fees.feeJarTargetUsd,
   ]);
   // The setter writes its quote to the jar's releaser, unless the quote leaves nothing to write.
@@ -164,10 +165,6 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.deepEqual(update?.args, [fees.feeJarReleaser]);
   assert.deepEqual(update?.after, [`call:${id('deployFeeJar')}`]);
   assert.deepEqual(update?.check, { function: 'canUpdate', args: [fees.feeJarReleaser], equals: false });
-  // While the deployer measures the root's addresses, the releaser is unknown and the update waits.
-  const measuring = await loadRoot(main, { fees: { main: { ...fees, feeJarReleaser: null } } });
-  assert.ok(!measuring.calls.some(item => item.id === id('updateFeeJar')));
-  assert.ok(measuring.calls.some(item => item.id === id('deployFeeJar')));
   // The table names the jar once the factory has created it, and each row's checks wait for the table to name it.
   const tableId = (name: string) => resourceId('forwardingTable', 'main', name);
   const setBeneficiary = spec.calls.find(item => item.id === tableId('setBeneficiary'));
@@ -179,6 +176,32 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.ok(rowFor.length > 0);
   for (const item of rowFor) assert.equal(item.check.equals[1], fees.feeJar);
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
+});
+
+test('the fee splitter funds the FPC in the vault that the root verifies', async () => {
+  const id = (name: string) => resourceId('fees', 'main', name);
+  const fees = (inputs.fees as Record<string, Json>).main!;
+  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));
+  // The root pins the code of aztec-relay's contracts, and the vault names the executor, the ledger and the rollup.
+  for (const [name, at, codeHash] of [
+    ['relayVault', fees.relayVaultAddress, fees.relayVaultCodeHash],
+    ['relayExecutor', fees.relayExecutorAddress, fees.relayExecutorCodeHash],
+    ['oxideWithdrawer', fees.oxideWithdrawerAddress, fees.oxideWithdrawerCodeHash],
+  ] as const) {
+    assert.equal(spec.externals[id(name)]?.address, at, name);
+    assert.equal(spec.externals[id(name)]?.codeHash, codeHash, name);
+  }
+  assert.deepEqual(spec.externals[id('relayVault')]?.checks, {
+    EXECUTOR: fees.relayExecutorAddress,
+    LEDGER: fees.relayLedger,
+    ROLLUP: fees.rollup,
+  });
+  const vault = { ref: `externals.${id('relayVault')}.address` };
+  const feeSplitter = spec.contracts.find(item => item.id === id('feeSplitter'));
+  assert.deepEqual(feeSplitter?.args, [vault, fees.fundedFpcBeneficiary, fees.relayBps]);
+  assert.ok(feeSplitter?.after?.includes(`external:${id('relayVault')}`));
+  // `feesInputs` computes the fee splitter's address with the salt that Etherplan derives.
+  assert.equal(feeSplitter?.salt, create2Salt(fees.mixer as string));
 });
 
 test('a bridge without a ClaimFPC deploys no FPC funder', async () => {

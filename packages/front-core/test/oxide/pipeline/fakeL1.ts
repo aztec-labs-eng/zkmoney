@@ -15,6 +15,7 @@ import {
   erc4626Abi,
   multicall3Abi,
   pad,
+  parseAbi,
   toHex,
   zeroAddress,
   type Abi,
@@ -100,6 +101,12 @@ export class Reverted extends Error {
   readonly data = "0x"
 }
 
+/** The `RelayExecutor` read the pipeline makes: the sdk decodes the answer with the real ABI. */
+const RELAY_EXECUTOR_ABI = parseAbi([
+  "function receipts(bytes32 requestId) view returns (address relayer, uint256 gasPayment)",
+])
+const RAN_BY = "0x00000000000000000000000000000000000000e7" as Address
+
 const lower = (a: string) => a.toLowerCase()
 const rowId = (token: string, key: RowKey) =>
   `${lower(token)}:${typeof key === "string" ? lower(key) : key}`
@@ -107,6 +114,8 @@ const ETH = zeroAddress
 
 export class FakeL1 {
   head = 1_000_000n
+  /** Block 0's timestamp, seconds. */
+  genesis = 1_700_000_000n
   /** Every request the client sent, in order. */
   readonly calls: L1Call[] = []
   /** Answers `true` to fail a request: the node errors as an outage would. */
@@ -127,6 +136,8 @@ export class FakeL1 {
   readonly vaultAssets = new Map<string, Address>()
   /** A contract answers no call at a block before this one: it has no code there. */
   readonly deployedAt = new Map<string, bigint>()
+  /** The relay requests a relayer ran, by lowercase id: each has a receipt. */
+  readonly relaysRun = new Set<string>()
   readonly client: PublicClient
   private readonly logs: Log[] = []
   private readonly balances = new Map<string, bigint>()
@@ -163,9 +174,14 @@ export class FakeL1 {
     return state
   }
 
+  /** A `RelayExecutor` at `address`, which answers for the receipts of `relaysRun`. */
+  relayExecutor(address: Address): void {
+    this.abis.set(lower(address), RELAY_EXECUTOR_ABI as Abi)
+  }
+
   /** A block's timestamp, seconds. */
   timeOf(block: bigint): bigint {
-    return 1_700_000_000n + block * 12n
+    return this.genesis + block * 12n
   }
 
   token(address: Address, symbol: string, decimals: number): void {
@@ -409,6 +425,8 @@ export class FakeL1 {
           row.sweepTip ?? 0n,
         ]
       }
+      case "receipts":
+        return this.relaysRun.has(lower(args[0] as string)) ? [RAN_BY, 1n] : [zeroAddress, 0n]
       case "TX_AMOUNT_CAP": {
         const cap = this.caps.get(target)
         if (cap === undefined) throw new Reverted("no cap")

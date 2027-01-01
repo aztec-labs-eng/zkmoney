@@ -50,8 +50,8 @@ export interface RegistrationPageChain
       | "manifestDeployments"
       | "feeTokenBridgeTuple"
       | "sipaDeploymentTable"
-      | "broadcasterArtifact"
       | "l1MulticallClient"
+      | "claimBaseFee"
       | "nodeGenerations"
     > {}
 

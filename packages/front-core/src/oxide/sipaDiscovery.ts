@@ -1,14 +1,10 @@
-/** Registers resolver senders and the Broadcaster so a PXE can discover SIPA notifications. */
+/** Registers the senders of `SIPA` events, so a PXE can discover them. */
 
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  ensureContractRegisteredInPXE,
   fetchHistoricalSipaResolverOperators,
-  getBroadcasterArtifact,
   selectManifestResolverOperator,
   type ManifestResolverOperator,
   type SipaResolverOperatorRecord,
@@ -23,32 +19,14 @@ export interface SipaDiscoveryPxe {
     kind: "address-derived"
     sender: AztecAddress
   }): Promise<unknown>
-  registerContractClass(artifact: ContractArtifact): Promise<unknown>
-  registerContract(contract: ContractInstanceWithAddress): Promise<unknown>
-  getContractInstance?(address: AztecAddress): Promise<unknown>
-  getContractArtifact?(classId: unknown): Promise<unknown>
-}
-
-/** The narrow node surface the setup drives. */
-export interface SipaDiscoveryNode {
-  getContract(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined>
-}
-
-export interface SipaDiscoverySetup {
-  /** The selected resolver-operator record (l2Address = the registered sender). */
-  resolver: SipaResolverOperatorRecord
-  /** The registered Broadcaster address (= the manifest `l2Broadcaster`). */
-  broadcaster: AztecAddress
 }
 
 /**
- * Wire SIPA event discovery into the PXE against the resolved oxide env tuple.
- * Idempotent: `registerTaggingSecretSource` / `registerContract` are PXE upserts, so
- * re-running on a later boot is safe.
+ * Wire SIPA event discovery into the PXE against the resolved oxide env tuple. Registering a sender
+ * is a PXE upsert, so re-running on a later boot is safe.
  */
 export async function setupSipaDiscovery(deps: {
   pxe: SipaDiscoveryPxe
-  node: SipaDiscoveryNode
   scans: DeploymentScans
   publicClient: PublicClient
   tuple: OxideEnvTuple
@@ -59,7 +37,6 @@ export async function setupSipaDiscovery(deps: {
    * `msg_sender`, so the events they emit are tagged with it — a PXE that did not emit them locally
    * discovers them only once the FPC is a registered sender.
    */
-  artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
   /**
    * Upper bound for a historical scan. A caller running several scans over one deployment passes
@@ -67,15 +44,13 @@ export async function setupSipaDiscovery(deps: {
    * read here.
    */
   scanHead?: bigint
-}): Promise<SipaDiscoverySetup> {
-  const { pxe, node, publicClient, tuple } = deps
-  const { accountMetadataRegistry, portal, l2Broadcaster } = tuple
-  if (!accountMetadataRegistry || !portal || !l2Broadcaster) {
+}): Promise<void> {
+  const { pxe, publicClient, tuple } = deps
+  const { accountMetadataRegistry, portal } = tuple
+  if (!accountMetadataRegistry || !portal) {
     throw new WalletError(
       "config.invalid",
-      "oxide manifest lacks the SIPA surface " +
-        "(accountMetadataRegistry / portal / l2Broadcaster) — " +
-        "SIPA discovery requires a dev.json-shaped deployment",
+      "oxide manifest lacks the SIPA surface (accountMetadataRegistry / portal)",
     )
   }
 
@@ -102,17 +77,9 @@ export async function setupSipaDiscovery(deps: {
           manifest,
         ),
       ]
-  const resolver = records[records.length - 1]!
   for (const record of records)
     await registerSender(pxe, AztecAddress.fromStringUnsafe(record.l2Address))
   if (deps.sponsorFpc) await registerSender(pxe, deps.sponsorFpc)
-
-  const broadcaster = AztecAddress.fromStringUnsafe(l2Broadcaster)
-  await ensureContractRegisteredInPXE(pxe, node, broadcaster, () =>
-    deps.artifactFor ? deps.artifactFor(broadcaster) : getBroadcasterArtifact(),
-  )
-
-  return { resolver, broadcaster }
 }
 
 /**

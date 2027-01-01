@@ -113,11 +113,11 @@ export type WebWalletConfig = {
   /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
   fpcRefuelThreshold: bigint
   /**
-   * The deployment's ClaimFPC, off the profile snapshot. Registration names it as the L2 recipient
-   * oxide's NamePortal reports a claimed name to, which is what admits the account to the
-   * registration-gated rail. Absent only where no snapshot resolved (demo mode).
+   * The L2 address a registration names as the recipient of the NamePortal's message, off the
+   * profile version. The ClaimFPC's registration gate reads the message, which admits the account
+   * to the registered rail. Absent where no profile resolved (demo mode) or the version predates it.
    */
-  claimFpcAddress?: string
+  namePortalRecipient?: string
   accountServiceUrl: string
   /** Where DefiLlama's coins API answers: the same-origin proxy, which hides the viewer from it. */
   pricesUrl: string
@@ -141,8 +141,8 @@ export type WebWalletConfig = {
   xmtpEnv: "local" | "dev" | "production"
   /**
    * Predicate L1 address screening. Undefined means screening is off (every address passes) —
-   * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
-   * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
+   * allowed everywhere except mainnet, which refuses to build unscreened. The policy must cover
+   * OFAC's list: a relayer refuses to release to an address on it.
    */
   predicate?: PredicateScreeningConfig
   /** The version's assets, the wallet token among them. Empty where the profile lists none. */
@@ -479,7 +479,7 @@ function mergeProfileConfig(
     sourceRollupNodes,
     sourceRollups,
     sourceRollupIssues: boot.sourceRollupIssues,
-    claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
+    namePortalRecipient: boot.version.namePortalRecipient,
     assets: boot.version.assets ?? [],
     features,
     holdings: boot.version.holdings,

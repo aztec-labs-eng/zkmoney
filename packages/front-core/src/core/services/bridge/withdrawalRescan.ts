@@ -1,7 +1,7 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
  * the account made delivered its finalization data to it, which names the executor and the L1
- * address the burn pays, the amount and the relayer tip. An executor route's memo also carries the
+ * address the burn pays, the amount and the fee. An executor route's memo also carries the
  * nonce its recovery derives from, so a fresh device gets its history back — and with it a stuck
  * withdrawal's exits — from chain alone. A link's escrow is such an account: whoever holds the link
  * rebuilds its cash-out the same way.
@@ -23,6 +23,8 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
+  /** The account whose events `source` reads. */
+  owner: string
   store: Pick<Withdrawals, "ready" | "byHash" | "adopt" | "migrateExecutors">
   tokenSymbol: string
   tokenDecimals: number
@@ -104,6 +106,9 @@ function rebuiltRecord(
 ): OnNetwork<WithdrawalRecord> {
   const { executorBridge, executorSwap, executorUnwrap, executorSwappedPayout } = event
   const { retiredPayout } = event
+  // Only a burn that offered its relayer a tip names one. A route's release paid it.
+  const tip = event.relayerTip > 0n ? event.relayerTip.toString() : undefined
+  const routed = executorBridge ?? executorSwap ?? executorSwappedPayout
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
@@ -118,8 +123,8 @@ function rebuiltRecord(
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
-    relayerTip: event.relayerTip.toString(),
-    ...(event.withdrawalFee > 0n ? { withdrawalFee: event.withdrawalFee.toString() } : {}),
+    ...(tip && !routed ? { relayerTip: tip } : {}),
+    withdrawalFee: event.withdrawalFee.toString(),
     ...(event.proverTip > 0n ? { proverTip: event.proverTip.toString() } : {}),
     tokenSymbol: deps.tokenSymbol,
     tokenDecimals: deps.tokenDecimals,
@@ -129,6 +134,7 @@ function rebuiltRecord(
       ? { deployment: { ...deps.deployment, executor: event.executor as Hex } }
       : {}),
     rebuilt: true,
+    owner: deps.owner,
     ...(startTimeEstimated ? { startTimeEstimated: true } : {}),
     ...(deps.paylink
       ? {
@@ -149,26 +155,24 @@ function rebuiltRecord(
             minReceived: executorBridge.minReceived.toString(),
             acrossFee: executorBridge.acrossFee.toString(),
             nonce: executorBridge.nonce,
-            relayerTip: event.relayerTip.toString(),
+            ...(tip ? { relayerTip: tip } : {}),
             executor: event.executor,
             refundTo: executorBridge.refundTo,
             ...(executorBridge.refundEscrow && { refundEscrow: executorBridge.refundEscrow }),
           },
-          relayerTip: "0",
         }
       : {}),
     ...(executorSwap
       ? {
           swapOutput: "ETH",
           swapOutputDecimals: 18,
-          swapRelayerTip: event.relayerTip.toString(),
+          ...(tip ? { swapRelayerTip: tip } : {}),
           executorSwap: {
             executor: event.executor,
             nonce: executorSwap.nonce,
             minOut: executorSwap.minOut.toString(),
             wethAdapter: executorSwap.wethAdapter,
           },
-          relayerTip: "0",
         }
       : {}),
     ...(executorUnwrap
@@ -187,7 +191,7 @@ function rebuiltRecord(
       : {}),
     ...(executorSwappedPayout
       ? {
-          swapRelayerTip: event.relayerTip.toString(),
+          ...(tip ? { swapRelayerTip: tip } : {}),
           stablecoinPayout: {
             executor: event.executor,
             output: executorSwappedPayout.output,
@@ -199,7 +203,6 @@ function rebuiltRecord(
             }),
             nonce: executorSwappedPayout.nonce,
           },
-          relayerTip: "0",
         }
       : {}),
   }

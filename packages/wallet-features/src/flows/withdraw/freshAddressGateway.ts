@@ -27,10 +27,10 @@ import {
 } from "./withdrawGateway"
 import { accountKitOf } from "@obsidion/front-core/headless"
 
-/** What the confirmed quote commits to: the swap's relayer tip, the estimate the record keeps, and the route's floor. */
+/** What the confirmed quote commits to: the estimate the record keeps, and the route's fee. */
 export interface FreshQuote extends SwapCommit {
   floorAtomic: bigint
-  /** The burn's prover tip, inside `floorAtomic`. */
+  /** What the burn pays for a faster withdrawal, inside `floorAtomic`. */
   proverTip?: bigint
 }
 
@@ -41,7 +41,7 @@ export interface FreshWithdrawalInput {
   recipientProvenance?: WithdrawalProvenance
   /** From, in DAI base units: what leaves before the gas share, fees inside it. */
   amountAtomic: bigint
-  /** The whole burn: From, the gas share and what the gas adds to the fee. */
+  /** The whole burn: From and the gas share. */
   burnAtomic: bigint
   /** The share the executor swaps to ETH. */
   gasAtomic: bigint

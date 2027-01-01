@@ -31,8 +31,6 @@ export function upgradeProgress(
       return { percent: 38, caption: upgradingCopy.left(3) }
     case "waiting":
       return { percent: 50, caption: upgradingCopy.left(3) }
-    case "subscribing":
-      return { percent: 60, caption: upgradingCopy.left(2) }
     case "recovering":
       return { percent: 70, caption: upgradingCopy.left(2) }
     case "arriving":
@@ -62,7 +60,7 @@ export function queueProgress(
 
 export type UpgradeStepState = "done" | "active" | "todo"
 
-/** How far a run is past the account's update, which its funds wait for: sending, arriving, done. */
+/** How far a run is with its funds: sending, arriving, done. Its account update ran before that. */
 const STAGE: Partial<Record<MetadataMigrationPhase, number>> = {
   recovering: 1,
   arriving: 2,
@@ -70,15 +68,15 @@ const STAGE: Partial<Record<MetadataMigrationPhase, number>> = {
 }
 
 /**
- * The Upgrading page's steps over an upgrade's runs, in the order they happen: the account's update,
- * then the old versions' withdrawal, then the deposit. `updated`: no run has to update the account.
+ * The Upgrading page's steps over an upgrade's runs, in the order the page lists them: the account's
+ * update, then the old versions' withdrawal, then the deposit. `updates` marks the run that updates
+ * the account. The old versions' funds can leave before Ethereum runs it; their steps wait for it.
  */
 export function upgradeSteps(
-  phases: readonly (MetadataMigrationPhase | undefined)[],
-  updated: boolean,
+  runs: readonly { phase?: MetadataMigrationPhase; updates: boolean }[],
 ): [UpgradeStepState, UpgradeStepState, UpgradeStepState] {
-  const stages = phases.map((phase) => (phase && STAGE[phase]) ?? 0)
-  const update = updated || stages.some((s) => s >= 1)
+  const stages = runs.map(({ phase }) => (phase && STAGE[phase]) ?? 0)
+  const update = runs.every(({ updates }, i) => !updates || stages[i]! >= 1)
   const sent = update && stages.every((s) => s >= 2)
   const done = sent && stages.every((s) => s >= 3)
   return [

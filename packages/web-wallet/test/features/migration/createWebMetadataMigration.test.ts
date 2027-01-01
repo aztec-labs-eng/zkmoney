@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { zeroAddress } from "viem"
 import { fakeReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
@@ -66,6 +67,7 @@ const pageChain = Object.assign(
   fakeReads({
     feeTokenBridgeTuple: h.feeBridge,
     oxideDeployment: h.deployment,
+    oxideEnv: async () => ({ env: { namePortalRecipient: `0x${"0e".repeat(32)}` } } as never),
     retiredRollupSources: async () => [historic],
     holdings: async () => holdingsOf({ portal: "0xsavings" }),
     holdingPrice: h.holdingPrice,
@@ -91,13 +93,10 @@ const own = {
   balanceStore: { write: h.writeBalance },
 } as never
 const destinationDeployment = { features: [], bridges: [] }
-const route = { executor: "0xroute", subsidy: "0xsubsidy" }
+const route = { executor: "0xroute" }
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
-const context = {
-  destination: { portal: `0x${"de".repeat(20)}`, operationExecutor: "0xexecutor" },
-  registered: {},
-} as never
+const context = { destination: { portal: `0x${"de".repeat(20)}` }, migration: {} } as never
 
 async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0x${string}` }) {
   await createWebMetadataMigration({
@@ -139,7 +138,7 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
     h.savingsDeposits.mockResolvedValue([])
   })
 
-  it("refunds through the generation's runtime into the destination's executor", async () => {
+  it("refunds through the generation's runtime on the destination's migration route", async () => {
     await sourceFor()
     expect(h.historicTokenContext).not.toHaveBeenCalled()
     expect(h.localSource).not.toHaveBeenCalled()
@@ -150,7 +149,8 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       paylinkRows: () => Promise<unknown>
     }
     expect(call.tuple).toBe(historic)
-    expect(call.tipRecipient).toBe("0xexecutor")
+    // An upgrade's refunds pay no tip, so its session names nobody to take one.
+    expect(call.tipRecipient).toBe(zeroAddress)
     await expect(call.depositDescriptors()).resolves.toEqual(["d"])
     await expect(call.paylinkRows()).resolves.toEqual(["row"])
     expect(h.linkRows).toHaveBeenCalledWith({ tuple: historic, current, own })
@@ -164,7 +164,7 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       runtime: { converted: runtime },
     })
     // A frozen source refunds only through its destination's migration executor.
-    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toMatchObject({ route })
+    expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toBe(route)
   })
 })
 

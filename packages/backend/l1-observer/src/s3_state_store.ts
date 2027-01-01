@@ -1,7 +1,5 @@
 import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 
-import type { BroadcastCursor } from './broadcast_scan.js';
-
 export interface StateStore<T> {
   load(): Promise<T>;
   save(state: T): Promise<void>;
@@ -55,29 +53,4 @@ export class S3StateStore<T> implements StateStore<T> {
   private describe(): string {
     return `s3://${this.location.bucket}/${this.location.key}`;
   }
-}
-
-export type RowState<R, V extends number> = BroadcastCursor & { schemaVersion: V; rows: R[] };
-
-export function parseRowState<R, V extends number>(
-  raw: string,
-  expected: { schemaVersion: V; what: string },
-  where: string,
-): RowState<R, V> {
-  const state = JSON.parse(raw) as Partial<RowState<R, V>> | null;
-  if (
-    state === null ||
-    typeof state !== 'object' ||
-    state.schemaVersion !== expected.schemaVersion ||
-    !isRecord(state.cursorByBroadcaster) ||
-    !isRecord(state.processedTxs) ||
-    !Array.isArray(state.rows)
-  ) {
-    throw new Error(`${where} is not a version ${expected.schemaVersion} ${expected.what} state`);
-  }
-  return state as RowState<R, V>;
-}
-
-function isRecord(value: unknown): value is Record<string, number> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

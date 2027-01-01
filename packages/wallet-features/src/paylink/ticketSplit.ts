@@ -23,7 +23,6 @@ export function ticketSplitFigures(i: {
   stash: TicketSignupStash | null
   /** `ticketSplitSchedule`'s. */
   schedule?: RegistrationSchedule
-  sweepFee?: bigint
   /** The tip the speed choice shows; unset until its quote answers. */
   proverTip?: bigint
   withdrawalFee?: bigint
@@ -38,7 +37,6 @@ export function ticketSplitFigures(i: {
   return {
     ...(stash.amount !== undefined ? { paylink: BigInt(stash.amount) } : {}),
     schedule,
-    sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
     ticket: i.waived,

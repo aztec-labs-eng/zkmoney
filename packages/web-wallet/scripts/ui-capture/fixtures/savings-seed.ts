@@ -16,6 +16,7 @@ import {
   VAULT_ROLES,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
+import { MOVE_FEE_USD } from "@obsidion/core/constants"
 import {
   balanceScope,
   executorRoutes,
@@ -28,12 +29,7 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import {
-  DEMO_WITHDRAWAL_FEE,
-  DEMO_WITHDRAWAL_FEE_BENEFICIARY,
-  installL1RpcStub,
-  type RpcHandler,
-} from "../../../src/dev/fakeL1Rpc"
+import { installL1RpcStub, type RpcHandler } from "../../../src/dev/fakeL1Rpc"
 import { moveRails } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
@@ -125,9 +121,6 @@ const DAI_VAULT: FixtureLine = {
   shares: 0n,
   cost: 0n,
 }
-
-/** Both tips of a move, in DAI; a move in also pays the executor's fee. */
-const TIPS = (56n * UNIT) / 100n
 
 /** A fixture: the lines it holds shares of, in deployment order, and what its profile lists. */
 interface FixtureSpec {
@@ -317,31 +310,27 @@ export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcH
   }
 }
 
-/** A move's quote at its line's price and the fixture's fees, without an L1 read. */
+/** A move's quote at its line's price, less the move's fee, without an L1 read. */
 function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint): MoveQuote {
   const asset = 10n ** BigInt(line.assetDecimals ?? 18)
   const assets = (dai: bigint) => (dai * asset) / UNIT
-  const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
-  // In DAI: what the burn is worth, and what the fees leave of it.
+  // In DAI: what the burn is worth, and what the fee leaves of it.
   const value = direction === "in" ? amount : (((amount * line.sharePrice) / UNIT) * UNIT) / asset
-  const net = value - fee - TIPS
-  if (net <= 0n)
-    throw new WalletError("move.tipsExceedAmount", "capture", {
-      data: {
-        tips: String(direction === "in" ? fee + TIPS : (assets(TIPS) * UNIT) / line.sharePrice),
-      },
-    })
+  const net = value - MOVE_FEE_USD
+  if (net <= 0n) {
+    const fee = direction === "in" ? MOVE_FEE_USD : (assets(MOVE_FEE_USD) * UNIT) / line.sharePrice
+    throw new WalletError("move.tipsExceedAmount", "capture", { data: { tips: String(fee) } })
+  }
   const conversionOut = direction === "in" ? assets(net) : net
   const expectedOut = direction === "in" ? (conversionOut * UNIT) / line.sharePrice : assets(value)
   return {
     routed: direction === "in" ? conversionOut : amount,
-    relayerTip: TIPS / 2n,
+    relayerTip: 0n,
     conversionOut,
     conversionMinOut: conversionOut,
     expectedOut,
     minOut: expectedOut,
-    withdrawalFee: fee,
-    ...(direction === "in" ? { feeBeneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY } : {}),
+    withdrawalFee: 0n,
   }
 }
 
@@ -372,7 +361,7 @@ export function savingsVaultSwapTargets(
 ): ReadonlyMap<string, readonly string[]> {
   const deployment = deploymentHoldings(savingsDeployment(fixture).deployment)
   const { holdings: listed } = holdingCatalog(deployment, savingsListed(fixture))
-  const routes = () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } })
+  const routes = () => executorRoutes({ l1: NO_L1 })
   return vaultSwapTargets(
     moveRails(deployment.holdings, listed, routes, spec(fixture).held.length > 0),
   )
@@ -384,23 +373,23 @@ const lineOf = (holdingId: string) => {
   return line
 }
 
-/** A swap's quote at both lines' prices, less the fixture's tips; the vaults take any amount. */
+/** A swap's quote at both lines' prices, less the move's fee; the vaults take any amount. */
 function vaultSwapQuote(from: FixtureLine, into: FixtureLine, amount: bigint): MoveQuote {
   const scale = (line: FixtureLine) => 10n ** BigInt(line.assetDecimals ?? 18)
   const redeemed = (amount * from.sharePrice) / UNIT
-  // In DAI: what the shares are worth, and what the tips leave of it.
+  // In DAI: what the shares are worth, and what the fee leaves of it.
   const value = (redeemed * UNIT) / scale(from)
-  const net = value - TIPS
+  const net = value - MOVE_FEE_USD
   if (net <= 0n)
     throw new WalletError("move.tipsExceedAmount", "capture", {
-      data: { tips: String((TIPS * amount) / value) },
+      data: { tips: String((MOVE_FEE_USD * amount) / value) },
     })
   const conversionOut = (net * scale(into)) / UNIT
   const expectedOut = (conversionOut * UNIT) / into.sharePrice
   return {
-    // The shares the tips leave: the route keeps them, the relayer the rest.
+    // The shares the fee leaves: the route keeps them, the fee jar the rest.
     routed: (amount * net) / value,
-    relayerTip: TIPS / 2n,
+    relayerTip: 0n,
     conversionOut,
     conversionMinOut: conversionOut,
     expectedOut,
@@ -546,11 +535,10 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
       l2TxHash: TX_HASH as Hex,
       blockNumber: 4212,
     })
-  const fees = DEMO_WITHDRAWAL_FEE + TIPS
   for (const [index, line] of held.entries()) {
     const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)
     const id = line === SKY ? "capture-move-settled" : `capture-move-${line.holding}`
-    const bought = move(line, id, cost + fees, now - (30 - index) * DAY)
+    const bought = move(line, id, cost + MOVE_FEE_USD, now - (30 - index) * DAY)
     await moves.apply(bought.id, { type: "built", record: bought })
     await moves.apply(bought.id, { type: "burnMined" })
     await moves.apply(bought.id, { type: "released", txHash: TX_HASH as Hex, assets: line.cost })
@@ -597,7 +585,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
   }
   if (fixture !== "delayed") {
     if (held.length === 0 || !deployed(spec(fixture)).includes(SKY)) return
-    const arriving = move(SKY, "capture-move-arriving", UNIT + fees, now - 540_000)
+    const arriving = move(SKY, "capture-move-arriving", UNIT + MOVE_FEE_USD, now - 540_000)
     await moves.apply(arriving.id, { type: "built", record: arriving })
     await moves.apply(arriving.id, { type: "burnMined" })
     return

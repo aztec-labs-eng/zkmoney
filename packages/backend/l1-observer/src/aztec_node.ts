@@ -14,18 +14,7 @@ const NODE_URL_NAME = 'AZTEC_NODE_URL';
 
 const log = createLogger('oxide:l1-observer:aztec-node');
 
-export type ObserverNode = Pick<
-  AztecNode,
-  | 'getBlockData'
-  | 'getNodeInfo'
-  | 'getL1Constants'
-  | 'getPrivateLogsByTags'
-  | 'getPublicLogsByTags'
-  | 'getTxByHash'
-  | 'getCheckpoint'
-  | 'getCurrentMinFees'
-  | 'getPredictedMinFees'
->;
+export type ObserverNode = AztecNode;
 
 export type NodesByLabel = Map<string, ObserverNode>;
 

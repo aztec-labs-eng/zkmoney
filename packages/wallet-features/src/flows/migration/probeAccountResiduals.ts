@@ -138,7 +138,6 @@ function hasMigrationRoute(
           deployment,
           source.portal as Address,
           destination.portal as Address,
-          destination.operationExecutor as Address,
         )
       } catch (error) {
         throw new WalletError("migration.routeUnusable", source.portal, { cause: error })
@@ -226,7 +225,7 @@ export async function probeAccountResiduals(
         .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
         .join(", ")}`,
     )
-  // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
+  // Folds the contract reads of the scan into Multicall3 calls.
   const publicClient = pageChain.l1MulticallClient()
   const storageId = session.namespace.id
   // Unread, its sources or Savings shares would read as no history: the probe fails as a manifest

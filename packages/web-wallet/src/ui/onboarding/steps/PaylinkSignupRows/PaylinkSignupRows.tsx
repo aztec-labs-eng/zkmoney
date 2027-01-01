@@ -11,11 +11,10 @@ function centsAmount(amount: bigint, decimals: number, symbol: string): string {
 }
 
 /**
- * Where a paylink-funded signup's funds go: the tag price (free when the signed fee is the sweep
- * fee), one network fee (sweep fee, the relayer tip, the committed prover tip, the dust the sweep
+ * Where a paylink-funded signup's funds go: the tag price, free where the tag is waived, one network
+ * fee (the signed fee's other part, the withdrawal fee, the committed prover tip, the dust the sweep
  * returns), and what the user keeps, counting a signed minimum's excess the sweep returns after
- * registration, so the rows sum to the payment. Every figure waits for its own read rather than
- * showing one that would move once the sweep fee lands.
+ * registration, so the rows sum to the payment. Every figure waits for the quote.
  */
 export function PaylinkSignupRows({
   quote,
@@ -42,7 +41,7 @@ export function PaylinkSignupRows({
       {row(
         "tag-price",
         "Name price",
-        quote?.tagWaived === undefined ? (
+        quote === undefined ? (
           DEPOSIT_TERMS_PENDING
         ) : quote.tagWaived ? (
           <span style={{ color: "var(--accent-green)" }}>{copy.freeWithTicket}</span>

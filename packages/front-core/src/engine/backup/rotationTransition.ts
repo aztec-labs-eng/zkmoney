@@ -67,7 +67,7 @@ export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boole
   record.sweep?.blockNumber !== undefined &&
   (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
 
-/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
+/** Whether a reorg dropped the sweep and it has yet to land again and settle. */
 export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
   record.sweep?.recheck === "gone"
 
@@ -192,7 +192,7 @@ export function cancellable(record: BackupRotationRecord, landing: boolean): boo
 /**
  * Whether the user may send the deposit address's money back out: from a stranded record, or a
  * damaged one that cannot be cancelled. A damaged record that can be cancelled is started over.
- * Never while the sweep is gone: that money is the relayer's to sweep again. The panel shows its
+ * Never while the sweep is gone: that money waits for it to land again. The panel shows its
  * recovery card on the same test, so it never offers what `noteRecovery` would refuse.
  */
 export const recoverable = (record: BackupRotationRecord, landing: boolean): boolean =>
@@ -424,6 +424,8 @@ export type RotationStep =
   /** The broadcast for deposit address `sipa` is about to go out. */
   | { type: "publishSent"; sipa: Address | undefined }
   | { type: "publishLanded"; sipa: Address | undefined; l2Block: number }
+  /** The chain dropped the broadcast that landed at or past block `since`. */
+  | { type: "publishDropped"; sipa: Address | undefined; since: number }
 
 export type RotationEvent =
   /** A new attempt's record. */
@@ -613,6 +615,11 @@ function stepped(
       const publish = c.publish ?? { count: 0, history: [] }
       const { l2Block, at } = e
       return { publish: { ...publish, l2Block, history: [...publish.history, { l2Block, at }] } }
+    }
+    case "publishDropped": {
+      if (!sameChange(c, e.sipa) || !c.publish) return undefined
+      const history = c.publish.history.filter((landing) => landing.l2Block < e.since)
+      return { publish: { ...c.publish, l2Block: history.at(-1)?.l2Block, history } }
     }
   }
 }

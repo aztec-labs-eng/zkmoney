@@ -1,11 +1,12 @@
 // @vitest-environment node
 /** The pay hint for a recipient still on an old version names that recipient. */
-import { hardHalt, type MetadataMigrationRecord } from "@obsidion/front-core/headless"
+import type { MetadataMigrationRecord } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   continueLabel,
   recipientNotUpgradedCopy,
   reopenScreen,
+  upgradeAllowanceWait,
   upgradePhaseLabel,
   upgradePhaseText,
   upgradeStopText,
@@ -27,7 +28,6 @@ const stopped = (stop: Partial<MetadataMigrationRecord>) =>
     id: "run",
     binding: "b",
     phase: "needsAttention",
-    allowance: "unknown",
     ...stop,
   } as MetadataMigrationRecord)
 
@@ -36,23 +36,25 @@ describe("a halted upgrade", () => {
     { halt: "reverted" },
     { halt: "recipient", fundsSent: true },
     { halt: "submission", fundsSent: true },
-    { halt: "account", bootstrapTx: "0x1" },
   ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
     const record = stopped(stop)
-    const text = upgradeStopText(record, hardHalt(record))
-    expect(reopenScreen(record, hardHalt(record))).toBe("error")
-    expect(text).toContain(errorCopy.report.idle)
+    expect(reopenScreen(record)).toBe("error")
+    expect(upgradeStopText(record)).toContain(errorCopy.report.idle)
+  })
+})
+
+describe("an upgrade whose plan went out of date", () => {
+  it("prepares again, from the screen its funds are at", () => {
+    const record = stopped({ stale: true })
+    expect(reopenScreen(record)).toBe("left")
+    expect(continueLabel(record)).toBe(continueLabel(stopped({})))
+    expect(reopenScreen(stopped({ stale: true, fundsSent: true }))).toBe("finish")
   })
 
-  it("prepares again when an earlier version halted it for changed deployments", () => {
-    const record = stopped({ halt: "account" })
-    expect(reopenScreen(record, hardHalt(record))).toBe("left")
-    expect(upgradeStopText(record, hardHalt(record))).toBe(
-      upgradeStopText(stopped({ stale: true }), false),
-    )
-    expect(continueLabel(record)).toBe(continueLabel(stopped({})))
-    const moved = stopped({ halt: "account", fundsSent: true, allowance: "registered" })
-    expect(reopenScreen(moved, hardHalt(moved))).toBe("finish")
+  it("is checked again, not prepared, once its account update was sent", () => {
+    const sent = stopped({ stale: true, bootstrapTx: "0x1" })
+    expect(continueLabel(sent)).not.toBe(continueLabel(stopped({ stale: true })))
+    expect(upgradeStopText(sent)).not.toBe(upgradeStopText(stopped({ stale: true })))
   })
 })
 
@@ -70,6 +72,11 @@ describe("a waiting upgrade", () => {
         codeCopy({ code: "passkey.phoneUnreachable" }),
       ].join(" "),
     )
+  })
+
+  it("says its own allowance is used up, not the account's daily one that Settings shows", () => {
+    const waitReason = ["sponsorship.allowanceExhausted" as const]
+    expect(upgradePhaseText(stopped({ phase: "waiting", waitReason }))).toBe(upgradeAllowanceWait)
   })
 
   it("says where it stands while it waits for registration", () => {

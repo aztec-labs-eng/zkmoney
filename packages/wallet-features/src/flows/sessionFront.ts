@@ -86,6 +86,8 @@ import {
   broadcastState,
   fasterOffers,
   loadFasterWithdrawal,
+  releaseDeploymentOf,
+  releaseRequests,
   rotationView,
   savedRotations,
   l1PublicClient,
@@ -107,8 +109,10 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
+  RAIL_REGISTERED,
   createTransferEventSource,
   encodePaylinkInline,
+  loadClaimFpcRail,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -154,6 +158,7 @@ import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
+import { fundingOffers } from "./paylink/fundingOffer"
 import { claimVerdictNow } from "./claimVerdict"
 import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
@@ -163,6 +168,7 @@ import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithd
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
+import { planReleaseRequest, recoveredFinalizationData } from "./withdraw/releaseRequester"
 import { bugReportChecks, type FixedBugReports } from "./settings/bugReportChecks"
 import {
   rescanWithdrawals,
@@ -495,7 +501,7 @@ export function sessionFront(
     auth: page.auth,
     device: page.device,
     sessionLock: page.sessionLock,
-    subscriptionChecks: createSubscriptionChecks(page.query),
+    subscriptionChecks: createSubscriptionChecks(page.query, core.operations.offChain),
     oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
@@ -746,7 +752,22 @@ export function sessionFront(
     )
     const tasks: Listed[] = [
       ...tagged("scan", [scan.task]),
-      ...tagged("withdrawals", [rebuild.task]),
+      ...tagged("withdrawals", [
+        rebuild.task,
+        releaseRequests({
+          needs: { wallet, account, contractService },
+          db,
+          store: withdrawals,
+          operations: session.operations,
+          rails: () => page.chain.withdrawalRails().ready(),
+          releaseDeployment: (portal) => releaseDeploymentOf(page.chain, portal),
+          l1: () => page.chain.l1Client(),
+          recoveredData: recoveredFinalizationData,
+          busy: () => provingBusy(page.prover.state.get()),
+          plan: (services, burns) => planReleaseRequest(session, services, burns),
+          now: page.now,
+        }),
+      ]),
       ...tagged("savings", [
         savingsLookup({
           wallet,
@@ -1150,6 +1171,7 @@ export function sessionFront(
         transfers,
         withdrawals,
         operations,
+        broadcasts: { db, store: sipaDeposits, operations },
         tracker: session.withdrawalTracker,
         now: page.now,
       }),
@@ -1163,12 +1185,19 @@ export function sessionFront(
     ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now)
     : fasterOffers(
         page.query,
-        { speedupEstimator: page.speedupEstimator },
-        (_signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator),
+        { speedupEstimator: page.speedupEstimator, wallet, contractService },
+        (_signal, { speedupEstimator, wallet, contractService }) =>
+          loadFasterWithdrawal(session.burnDurations, page, {
+            estimator: speedupEstimator,
+            wallet,
+            maxLatencyTip: async () =>
+              (await loadClaimFpcRail(contractService, RAIL_REGISTERED)).rail.maxLatencyTip,
+          }),
         page.now,
       )
-  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
+  const { burnDurations } = session
+  const fundingOffer = fundingOffers({ fasterOffer, burnDurations, wallet, contractService, page })
+  const backupAddRelease = backupAddReleases(page.query, burnDurations, {
     wallet: page.wallet,
     speedupEstimator: page.speedupEstimator,
   })
@@ -1272,6 +1301,8 @@ export function sessionFront(
       },
       /** The faster withdrawal's tip. */
       fasterOffer,
+      /** The tip of the burn that funds a registration, which a link's voucher pays. */
+      fundingOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
       /** The saved rotations' Task, drives and steps; null for a visitor. */

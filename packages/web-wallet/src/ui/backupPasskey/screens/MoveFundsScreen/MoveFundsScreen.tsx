@@ -22,6 +22,7 @@ import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/Withdrawal
 import { feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
 import { payFigures, pricedTip } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
 import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { useFasterAddCharge } from "@obsidion/wallet-features/flows/backupPasskey/useFasterAddCharge"
 import { selectMoving, type MovingPart } from "@obsidion/wallet-features/backupPasskey/moving"
 import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
@@ -113,6 +114,7 @@ function PricedMoveFunds({
   const base = untippedFunding(pay.plan)
   const live = useSpeedChoice(session, {
     active: !busy,
+    charge: useFasterAddCharge(session.page, !busy),
     amount: base,
     initialSpeed: "faster",
     answerWithinMs: QUOTE_ANSWER_WITHIN_MS,

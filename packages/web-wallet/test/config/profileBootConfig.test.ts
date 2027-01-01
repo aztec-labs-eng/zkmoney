@@ -191,6 +191,15 @@ describe("profile mode", () => {
     expect(config.investCopy).toEqual({ weth: words })
   })
 
+  it("carries the version's name portal recipient, and none where the version predates it", async () => {
+    const before = await boot(PROFILE_ENV, serve(sandboxProfile()))
+    expect(before.config.namePortalRecipient).toBeUndefined()
+    const profile = sandboxProfile()
+    profile.versions["0.0.1"].namePortalRecipient = F32(77)
+    const { config } = await boot(PROFILE_ENV, serve(profile))
+    expect(config.namePortalRecipient).toBe(F32(77))
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()

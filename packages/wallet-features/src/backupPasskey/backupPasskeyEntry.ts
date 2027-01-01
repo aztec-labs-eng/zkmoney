@@ -26,7 +26,7 @@ export interface EntryConditions {
   chunk: ChunkFit
   /** A move plan exists over the live balances. */
   plan: boolean
-  /** Sponsored uses left for the whole flow. */
+  /** What is left of the account's allowance pays the add. */
   usesLeft: boolean
 }
 

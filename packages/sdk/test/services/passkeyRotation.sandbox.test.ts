@@ -1,8 +1,7 @@
 /**
- * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack with their
- * own executor, no PXE. The sweep that installs the key, the direct run that
- * leaves the sweep nothing to do, the consumed nonce that makes a conflict, and the revert that keeps
- * the funds when the record check fails.
+ * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack, no PXE.
+ * The sweep that installs the key, the direct run that leaves the sweep nothing to do, the consumed
+ * nonce that makes a conflict, and the revert that keeps the funds when the record check fails.
  *
  * Run:
  *   pnpm test:sandbox test/services/passkeyRotation.sandbox.test.ts
@@ -10,9 +9,8 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   CANONICAL_ENTRY_POINT_V08,
   getUserOpHash,
@@ -20,15 +18,10 @@ import {
   packU128LimbsToBytes32,
   type PackedUserOperation,
 } from "@obsidion/l1-contracts/entrypoint.js"
-import {
-  EntryPointAbi,
-  ErrorsAbi,
-  OperationExecutorAbi,
-  OxideAccountAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { ErrorsAbi, ISIPAFactoryAbi, OxideAccountAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
-import { deployOperationExecutor } from "@obsidion/l1-contracts/deploy/index.js"
+import type { L1Call } from "@obsidion/l1-contracts/l1_call.js"
 import {
   claimName,
   signDomainAuth,
@@ -47,14 +40,12 @@ import {
   type UserRecordArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { buildAddPasskeyUserOp } from "@obsidion/app-client/add_passkey.js"
-import { encodeOperationExecute } from "@obsidion/app-client/l1_operation_quote.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   BaseError,
+  ContractFunctionRevertedError,
   concatHex,
   createPublicClient,
-  decodeErrorResult,
   createWalletClient,
   decodeEventLog,
   decodeFunctionData,
@@ -63,9 +54,7 @@ import {
   hexToBytes,
   http,
   keccak256,
-  multicall3Abi,
   parseAbiParameters,
-  parseGwei,
   slice,
   stringToHex,
   toHex,
@@ -77,7 +66,10 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { simulateBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
+import {
+  RevertingSweepError,
+  simulateBackupSweep,
+} from "../../src/services/backupSweepSimulation.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,
@@ -109,12 +101,7 @@ import {
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
-const TIP = ADD_PASSKEY_SWEEP_FEE
-/**
- * The gas price the sweep simulation runs at: mainnet's target. Passed per call, never set on anvil: other sandbox
- * files run against the same chain at the same time.
- */
-const QUOTE_GAS_PRICE = parseGwei("5")
+const SWEEP_FEE = ADD_PASSKEY_SWEEP_FEE
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -128,7 +115,8 @@ let domainOwner: ReturnType<typeof privateKeyToAccount>
 let asDomainOwner: WalletClient
 let l1: DeploymentResultWithNitro
 let rollupVersion: bigint
-let operationExecutor: Address
+/** Where a sweep sends the row's tip. */
+let feeJar: Address
 let tuple: BackupRotationTuple
 let deployBlock: bigint
 
@@ -253,7 +241,8 @@ interface Rotation {
   prepared: PreparedBackupRotation
   signature: Hex
   persisted: PersistedRotation
-  operation: BroadcastL1Operation
+  /** The sweep a relayer runs. */
+  call: L1Call
   /** What the SIPA holds once the funding withdrawal settles. */
   held: bigint
   credited: bigint
@@ -299,13 +288,13 @@ async function rotationFor(account: NamedAccount): Promise<Rotation> {
     add,
     signature,
   }
-  const operation = await buildBackupSweep(publicClient, prepared.rotation, signature, tuple)
+  const call = await buildBackupSweep(publicClient, prepared.rotation, signature, tuple, feeJar)
   const funding = await fundingAmount(publicClient, {
     tuple,
     withdrawalFee: HARNESS_WITHDRAWAL_FEE,
     proverTip: 0n,
   })
-  const { withdrawalFee, proverTip, relayerTip } = funding.breakdown
+  const { withdrawalFee, proverTip } = funding.breakdown
   return {
     account,
     backup,
@@ -313,29 +302,45 @@ async function rotationFor(account: NamedAccount): Promise<Rotation> {
     prepared,
     signature,
     persisted,
-    operation,
-    held: funding.amount - withdrawalFee - proverTip - relayerTip,
+    call,
+    held: funding.amount - withdrawalFee - proverTip,
     credited: funding.credited,
   }
 }
 
-const operationCall = (operation: BroadcastL1Operation) => ({
-  target: operation.target.toString() as Address,
-  calldata: toHex(operation.calldata),
-  payoutToken: operation.payoutToken.toString() as Address,
-})
+/** The sweep's revert as it stands, by name. */
+async function sweepRevert(call: L1Call, at: { blockNumber?: bigint } = {}): Promise<string> {
+  const sweep = decodeFunctionData({ abi: ISIPAFactoryAbi, data: call.data })
+  if (sweep.functionName !== "deployAndSweep") throw new Error(`not a sweep: ${sweep.functionName}`)
+  return publicClient
+    .simulateContract({
+      address: call.to,
+      abi: [...ISIPAFactoryAbi, ...ErrorsAbi],
+      functionName: "deployAndSweep",
+      args: sweep.args,
+      account: relayer,
+      ...at,
+    })
+    .then(() => "no revert")
+    .catch((err: unknown) => {
+      const revert =
+        err instanceof BaseError
+          ? err.walk((cause) => cause instanceof ContractFunctionRevertedError)
+          : undefined
+      if (!(revert instanceof ContractFunctionRevertedError)) throw err
+      return revert.data?.errorName ?? revert.shortMessage
+    })
+}
 
 /**
- * The relayer runs the operation through the executor, as it does a broadcast one. The relayer
- * sends the node's estimate as the gas limit; anvil's has come in under a sweep's real use, so the
- * stand-in adds a margin and logs the gap. A revert is replayed at its block and named.
+ * The relayer sends the sweep, as the RelayExecutor calls it for a request. The stand-in adds a
+ * margin to the node's estimate, which has come in under a sweep's real use, and logs the gap. A
+ * revert is replayed at its block and named.
  */
-async function executeSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
-  const data = encodeOperationExecute("gas-to-cover", operationCall(operation), 0n)
-  const estimate = await publicClient.estimateGas({ account: relayer, to: operationExecutor, data })
+async function executeSweep(call: L1Call): Promise<TransactionReceipt> {
+  const estimate = await publicClient.estimateGas({ account: relayer, ...call })
   const hash = await relayerWallet.sendTransaction({
-    to: operationExecutor,
-    data,
+    ...call,
     gas: (estimate * 3n) / 2n,
     account: relayerWallet.account!,
     chain: foundry,
@@ -343,52 +348,16 @@ async function executeSweep(operation: BroadcastL1Operation): Promise<Transactio
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
   console.log(`[rotation] sweep gas: estimated=${estimate} used=${receipt.gasUsed}`)
   if (receipt.status === "reverted") {
-    const reason = await publicClient
-      .call({
-        to: operationExecutor,
-        data,
-        account: relayer,
-        gasPrice: receipt.effectiveGasPrice,
-        blockNumber: receipt.blockNumber - 1n,
-      })
-      .then(() => "no revert on replay")
-      .catch((err: unknown) => {
-        const raw = err instanceof BaseError ? /0x[0-9a-f]{8,}/i.exec(err.message)?.[0] : undefined
-        if (!raw) return (err as Error).message
-        try {
-          const decoded = decodeErrorResult({
-            abi: [...ErrorsAbi, ...multicall3Abi, ...EntryPointAbi, ...OperationExecutorAbi],
-            data: raw as Hex,
-          })
-          return `${decoded.errorName}(${(decoded.args ?? []).map(String).join(", ")})`
-        } catch {
-          return raw
-        }
-      })
+    const reason = await sweepRevert(call, { blockNumber: receipt.blockNumber - 1n })
     throw new Error(`sweep ${hash} reverted: ${reason}`)
   }
   return receipt
 }
 
-/** The SIPA's revert for the sweep as it stands, by name. Multicall3 hides it unless the call may fail. */
-async function sweepRevert(operation: BroadcastL1Operation): Promise<string> {
-  const { args } = decodeFunctionData({ abi: multicall3Abi, data: toHex(operation.calldata) })
-  const { result } = await publicClient.simulateContract({
-    address: operation.target.toString() as Address,
-    abi: multicall3Abi,
-    functionName: "aggregate3",
-    args: [args[0].map((call) => ({ ...call, allowFailure: true }))],
-    account: relayer,
-  })
-  const { success, returnData } = result.at(-1)!
-  return success ? "no revert" : decodeErrorResult({ abi: ErrorsAbi, data: returnData }).errorName
-}
-
 /** The sweep sent anyway and mined as a revert. */
-async function forcedSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
+async function forcedSweep(call: L1Call): Promise<TransactionReceipt> {
   const hash = await relayerWallet.sendTransaction({
-    to: operation.target.toString() as Address,
-    data: toHex(operation.calldata),
+    ...call,
     gas: FORCED_GAS,
     account: relayerWallet.account!,
     chain: foundry,
@@ -414,32 +383,14 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/** The chain as the sweep simulation sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
-const sweepClient = () =>
-  ({
-    ...publicClient,
-    getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
-      ...(await publicClient.getBlock(args)),
-      baseFeePerGas: QUOTE_GAS_PRICE,
-    }),
-    simulateBlocks: (args: { blocks: { blockOverrides?: object }[] }) =>
-      publicClient.simulateBlocks({
-        ...args,
-        blocks: args.blocks.map((block) => ({
-          ...block,
-          blockOverrides: { ...block.blockOverrides, baseFeePerGas: QUOTE_GAS_PRICE },
-        })),
-      } as never),
-  } as unknown as PublicClient)
-
-const simulate = (rotation: Rotation) =>
-  simulateBackupSweep(sweepClient(), {
-    operation: rotation.operation,
-    executor: operationExecutor,
-    sender: relayer,
+/** The sweep simulated over `funding`. This stack has no RelayExecutor: the relayer's address calls in its place. */
+const simulate = (rotation: Rotation, funding = rotation.held) =>
+  simulateBackupSweep(publicClient, {
+    call: rotation.call,
+    relayExecutor: relayer,
     sipa: rotation.prepared.rotation.sipa,
     token: l1.testToken,
-    funding: rotation.held,
+    funding,
   })
 
 const fundability = (rotation: Rotation) =>
@@ -479,7 +430,7 @@ beforeAll(async () => {
     chain: foundry,
     transport: http(L1_RPC_URL),
   })
-  const extended = createExtendedL1Client([L1_RPC_URL], relayerPrivateKey, foundry)
+  feeJar = privateKeyToAccount(generatePrivateKey()).address
   await deployCanonicalEntryPoint(relayerWallet, publicClient)
 
   const teeSigner = LocalTeeSigner.random({
@@ -507,16 +458,15 @@ beforeAll(async () => {
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
       registration: {
         domainOwner: domainOwner.address,
-        feeBeneficiary: domainOwner.address,
+        feeBeneficiary: feeJar,
         registrationMin: 0n,
-        registrationFee: TIP,
+        registrationFee: SWEEP_FEE,
       },
       // No PXE here: the portal binds to an L2 token address nothing publishes.
       publishL2Token: () => AztecAddress.random(),
     },
   )
 
-  operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   tuple = {
     rollupVersion,
     metadataRegistry: l1.accountMetadataRegistry,
@@ -524,7 +474,6 @@ beforeAll(async () => {
     forwardingTable: l1.forwardingTable,
     namePortal: l1.namePortal,
     token: l1.testToken,
-    operationExecutor,
   }
 }, SETUP_TIMEOUT)
 
@@ -551,11 +500,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       })
       expect(funding.breakdown).toMatchObject({
         withdrawalFee: HARNESS_WITHDRAWAL_FEE,
-        relayerTip: WITHDRAW_RELAYER_TIP,
-        sweepTip: TIP,
-        beneficiaryFee: 0n,
+        sweepTip: 0n,
+        beneficiaryFee: SWEEP_FEE,
       })
-      expect(one.held).toBe(one.credited + TIP)
+      expect(one.held).toBe(one.credited + SWEEP_FEE)
 
       expect(await fundability(one)).toBe("fundable")
       const verdict = await verify(one)
@@ -570,28 +518,29 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "simulates the sweep paying the tip",
+    "simulates the sweep over the funding its address will hold, and refuses one below the row's charges",
     async () => {
-      await mintTestTokens(
-        relayerWallet,
-        publicClient,
-        l1.testToken,
-        one.prepared.rotation.sipa,
-        one.held,
-      )
+      await simulate(one)
 
-      expect(await simulate(one)).toBe(TIP)
+      await expect(simulate(one, SWEEP_FEE / 2n)).rejects.toBeInstanceOf(RevertingSweepError)
     },
     TIMEOUT,
   )
 
   it(
-    "sweeps: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
+    "sweeps: the key is installed, the record repointed, the two-key address credited, the fee jar paid the tip",
     async () => {
       const { account, prepared, add } = one
-      const relayerBefore = await tokenBalance(relayer)
+      await mintTestTokens(
+        relayerWallet,
+        publicClient,
+        l1.testToken,
+        prepared.rotation.sipa,
+        one.held,
+      )
+      const feeJarBefore = await tokenBalance(feeJar)
 
-      oneApplied = await executeSweep(one.operation)
+      oneApplied = await executeSweep(one.call)
       expect(oneApplied.status).toBe("success")
 
       const keys = await getAuthKeys(publicClient, account.owner)
@@ -614,7 +563,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       )
       expect(deposits[0]!.amount).toBe(one.credited)
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(0n)
-      expect((await tokenBalance(relayer)) - relayerBefore).toBe(TIP)
+      expect((await tokenBalance(feeJar)) - feeJarBefore).toBe(SWEEP_FEE)
 
       await settle()
       expect(await fundability(one)).toBe("applied")
@@ -854,7 +803,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(await fundability(two)).toBe("applied")
 
       // Nothing to sweep yet: the SIPA holds nothing.
-      expect(await sweepRevert(two.operation)).toBe("SIPA__EmptyBalance")
+      expect(await sweepRevert(two.call)).toBe("SIPA__EmptyBalance")
 
       await mintTestTokens(
         relayerWallet,
@@ -863,7 +812,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         prepared.rotation.sipa,
         two.held,
       )
-      const receipt = await executeSweep(two.operation)
+      const receipt = await executeSweep(two.call)
       expect(receipt.status).toBe("success")
       const sweeps = await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)
       expect(sweeps.map((sweep) => sweep.amount)).toEqual([two.credited])
@@ -926,8 +875,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
         prepared.rotation.sipa,
         three.held,
       )
-      expect(await sweepRevert(three.operation)).toBe("AddPasskeySIPA__RecordNotSet")
-      const forced = await forcedSweep(three.operation)
+      expect(await sweepRevert(three.call)).toBe("AddPasskeySIPA__RecordNotSet")
+      const forced = await forcedSweep(three.call)
       expect(forced.status).toBe("reverted")
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(three.held)
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(1)
@@ -971,7 +920,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         prepared.rotation.sipa,
         four.held,
       )
-      const receipt = await executeSweep(four.operation)
+      const receipt = await executeSweep(four.call)
       expect(receipt.status).toBe("success")
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
       const { record } = await readAccountState(publicClient, account.owner, {
@@ -986,7 +935,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "refuses a sweep whose funding does not clear the relayer's charges",
+    "refuses a sweep whose funding does not clear the row's charges",
     async () => {
       const short = await rotationFor(await namedAccount())
       await mintTestTokens(
@@ -994,10 +943,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
         publicClient,
         l1.testToken,
         short.prepared.rotation.sipa,
-        TIP / 2n,
+        SWEEP_FEE / 2n,
       )
-      expect(await sweepRevert(short.operation)).toBe("SIPA__SweepBelowCharges")
-      expect(await tokenBalance(short.prepared.rotation.sipa)).toBe(TIP / 2n)
+      expect(await sweepRevert(short.call)).toBe("SIPA__SweepBelowCharges")
+      expect(await tokenBalance(short.prepared.rotation.sipa)).toBe(SWEEP_FEE / 2n)
       expect(await fundability(short)).toBe("fundable")
     },
     TIMEOUT,

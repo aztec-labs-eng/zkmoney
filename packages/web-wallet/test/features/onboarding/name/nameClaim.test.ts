@@ -1,6 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
-import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
+// @vitest-environment node
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { toHex, type Hex } from "viem"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { nameClaimNonce } from "@obsidion/sdk"
+import { WalletError, deriveNameClaimR, type NameClaimRecord } from "@obsidion/front-core"
 import { openTestSession } from "../../../support/session"
 import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
@@ -35,11 +39,19 @@ const RECORD = pendingRecord({
   account: "0x00000000000000000000000000000000000000aa",
   tag: "alice",
   nameHash: `0x${"77".repeat(32)}` as Hex,
-  l2Address: `0x${"cd".repeat(32)}` as Hex,
+  l2Address: `0x${"0d".repeat(32)}` as Hex,
   fee: "1",
 })
 
-const KEYS = { secretKey: {} as never }
+const KEYS = { secretKey: new Fr(7n) }
+
+/** The nonce this wallet picks first for the record's name: the one a claim of its own carries. */
+let ownNonce: string
+beforeAll(async () => {
+  const r = deriveNameClaimR(KEYS.secretKey, RECORD.nameHash, 0)
+  const nonce = await nameClaimNonce(AztecAddress.fromStringUnsafe(RECORD.l2Address), r)
+  ownNonce = BigInt(toHex(nonce)).toString()
+})
 
 function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord {
   return {
@@ -47,7 +59,7 @@ function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord 
     handle: "alice",
     nameHash: RECORD.nameHash,
     signature: "0xcafe",
-    nonce: "1",
+    nonce: ownNonce,
     deadline: String(Math.floor(Date.now() / 1000) + 3600),
     ...overrides,
   }
@@ -97,6 +109,22 @@ describe("requireNameClaim", () => {
     expect((await requireNameClaim(claimant(), RECORD, KEYS)).signature).toBe("0xbeef")
     await openTestSession().nameClaims.put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
     expect((await requireNameClaim(claimant(), RECORD, KEYS)).signature).toBe("0xbeef")
+  })
+
+  it("asks again for a live claim over a nonce it did not pick, and caches one over its own", async () => {
+    const terms = earnedTerms({ fee: "1" })
+    await openTestSession().nameClaims.put(cachedClaim({ nonce: "1", terms }))
+    // The claim server signs over the nonce the request names.
+    mocks.signDomain.mockImplementation((request: { nonce: Hex }) =>
+      Promise.resolve(
+        nameClaim({ signature: "0xbeef", nonce: BigInt(request.nonce).toString(), terms }),
+      ),
+    )
+
+    const claim = await requireNameClaim(claimant(), RECORD, KEYS)
+
+    expect(claim).toMatchObject({ signature: "0xbeef", nonce: ownNonce })
+    expect((await openTestSession().nameClaims.get(RECORD.l2Address))?.nonce).toBe(ownNonce)
   })
 })
 
@@ -181,6 +209,7 @@ describe("requireNameClaim refusal handling", () => {
     const onNotice = vi.fn()
 
     const pending = requireNameClaim(claimant(), RECORD, KEYS, { onNotice })
+    await vi.waitFor(() => expect(mocks.signDomain).toHaveBeenCalledTimes(1))
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect((await pending).signature).toBe("0xbeef")
@@ -226,6 +255,7 @@ describe("requireNameClaim refusal handling", () => {
       },
       (e: unknown) => e,
     )
+    await vi.waitFor(() => expect(mocks.signDomain).toHaveBeenCalled())
     await vi.advanceTimersByTimeAsync(60_000)
 
     expect(await pending).toMatchObject({ code: "registration.claimConflict" })

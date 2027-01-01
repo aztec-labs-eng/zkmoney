@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { SourceExecutorCall, SourceRefundRuntime } from "@obsidion/core/types"
-import { L1OperationConditionKind } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { decodeMigrationPayload } from "@obsidion/l1-contracts/migration_executor.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../src/services/migration/sourceGenerationRuntime.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
@@ -10,9 +10,7 @@ const DAI = addr("22")
 const RECIPIENT = addr("33")
 const DEST = addr("de")
 const EXECUTOR = addr("e1")
-const SUBSIDY = addr("5b")
 const COMMITMENT = new Fr(1234n).toString() as `0x${string}`
-const NOW = 10_000n
 
 const PLAIN_CALL: SourceExecutorCall = {
   executor: addr("9a"),
@@ -38,34 +36,7 @@ function source(calldata = "0xabcd", amount = "500"): SourceRefundRuntime {
   }
 }
 
-const route = {
-  executor: EXECUTOR,
-  subsidy: SUBSIDY,
-  payoutToken: DAI,
-  sourcePortal: PORTAL,
-  destinationPortal: DEST,
-  operationExecutor: addr("0e"),
-}
-const OPERATION_EXECUTOR_CODE = "0x6080604052"
-
-/** What the `MigrationExecutor` reports about itself. */
-const EXECUTOR_VIEW: Record<string, string> = {
-  SUBSIDY,
-  SOURCE_PORTAL: PORTAL,
-  DESTINATION_PORTAL: DEST,
-}
-
-const migration = () => {
-  const client = {
-    readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-      functionName in EXECUTOR_VIEW ? EXECUTOR_VIEW[functionName] : undefined,
-    ),
-    getBlock: vi.fn(async () => ({ number: 1n, timestamp: NOW, baseFeePerGas: 10n ** 9n })),
-    getGasPrice: vi.fn(async () => 2n * 10n ** 9n),
-    getCode: vi.fn(async () => OPERATION_EXECUTOR_CODE),
-  }
-  return { route, client: client as never, readContract: client.readContract }
-}
+const route = { executor: EXECUTOR, sourcePortal: PORTAL, destinationPortal: DEST }
 
 const note = { kind: "note" as const, ids: ["0x01"] }
 
@@ -75,7 +46,6 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     const runtime = frozenRuntimeFromSourceGeneration(plain)
     expect(runtime.identity).toBe("v5-identity")
     expect(runtime.migration).toBeUndefined()
-    expect(runtime.assertMigrationReady).toBeUndefined()
     await expect(runtime.candidates({ fresh: true })).resolves.toMatchObject({
       maxBatchAmount: 2583000000000000000000n,
     })
@@ -110,46 +80,44 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     expect(read).not.toHaveProperty("waiting")
   })
 
-  it("refunds an address through the generation's plain executor call", async () => {
-    const plain = source()
-    const built = await frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, 3n)
-    expect(plain.plainExecutorCall).toHaveBeenCalledWith(RECIPIENT, "3")
-    expect(plain.build).toHaveBeenCalledWith(note, PLAIN_CALL)
-    expect(built.amount).toBe(500n)
-    expect(built.operation.target.toString()).toBe(PORTAL)
-    expect(built.operation.payoutToken.toString()).toBe(DAI)
-    expect(built.operation.calldata).toEqual(Buffer.from("abcd", "hex"))
-    expect(built.operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
-  })
+  it.each([
+    ["with no route", undefined],
+    ["with a route present", route],
+  ])(
+    "refunds an address through the generation's plain executor call, with no tip, %s",
+    async (_, served) => {
+      const plain = source()
+      const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, served)
+      const built = await runtime.build(note, RECIPIENT)
+      expect(plain.plainExecutorCall).toHaveBeenCalledWith(RECIPIENT, "0")
+      expect(plain.build).toHaveBeenCalledWith(note, PLAIN_CALL)
+      expect(built).toEqual({ amount: 500n, call: { to: PORTAL, data: "0xabcd" } })
+    },
+  )
 
   it("refuses a commitment without a migration route", async () => {
     const plain = source()
     await expect(
-      frozenRuntimeFromSourceGeneration(plain).build(note, { recipientCommitment: COMMITMENT }, 0n),
+      frozenRuntimeFromSourceGeneration(plain).build(note, { recipientCommitment: COMMITMENT }),
     ).rejects.toThrow(/No migration route serves this source/)
     expect(plain.build).not.toHaveBeenCalled()
   })
 
-  it("checks on this side that the amount covers the tip", async () => {
+  it("refuses a refund that moves nothing", async () => {
     await expect(
-      frozenRuntimeFromSourceGeneration(source("0xabcd", "3")).build(note, RECIPIENT, 3n),
-    ).rejects.toThrow(/cannot cover its relayer tip/)
-    const plain = source()
-    await expect(
-      frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, -1n),
-    ).rejects.toThrow(/cannot cover its relayer tip/)
-    expect(plain.build).not.toHaveBeenCalled()
+      frozenRuntimeFromSourceGeneration(source("0xabcd", "0")).build(note, RECIPIENT),
+    ).rejects.toThrow(/moves nothing/)
   })
 
   it("refuses calldata or an executor call that is not hex", async () => {
     await expect(
-      frozenRuntimeFromSourceGeneration(source("abcd")).build(note, RECIPIENT, 3n),
-    ).rejects.toThrow(/malformed calldata/)
+      frozenRuntimeFromSourceGeneration(source("abcd")).build(note, RECIPIENT),
+    ).rejects.toThrow(/malformed refund call/)
     const plain = source()
     vi.mocked(plain.plainExecutorCall).mockResolvedValueOnce({ ...PLAIN_CALL, userPayload: "01" })
-    await expect(
-      frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT, 3n),
-    ).rejects.toThrow(/malformed executor call/)
+    await expect(frozenRuntimeFromSourceGeneration(plain).build(note, RECIPIENT)).rejects.toThrow(
+      /malformed executor call/,
+    )
     expect(plain.build).not.toHaveBeenCalled()
   })
 
@@ -158,23 +126,33 @@ describe("frozenRuntimeFromSourceGeneration", () => {
     const runtime = frozenRuntimeFromSourceGeneration(plain, () => {
       throw new Error("approval required")
     })
-    await expect(runtime.build(note, RECIPIENT, 3n)).rejects.toThrow("approval required")
+    await expect(runtime.build(note, RECIPIENT)).rejects.toThrow("approval required")
     expect(plain.build).not.toHaveBeenCalled()
   })
 })
 
 describe("frozenRuntimeFromSourceGeneration on a migration route", () => {
-  it("refunds an address through the plain executor with a route present, with no subsidy read", async () => {
+  it("refunds a commitment through the route's MigrationExecutor, with no tip", async () => {
     const plain = source()
-    const migrating = migration()
-    const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, migrating)
-    const built = await runtime.build(note, RECIPIENT, 3n)
+    const runtime = frozenRuntimeFromSourceGeneration(plain, undefined, route)
+    const built = await runtime.build(note, { recipientCommitment: COMMITMENT })
 
-    expect(plain.plainExecutorCall).toHaveBeenCalledWith(RECIPIENT, "3")
-    expect(vi.mocked(plain.build).mock.calls[0]![1]).toEqual(PLAIN_CALL)
-    expect(built.operation.target.toString()).toBe(PORTAL)
-    expect(built.operation.payoutToken.toString()).toBe(DAI)
-    expect(built.operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
-    expect(migrating.readContract).not.toHaveBeenCalled()
+    const [, executorCall] = vi.mocked(plain.build).mock.calls[0]!
+    expect(executorCall.executor).toBe(EXECUTOR)
+    const payload = decodeMigrationPayload(Buffer.from(executorCall.userPayload.slice(2), "hex"))
+    expect(payload.recipientCommitment.toString()).toBe(COMMITMENT)
+    expect(payload.relayerTip).toBe(0n)
+    expect(plain.plainExecutorCall).not.toHaveBeenCalled()
+    expect(built).toEqual({ amount: 500n, call: { to: PORTAL, data: "0xabcd" } })
+  })
+
+  it("refuses a commitment's refund that calls another contract than the old portal", async () => {
+    const plain = source()
+    const elsewhere = { ...route, sourcePortal: addr("77") }
+    await expect(
+      frozenRuntimeFromSourceGeneration(plain, undefined, elsewhere).build(note, {
+        recipientCommitment: COMMITMENT,
+      }),
+    ).rejects.toThrow(/does not call the route's source portal/)
   })
 })

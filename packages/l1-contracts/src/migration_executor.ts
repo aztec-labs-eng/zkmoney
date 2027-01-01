@@ -49,20 +49,6 @@ export function decodeMigrationPayload(payload: Buffer): MigrationPayload {
 }
 
 /**
- * The amount that the executor deposits into the new portal: the executor amount less the tip. Throws when the
- * executor rejects the migration: the tip is more than the executor amount, or nothing stays to migrate.
- */
-export function migratedAmount(executorAmount: bigint, relayerTip: bigint): bigint {
-  if (relayerTip > executorAmount) {
-    throw new Error(`Migration relayer tip ${relayerTip} exceeds the executor amount ${executorAmount}.`);
-  }
-  if (relayerTip === executorAmount) {
-    throw new Error('Migration leaves nothing to deposit into the new portal.');
-  }
-  return executorAmount - relayerTip;
-}
-
-/**
  * Build the executor call that routes a refund or a withdrawal of an old portal through `MigrationExecutor`. The
  * executor deposits the amount less `relayerTip` into the new portal under `recipientCommitment`.
  *

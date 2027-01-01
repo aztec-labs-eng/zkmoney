@@ -18,22 +18,18 @@ import { retryPricing, type RegistrationPricing } from "./registrationPricing"
 
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
-/**
- * The sweep fee while `enabled`, and the schedule too while `schedule`: undefined while unread.
- * `failed` says the fee's last read failed.
- */
+/** The row's fee while `enabled`, and the schedule too while `schedule`: undefined while unread. */
 export function useRegistrationPricing(
-  pricing: Pick<Session, "sweepFee" | "registrationSchedule">,
+  pricing: Pick<Session, "registrationRowFee" | "registrationSchedule">,
   enabled: boolean,
   schedule = false,
 ) {
-  const { sweepFee, registrationSchedule } = pricing
-  const fee = useStore(enabled ? sweepFee : UNREAD)
+  const { registrationRowFee, registrationSchedule } = pricing
+  const fee = useStore(enabled ? registrationRowFee : UNREAD)
   const amounts = useStore(enabled && schedule ? registrationSchedule : UNREAD)
   return {
-    sweepFee: valueIn(fee),
+    rowFee: valueIn(fee),
     schedule: valueIn(amounts),
-    failed: fee.status === "failed",
     retry: () => retryPricing(pricing),
   }
 }

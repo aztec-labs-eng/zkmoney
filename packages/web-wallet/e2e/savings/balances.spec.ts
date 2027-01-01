@@ -1,6 +1,6 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, signalledPolls, test, type Page } from "../support/test"
-import { pacedMiner } from "../support/chain"
+import { CHAIN_READ_POLL, pacedMiner, warpChainByDay } from "../support/chain"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -142,6 +142,12 @@ async function move(
   const claimed = async () =>
     (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
+  // A day's allowance pays two relays at the sandbox's L1 fees, so each move out opens a new day.
+  if (direction === "out") {
+    const today = await warpChainByDay()
+    // The wallet reads what is left of the allowance at the block it has synced to.
+    await expect.poll(() => syncedBlock(page), CHAIN_READ_POLL).toBeGreaterThanOrEqual(today)
+  }
   await navigateTo(page, "Savings")
   await page
     .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Wallet" })
@@ -187,6 +193,13 @@ async function move(
 }
 
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
+
+/** The block the wallet last read its balances at. */
+const syncedBlock = async (page: Page): Promise<number> =>
+  Math.max(
+    0,
+    ...(await readAccountRecords<{ anchor?: number }>(page, "balances")).map((b) => b.anchor ?? 0),
+  )
 
 /**
  * Runs in the page: Portfolio's figures and whether its total shows as syncing, at one instant.
@@ -330,11 +343,7 @@ function consoleLines(page: Page): string[] {
   const start = Date.now()
   page.on("console", (message) => {
     const line = message.text()
-    if (
-      /\[savings|\[runtime\]|\[transferEvents\]|\[boot\]|\[sipa/.test(
-        line,
-      )
-    )
+    if (/\[savings|\[runtime\]|\[transferEvents\]|\[boot\]|\[sipa/.test(line))
       lines.push(`${Date.now() - start}ms ${line}`)
   })
   return lines

@@ -33,8 +33,9 @@
 ARG NODE_IMAGE=node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
 
 # ── Stage 0: manifests ───────────────────────────────────────────────────────
-# vendor/oxide/yarn-project/* are listed in pnpm-workspace.yaml; their
-# package.json files MUST land in /repo for pnpm install to walk the workspace.
+# vendor/oxide/yarn-project/* and vendor/aztec-relay/yarn-project/* are listed in
+# pnpm-workspace.yaml; their package.json files MUST land in /repo for pnpm install
+# to walk the workspace.
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
 #
@@ -46,7 +47,7 @@ COPY . .
 RUN mkdir -p /repo \
  && cp pnpm-lock.yaml pnpm-workspace.yaml package.json /repo/ \
  && if [ -d patches ]; then cp -r patches /repo/; fi \
- && find packages vendor/oxide -name 'package.json' \
+ && find packages vendor/oxide vendor/aztec-relay -name 'package.json' \
       -not -path '*/node_modules/*' \
       -not -path '*/dist/*' \
       -not -path '*/dest/*' \
@@ -154,8 +155,11 @@ COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web
 
+# @obsidion/aztec-relay-build stays out: @obsidion/l1-contracts needs the vendored aztec-relay
+# build only for its Foundry tests, and neither service imports an @aztec-relay/* package.
 RUN pnpm --filter '@obsidion/account-service^...' --filter '@obsidion/zkmoney-api^...' \
-    --filter '!@oxide/*' -r --if-present run build
+    --filter '!@oxide/*' --filter '!@aztec-relay/*' --filter '!@obsidion/aztec-relay-build' \
+    -r --if-present run build
 
 COPY packages/backend/account-service packages/backend/account-service
 COPY packages/backend/zkmoney-api packages/backend/zkmoney-api

@@ -1,4 +1,5 @@
-/** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
+/** What the chain says of a registration's fee: one read per session, made once something asks. */
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import type { PricingReads, QueryEntry, QueryFactory } from "@obsidion/front-core/headless"
 import { reportShortAsk, type AskRules } from "../../registration/registrationAsk"
@@ -6,9 +7,10 @@ import { reportShortAsk, type AskRules } from "../../registration/registrationAs
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 
 export interface RegistrationPricing {
-  sweepFee: QueryEntry<bigint>
-  /** Null where the deployment takes no registration by deposit: it prices zero, or its fee is
-   *  under the sweep fee, so no balance at the address would fund the sweep. */
+  /** What the forwarding table's row demands of a committed fee. Only recovery judges by it. */
+  registrationRowFee: QueryEntry<bigint>
+  /** Null where the deployment takes no registration by deposit: its fee is under what every
+   *  registration pays. */
   registrationSchedule: QueryEntry<RegistrationSchedule | null>
 }
 
@@ -18,20 +20,23 @@ export function registrationPricing(
   reads: PricingReads,
   rules: AskRules,
 ): RegistrationPricing {
-  const sweepFee = query<[], bigint>("sweepFee", { load: () => reads.sweepFee(), retry: BACKOFF })()
+  const registrationRowFee = query<[], bigint>("registrationRowFee", {
+    load: () => reads.rowFee(),
+    retry: BACKOFF,
+  })()
   const registrationSchedule = query<[], RegistrationSchedule | null>("registrationSchedule", {
-    load: async (signal) => {
-      const [read, fee] = await Promise.all([reads.schedule(), sweepFee.read(signal)])
+    load: async () => {
+      const read = await reads.schedule()
       reportShortAsk(rules, read)
-      return (read.min === 0n && read.fee === 0n) || read.fee < fee ? null : read
+      return read.fee < REGISTRATION_SWEEP_FEE ? null : read
     },
     retry: BACKOFF,
   })()
-  return { sweepFee, registrationSchedule }
+  return { registrationRowFee, registrationSchedule }
 }
 
 /** Reads a failed price again now, ahead of its backoff. */
 export function retryPricing(pricing: RegistrationPricing): void {
-  for (const r of [pricing.sweepFee, pricing.registrationSchedule])
+  for (const r of [pricing.registrationRowFee, pricing.registrationSchedule])
     if (r.get().status === "failed") r.refresh()
 }

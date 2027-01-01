@@ -22,8 +22,8 @@
 #
 #   toolchain (beside deps) ── contracts, oxide-build
 #
-# oxide-build (the vendored oxide packages, rebuilt only when the pin moves) and contracts are what e2e-runtime builds
-# from, so it never waits on the workspace's own builds (web-deps).
+# oxide-build (the vendored oxide and aztec-relay packages, rebuilt only when a pin moves) and contracts are what
+# e2e-runtime builds from, so it never waits on the workspace's own builds (web-deps).
 #
 # Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
 # built and never rebuilds or deletes it.
@@ -101,7 +101,7 @@ web-deps: contracts oxide-build
 app-builds: web-deps
 	$(call build,$@,app_builds)
 
-# @oxide/noir-contracts.js and the resolver's and relayer's runtime copies.
+# @oxide/noir-contracts.js, aztec-relay's relayer, and the resolver's and relayer's runtime copies.
 e2e-runtime: contracts oxide-build
 	$(call build,$@,e2e_runtime)
 

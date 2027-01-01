@@ -5,6 +5,7 @@
 //
 //   node cache_to_allocs.mjs <cache-file> <allocs-out.json> <env-out.json>
 import { readFileSync, writeFileSync } from 'node:fs';
+import { zstdDecompressSync } from 'node:zlib';
 
 const [cachePath, allocsPath, envPath] = process.argv.slice(2);
 if (!cachePath || !allocsPath || !envPath) {
@@ -12,7 +13,10 @@ if (!cachePath || !allocsPath || !envPath) {
   process.exit(1);
 }
 
-const cache = JSON.parse(readFileSync(cachePath, 'utf8'));
+// Foundry writes the cache as JSON, plain or zstd-compressed.
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+const raw = readFileSync(cachePath);
+const cache = JSON.parse((raw.subarray(0, 4).equals(ZSTD_MAGIC) ? zstdDecompressSync(raw) : raw).toString('utf8'));
 
 // forge-std's cheatcode + console pseudo-accounts leak into the cache (the cheatcode address holds the test-failed
 // flag); loading them would clobber live cheatcode state.

@@ -51,24 +51,25 @@ module "accounts" {
   existingAccountFactory = each.value.existing.accountFactory
 }
 
-# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. Every deployment has one.
+# Fees. The fee converter, whose jar each forwarding table pays, and the fee splitter that it pays. Every deployment has one.
 module "fees" {
   source = "../modules/fees"
   for_each = var.fees
   mixer = each.value.mixer
-  owner = var.portalOwner
   registry = var.registryAddress
   rollupVersion = var.rollupVersion
   rollup = each.value.rollup
   fundedFpcBeneficiary = each.value.fundedFpcBeneficiary
   feeAssetAddress = each.value.feeAssetAddress
   feeAssetCodeHash = each.value.feeAssetCodeHash
-  minFundableBalance = each.value.minFundableBalance
-  amountPerPeriod = each.value.amountPerPeriod
-  period = each.value.period
-  idleTimeout = each.value.idleTimeout
-  activeUntil = each.value.activeUntil
-  reserve = each.value.reserve
+  relayBps = each.value.relayBps
+  relayVaultAddress = each.value.relayVaultAddress
+  relayVaultCodeHash = each.value.relayVaultCodeHash
+  relayExecutorAddress = each.value.relayExecutorAddress
+  relayExecutorCodeHash = each.value.relayExecutorCodeHash
+  oxideWithdrawerAddress = each.value.oxideWithdrawerAddress
+  oxideWithdrawerCodeHash = each.value.oxideWithdrawerCodeHash
+  relayLedger = each.value.relayLedger
   feeJarFactoryAddress = each.value.feeJarFactoryAddress
   feeJarFactoryCodeHash = each.value.feeJarFactoryCodeHash
   ethUsdFeedAddress = each.value.ethUsdFeedAddress

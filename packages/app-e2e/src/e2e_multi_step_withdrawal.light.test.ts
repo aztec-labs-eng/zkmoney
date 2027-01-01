@@ -3,11 +3,10 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
+import type { WithdrawOperation } from '@oxide/oxide-client/l2_operations.js';
 
 import { buildMultiStepWithdrawal } from '@obsidion/app-client/executors/multi_step_withdrawal.js';
 import { recordUpdateCalls } from '@obsidion/app-client/record_update.js';
-import { finalizationRequestOf } from '@obsidion/app-client/withdrawal_finalization_request.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
 import { EntryPointAbi } from '@obsidion/l1-contracts/abis/EntryPoint.js';
 import { MintableTokenAbi, MintableTokenBytecode } from '@obsidion/l1-contracts/abis/MintableToken.js';
@@ -45,10 +44,10 @@ import {
   handleOps,
   packU128LimbsToBytes32,
 } from '@obsidion/l1-contracts/entrypoint.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { adapters, withdrawalRoute } from '@obsidion/l1-contracts/multi_step/index.js';
 import { readAccountMetadataRegistry } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
+import { withdrawalGasLimit } from '@obsidion/l1-contracts/relay_gas.js';
 import {
   type Address,
   type Hex,
@@ -61,32 +60,32 @@ import {
 } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { SECP256K1_G, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
-import { deploy, waitForL1 } from './test_utils/l1/l1.js';
+import { FEE_JAR, deploy, waitForL1 } from './test_utils/l1/l1.js';
+import { SECP256K1_G, deployNamedAccount } from './test_utils/l1/named_account.js';
 import { passkeySignature } from './test_utils/l1/smart_account.js';
 import { DOMAIN_OWNER } from './test_utils/migration/metadata_migration.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
+import { RelayHarness } from './test_utils/relay/relay_harness.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
-import { type WithdrawalRelayer, depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
+import { type RoutedEnclave, startRoutedEnclave } from './test_utils/tee/routed_enclave.js';
 import { P256_N, hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
 
 const AMOUNT = 1_000n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-// The relayer's payout. It clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
-const RELAYER_TIP = 100n * 10n ** 18n;
+/** What each withdrawal pays the fee jar. */
 const FEE_POOL_CUT = 5n * 10n ** 18n;
 const CAROL_DAI = 20n * 10n ** 18n;
-const REMAINDER = AMOUNT - PROVER_TIP - RELAYER_TIP - FEE_POOL_CUT - CAROL_DAI;
+const REMAINDER = AMOUNT - PROVER_TIP - FEE_POOL_CUT - CAROL_DAI;
 /** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
 const USDT_RATE = 99n * 10n ** 4n;
 const USDT_OUT = (REMAINDER * USDT_RATE) / 10n ** 18n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 6n;
-/** The amount of a withdrawal that routes no token: the tips, so nothing remains. */
-const TIPS = PROVER_TIP + RELAYER_TIP;
+/** The amount of a withdrawal that routes no token: the prover tip and the fee, so nothing remains. */
+const FEES = PROVER_TIP + FEE_POOL_CUT;
 const PASSKEY_A = hashToScalar('multi-step-passkey-a', P256_N);
 const PASSKEY_B = hashToScalar('multi-step-passkey-b', P256_N);
 /** The rollup's L1 has no P256 precompile, so the verification runs P256 in Solidity. */
@@ -94,12 +93,13 @@ const USER_OP_GAS = 400_000n;
 
 const BOB = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const CAROL = EthAddress.fromString(`0x${'ca201'.padStart(40, '0')}`);
-const FEE_POOL = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_multi_step_withdrawal', () => {
   let rollupSetup: LightRollupSetup;
   let portal: Portal;
+  let enclave: RoutedEnclave;
+  let relay: RelayHarness;
   let alice: AztecAddress;
   let newL2Address: AztecAddress;
   let l1Client: ExtendedViemWalletClient;
@@ -117,125 +117,87 @@ describe('e2e_multi_step_withdrawal', () => {
       transport: http(getL1RpcUrl(rollupSetup)),
       ccipRead: false,
     });
-    // The tests deposit `AMOUNT`, then `TIPS`.
-    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT + TIPS });
+    // The relayer gets each release's finalization signature from the enclave whose keys the portal registers.
+    enclave = await startRoutedEnclave();
+    // The tests deposit `AMOUNT`, then `FEES`.
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT + FEES, signer: enclave.signer });
+    relay = await RelayHarness.start(rollupSetup, { enclaveUrl: enclave.url });
     dai = portal.token.address;
   }, TIMEOUT);
 
-  afterAll(() => rollupSetup.teardown());
+  afterAll(async () => {
+    await relay?.stop();
+    enclave?.stop();
+    await rollupSetup?.teardown();
+  });
 
   it(
-    'finalizes a multi-step withdrawal through the relayer, swapping the remainder on Curve',
+    'releases a multi-step withdrawal through the relayer, swapping the remainder on Curve',
     async () => {
       const l1 = await deployExecutorAndCurvePool();
-      const { contract: broadcaster } = await BroadcasterContract.deploy(
-        rollupSetup.context.wallet,
-        await getBroadcasterArtifact(),
-      ).send({
-        from: alice,
-      });
-      const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
-      try {
-        await depositToAlice(rollupSetup, portal, AMOUNT);
+      await portal.depositAndStore(alice, AMOUNT);
 
-        // Alice wants a fixed amount of DAI for Carol, and the rest swapped to USDT on Curve for Bob.
-        const compiledRoute = withdrawalRoute({ token: dai })
-          .fixed(CAROL_DAI, lane => lane.to(CAROL.toString()))
-          .remainder(lane =>
-            lane
-              .step(l1.steps.curve.exchange({ pool: l1.pool, from: dai, to: l1.usdt.address, minOut: USDT_OUT }))
-              .to(BOB.toString()),
-          );
-        const { operation } = buildMultiStepWithdrawal({
-          from: alice,
-          executor: EthAddress.fromString(l1.executor),
-          amount: AMOUNT,
-          proverTip: PROVER_TIP,
-          relayerTip: RELAYER_TIP,
-          feePoolCut: { amount: FEE_POOL_CUT, beneficiary: FEE_POOL },
-          compiledRoute,
-          recoveryAccount: RECOVERY_ACCOUNT,
-          finalizationRequestBroadcastParams: {
-            broadcaster,
-            portal: portal.portal.address,
-            payoutToken: EthAddress.fromString(dai),
-          },
-        });
-        // One L2 tx initiates the withdrawal and broadcasts its finalization request.
-        const { receipt, withdrawals } = await portal.prebuiltOps(operation).submit(alice);
-        const { operationId } = finalizationRequestOf(
-          { broadcaster, portal: portal.portal.address, payoutToken: EthAddress.fromString(dai) },
-          withdrawals[0].finalizationData,
-          receipt.txHash,
+      // Alice wants a fixed amount of DAI for Carol, and the rest swapped to USDT on Curve for Bob.
+      const compiledRoute = withdrawalRoute({ token: dai })
+        .fixed(CAROL_DAI, lane => lane.to(CAROL.toString()))
+        .remainder(lane =>
+          lane
+            .step(l1.steps.curve.exchange({ pool: l1.pool, from: dai, to: l1.usdt.address, minOut: USDT_OUT }))
+            .to(BOB.toString()),
         );
+      const { operation } = buildMultiStepWithdrawal({
+        from: alice,
+        executor: EthAddress.fromString(l1.executor),
+        amount: AMOUNT,
+        proverTip: PROVER_TIP,
+        relayerTip: 0n,
+        feePoolCut: { amount: FEE_POOL_CUT, beneficiary: FEE_JAR },
+        compiledRoute,
+        recoveryAccount: RECOVERY_ACCOUNT,
+      });
 
-        await waitForRelayerToFinalize(relayer, operationId);
-        await assertEveryoneWasPaid(l1, relayer);
-      } finally {
-        await relayer.stop();
-      }
+      await burnAndRelease(operation);
+      await assertEveryoneWasPaid(l1);
     },
     TIMEOUT,
   );
 
   it(
-    'finalizes a multi-step withdrawal of the tips that adds a passkey to the OxideAccount of Alice and repoints its record',
+    'releases a multi-step withdrawal of the fees that adds a passkey to the OxideAccount of Alice and repoints its record',
     async () => {
       const l1 = await deployExecutorAndUserOpAdapters();
       const named = await deployNamedAccountWithPasskeyA();
       const { account, registry } = named;
-      const { contract: broadcaster } = await BroadcasterContract.deploy(
-        rollupSetup.context.wallet,
-        await getBroadcasterArtifact(),
-      ).send({
+      const before = { portal: await portal.getPortalBalance(), feeJar: await portal.getPublicTokenBalance(FEE_JAR) };
+      await portal.depositAndStore(alice, FEES);
+
+      // Passkey A signs the op, and the route checks the record after it.
+      const keyB = privateR1KeyToPublicKey(PASSKEY_B);
+      const newRecord: UserRecordArg = { ...named.record, l2Address: newL2Address.toString() as Hex };
+      const recordRead = {
+        address: registry,
+        abi: AccountMetadataRegistryAbi,
+        functionName: 'getUserRecord',
+        args: [account],
+      } as const;
+      const op = await addKeyAndRepointOp(named, keyB, newRecord);
+      const compiledRoute = withdrawalRoute({ token: dai })
+        .call(lane => lane.step(l1.steps.userOp.handle(op)).end(l1.steps.check.holds(recordRead, newRecord)))
+        .noRemainder();
+      const { operation } = buildMultiStepWithdrawal({
         from: alice,
+        executor: EthAddress.fromString(l1.executor),
+        amount: FEES,
+        proverTip: PROVER_TIP,
+        relayerTip: 0n,
+        feePoolCut: { amount: FEE_POOL_CUT, beneficiary: FEE_JAR },
+        compiledRoute,
+        recoveryAccount: RECOVERY_ACCOUNT,
       });
-      const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
-      try {
-        const portalBalanceBefore = await portal.getPortalBalance();
-        await depositToAlice(rollupSetup, portal, TIPS);
 
-        // Passkey A signs the op, and the route checks the record after it.
-        const keyB = privateR1KeyToPublicKey(PASSKEY_B);
-        const newRecord: UserRecordArg = { ...named.record, l2Address: newL2Address.toString() as Hex };
-        const recordRead = {
-          address: registry,
-          abi: AccountMetadataRegistryAbi,
-          functionName: 'getUserRecord',
-          args: [account],
-        } as const;
-        const op = await addKeyAndRepointOp(named, keyB, newRecord);
-        const compiledRoute = withdrawalRoute({ token: dai })
-          .call(lane => lane.step(l1.steps.userOp.handle(op)).end(l1.steps.check.holds(recordRead, newRecord)))
-          .noRemainder();
-        const { operation } = buildMultiStepWithdrawal({
-          from: alice,
-          executor: EthAddress.fromString(l1.executor),
-          amount: TIPS,
-          proverTip: PROVER_TIP,
-          relayerTip: RELAYER_TIP,
-          feePoolCut: { amount: 0n, beneficiary: FEE_POOL },
-          compiledRoute,
-          recoveryAccount: RECOVERY_ACCOUNT,
-          finalizationRequestBroadcastParams: {
-            broadcaster,
-            portal: portal.portal.address,
-            payoutToken: EthAddress.fromString(dai),
-          },
-        });
-        const { receipt, withdrawals } = await portal.prebuiltOps(operation).submit(alice);
-        const { operationId } = finalizationRequestOf(
-          { broadcaster, portal: portal.portal.address, payoutToken: EthAddress.fromString(dai) },
-          withdrawals[0].finalizationData,
-          receipt.txHash,
-        );
-
-        await waitForRelayerToFinalize(relayer, operationId);
-        await assertKeyAddedAndNoTokenLeft(l1, account, op.nonce, keyB, portalBalanceBefore);
-        await assertRecordRepointed(named, newRecord);
-      } finally {
-        await relayer.stop();
-      }
+      await burnAndRelease(operation);
+      await assertKeyAddedAndNoTokenLeft(l1, account, op.nonce, keyB, before);
+      await assertRecordRepointed(named, newRecord);
     },
     TIMEOUT,
   );
@@ -294,12 +256,7 @@ describe('e2e_multi_step_withdrawal', () => {
       accountFactory,
     );
     const { bootstrap, owner: account } = await deployNamedAccount(l1Client, publicClient, {
-      contracts: {
-        nameRegistry,
-        accountMetadataRegistry: registry,
-        registrationSIPAFactory: rollupSetup.registrationSIPAFactory.toString() as Address,
-        accountFactory,
-      },
+      contracts: { nameRegistry, accountFactory },
       domainOwner: DOMAIN_OWNER,
       nonce: 0n,
       name: 'multistep.oxide.eth',
@@ -354,34 +311,49 @@ describe('e2e_multi_step_withdrawal', () => {
     return op;
   }
 
-  /** The relayer finalizes the request, which waits on its message in the Outbox. */
-  async function waitForRelayerToFinalize(relayer: WithdrawalRelayer, operationId: Hex) {
-    const discovered = await relayer.waitForOperation(operationId);
-    expect(discovered.target.equals(portal.portal.address)).toBe(true);
-    expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
-    await relayer.waitForOperation(operationId, row => row.status === 'executed');
+  /**
+   * One L2 tx burns `operation` and asks for its release, which waits for the proof of the burn's message. Returns when
+   * the relayer has released it.
+   */
+  async function burnAndRelease(operation: WithdrawOperation) {
+    const { receipt, requestId } = await relay.burnWithRelease(portal, operation, {
+      // Neither route is one of the measured releases.
+      gasLimit: withdrawalGasLimit(undefined),
+      feeJar: FEE_JAR,
+    });
+    await rollupSetup.waitForReceiptProven(receipt);
+    await relay.waitForExecution(requestId);
   }
 
-  /** The tip, the fee pool cut, Carol's DAI and Bob's USDT were paid, and nothing stayed behind. */
-  async function assertEveryoneWasPaid({ executor, curveAdapter, usdt }: L1Side, relayer: WithdrawalRelayer) {
-    expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(RELAYER_TIP);
-    expect(await portal.getPublicTokenBalance(FEE_POOL)).toBe(FEE_POOL_CUT);
+  /** No call paid the relayer, and the contracts that the release ran through kept nothing. */
+  async function assertTheRelayKeptNoToken() {
+    for (const address of [relay.relayerAddress, relay.executor, relay.withdrawer]) {
+      expect(await portal.getPublicTokenBalance(EthAddress.fromString(address))).toBe(0n);
+    }
+  }
+
+  /** The fee, Carol's DAI and Bob's USDT were paid, and nothing stayed behind. */
+  async function assertEveryoneWasPaid({ executor, curveAdapter, usdt }: L1Side) {
+    expect(await portal.getPublicTokenBalance(FEE_JAR)).toBe(FEE_POOL_CUT);
     expect(await portal.getPublicTokenBalance(CAROL)).toBe(CAROL_DAI);
     expect(await usdt.read.balanceOf([BOB.toString()])).toBe(USDT_OUT);
     expect(await portal.getPublicTokenBalance(BOB)).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(curveAdapter))).toBe(0n);
-    expect(await portal.getPublicTokenBalance(relayer.executor)).toBe(0n);
+    await assertTheRelayKeptNoToken();
     expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
   }
 
-  /** The account got key B and no token, the op's nonce key advanced, key 0 did not, and only the prover tip stayed. */
+  /**
+   * The account got key B and no token, the op's nonce key advanced, key 0 did not, the fee jar got the fee, and only
+   * the prover tip stayed.
+   */
   async function assertKeyAddedAndNoTokenLeft(
     { executor, userOpAdapter }: L1UserOpSide,
     account: Address,
     nonce: bigint,
     keyB: R1PublicKeyArg,
-    portalBalanceBefore: bigint,
+    before: { portal: bigint; feeJar: bigint },
   ) {
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(account))).toBe(0n);
     const keys = await getAuthKeys(publicClient, account);
@@ -392,7 +364,9 @@ describe('e2e_multi_step_withdrawal', () => {
     expect(await entryPoint.read.getNonce([account, 0n])).toBe(1n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(userOpAdapter))).toBe(0n);
-    expect(await portal.getPortalBalance()).toBe(portalBalanceBefore + PROVER_TIP);
+    await assertTheRelayKeptNoToken();
+    expect(await portal.getPublicTokenBalance(FEE_JAR)).toBe(before.feeJar + FEE_POOL_CUT);
+    expect(await portal.getPortalBalance()).toBe(before.portal + PROVER_TIP);
   }
 
   /** The record is `newRecord`, and the name portal notified its L2 address once. */

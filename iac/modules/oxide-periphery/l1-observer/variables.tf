@@ -55,7 +55,7 @@ variable "migration_subsidy_low_tokens" {
 }
 
 variable "fpc_funder_bounty_tokens" {
-  description = "FPC funder caller bounty, in tokens, at or above which a conversion is clearly profitable for the relayer."
+  description = "FPC funder caller bounty, in tokens, at or above which a conversion is clearly profitable for a caller."
   type        = number
 }
 
@@ -105,6 +105,24 @@ variable "check_failure_minutes" {
   description = "Window, in minutes, in which the failed observer checks are counted for the check alarm."
   type        = number
   default     = 30
+}
+
+variable "relay_balance_low_tokens" {
+  description = "Relay balance of a label's ClaimFPC in the relay ledger, in AZTEC, below which the relay balance alarm is active. The default is two days of relay spend at recent traffic, 1,400 AZTEC a day, on top of the 30,000 AZTEC that the registration rail leaves to the other rails. Sponsored sign-ups stop at that floor, so keep the threshold above it."
+  type        = number
+  default     = 33000
+}
+
+variable "fee_juice_low_tokens" {
+  description = "Fee juice of a label's ClaimFPC, in AZTEC, below which the fee juice alarm is active. The default is three days of fees at recent traffic, 390 AZTEC a day. The ClaimFPC is seeded with 5,000."
+  type        = number
+  default     = 1200
+}
+
+variable "relay_request_stuck_seconds" {
+  description = "Age of the oldest pending relay request that needs no proof, in seconds, above which the stuck request alarm is active. The default is one hour: a relayer runs such a request once its L2 block is proposed."
+  type        = number
+  default     = 3600
 }
 
 variable "permissions_boundary_arn" {

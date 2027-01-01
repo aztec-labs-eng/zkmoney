@@ -566,7 +566,11 @@ describe("startOxideRegistrationSession", () => {
     expect(out).toMatchObject({ sipaAddress: SIPA, depositToken: FEE_TOKEN, broadcastOwed: true })
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
     expect(out.payload.r1Install.keys).toMatchObject([{ key: R1KEY }])
-    expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
+    expect(signDomain).toHaveBeenCalledWith({
+      nameHash: expect.any(String),
+      userAddress: OWNER,
+      nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+    })
     expect(await at(SIPA)).toMatchObject({
       phase: "awaiting_deposit",
       fee: "1",

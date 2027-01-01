@@ -211,7 +211,6 @@ describe("ticketSplitQuote", () => {
       amount: (20n * DAI).toString(),
     },
     schedule: { fee: 2n * DAI, min: 3n * DAI },
-    sweepFee: DAI,
     proverTip: DAI / 2n,
     withdrawalFee: DAI / 4n,
     beforePasskey: false,
@@ -220,9 +219,9 @@ describe("ticketSplitQuote", () => {
 
   it("splits the whole note into the tag's price, the fees and what the person receives", () => {
     const quote = ticketSplitQuote(read)
-    expect(quote).toMatchObject({ covers: true, tagFee: DAI, provingFee: DAI / 2n })
+    expect(quote).toMatchObject({ covers: true, tagFee: (3n * DAI) / 2n, provingFee: DAI / 2n })
     const { youReceive, returned, tagFee, networkFee, provingFee } = quote!
-    expect(youReceive! + returned + tagFee! + networkFee + provingFee).toBe(20n * DAI)
+    expect(youReceive! + returned + tagFee + networkFee + provingFee).toBe(20n * DAI)
   })
 
   it("quotes nothing while a figure is missing", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
+import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
 import {
   registrationTransition,
   type RegistrationEvent,
-  type PendingRegistrationRecord,
   type RegistrationStart,
 } from "../../../src/engine/registration/registrationTransition"
 
@@ -69,6 +69,7 @@ const events: Record<string, RegistrationEvent> = {
   "started": { type: "started", record: START, terms: { deadline: 2 }, route: "invite" },
   "restored": { type: "restored", record: START },
   "replaced": { type: "replaced" },
+  "renewed": { type: "renewed" },
   "funded": { type: "funded", fundingTxHash: TX },
   "swept": { type: "swept", txHash: TX },
   "fundingSubmitted": { type: "fundingSubmitted", tx: { txHash: TX, at: NOW } },
@@ -103,6 +104,7 @@ const OPEN: Record<string, string> = {
   // A restore never replaces a record this browser holds.
   "restored": "-",
   "replaced": "replaced endTime",
+  "renewed": "replaced endTime,retiredAt",
   "funded": "funded firstFundedAt,fundedAt,fundingTxHash",
   "swept": "funded firstFundedAt,fundedAt,sweepTxHash,sweptAt",
   "fundingSubmitted": "awaiting_deposit submittedFunding",
@@ -128,10 +130,11 @@ const OPEN: Record<string, string> = {
   "derivedHere": "-",
 }
 
-/** A funded record keeps its custody: abandon, fund and lapse no longer apply. */
+/** A funded record keeps its custody: abandon, renew, fund and lapse no longer apply. */
 const FUNDED: Record<string, string> = {
   ...OPEN,
   started: "funded terms",
+  renewed: "-",
   funded: "-",
   swept: "funded sweepTxHash,sweptAt",
   fundingSubmitted: "funded submittedFunding",
@@ -183,8 +186,15 @@ const table: Record<string, Record<string, string>> = {
   failed: closed("failed_terminal", "failed_terminal notice"),
   recovery: closed("confirmed", "confirmed notice", "notice,"),
   replaced: closed("replaced", "-"),
-  // The derivation that lands here again clears the stamp; another miss keeps the first one.
-  retired: { ...FUNDED, derivedElsewhere: "-", derivedHere: "funded retiredAt" },
+  // The derivation that lands here again clears the stamp; another miss keeps the first one. A
+  // sweep, or the name it registered, clears it too: the address was not stranded.
+  retired: {
+    ...FUNDED,
+    "swept": "funded retiredAt,sweepTxHash,sweptAt",
+    "closed confirmed": "confirmed endTime,retiredAt",
+    "derivedElsewhere": "-",
+    "derivedHere": "funded retiredAt",
+  },
 }
 
 const recordOf = (state: string) =>

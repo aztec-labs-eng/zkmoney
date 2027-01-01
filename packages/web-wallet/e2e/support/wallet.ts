@@ -31,8 +31,11 @@ export async function navigateTo(page: Page, label: string) {
   // reaches only through the Wallet page's own actions.
   if (["Deposit", "Send", "Withdraw"].includes(label)) {
     await navigateTo(page, phone ? "Wallet" : "Payments")
-    await page
-      .getByTestId(phone ? "wallet" : "payments")
+    // Above the list, the card "Send to an app, card or wallet" opens a withdrawal.
+    const actions = phone
+      ? page.getByTestId("wallet")
+      : page.getByTestId("payments").getByRole("list", { name: "Other payment types" })
+    await actions
       .getByRole("button", { name: new RegExp(`^${label}\\b`) })
       .first()
       .click()
@@ -270,6 +273,33 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 }
 
 /**
+ * Pay `tag` by @tag from the top-bar search: resolve, add as a contact, send `amount` dollars, or
+ * the whole balance.
+ */
+export async function sendToTag(page: Page, tag: string, amount?: number) {
+  // The row is a live Registry resolution the first time ("Not a contact" — picking it saves the
+  // contact) and a saved contact after that: a wiped browser re-adopts past recipients from its own
+  // Transfer events on rescan. Either row opens their chat.
+  await page.getByLabel("Search @tag").fill(tag)
+  await page
+    .getByRole("region", { name: "Contact search results" })
+    .getByText(`@${tag}`, { exact: true })
+    .click({ timeout: 60_000 })
+  await expect(page.getByText(`@${tag}`).first()).toBeVisible({ timeout: 30_000 })
+
+  // Send: the amount, then the passkey. The screen hands off at the passkey ceremony, so the proof
+  // and the mine happen with no UI attached and the assertions that follow are on state, not on a
+  // spinner.
+  await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click()
+  if (amount === undefined) await page.getByRole("button", { name: "Max", exact: true }).click()
+  else await page.getByLabel("Amount", { exact: true }).fill(String(amount))
+  await page.getByLabel("Add note (optional)").fill("e2e dinner")
+  const send = page.getByRole("dialog").getByRole("button", { name: "Send money" })
+  await expect(send).toBeEnabled({ timeout: 120_000 })
+  await send.click()
+}
+
+/**
  * Wait until the broadcast of `sipa` landed. The wallet broadcasts an address once it sees funds at
  * it, on a sponsored L2 transaction, so this mines while it waits.
  */
@@ -315,8 +345,8 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
 
   await fundSipaAddress(sipa, tokens * 10n ** 18n)
-  // The screen watches L1 and says when it sees the transfer, but the relayer sweeps the address
-  // on a shorter cycle than that poll, so the balance, not the sheet, is the signal to wait on.
+  // The screen says when it sees the transfer; the sweep it then requests has yet to land, so the
+  // balance, not the sheet, is the signal to wait on.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
@@ -338,6 +368,10 @@ export async function recoverFromSettings(
   const form = page.getByRole("dialog", { name: "Recover a deposit token" })
   await form.getByLabel("Deposit address").fill(sipa)
   await form.getByLabel("Token address").fill(token)
-  if (opts?.previousVersion) await form.getByRole("switch").click()
+  if (opts?.previousVersion)
+    await form
+      .locator(".zkm-settings-row", { hasText: "This address is from before v6" })
+      .getByRole("switch")
+      .click()
   await form.getByRole("button", { name: "Continue" }).click()
 }

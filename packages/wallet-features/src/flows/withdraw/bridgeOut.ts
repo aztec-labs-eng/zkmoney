@@ -49,6 +49,7 @@ type BridgeLegArgs = BridgeOutChoice & {
   from: AztecAddress
   amount: bigint
   recipient: Address
+  /** What the release pays the fee jar for a faster withdrawal, on top of the quote's fee. */
   proverTip?: bigint
   recoverer: SwapRecoverer
 }
@@ -67,9 +68,10 @@ export async function planBridgeLeg(
 }
 
 /**
- * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar, converts the
- * DAI and deposits it to Across, refunding the escrow `recoverer` opens. The conversion's floor and
- * Across's fee are the quote's, so the route lands the recorded `minReceived`.
+ * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar its fee and
+ * `proverTip`, converts the DAI and deposits it to Across, refunding the escrow `recoverer` opens.
+ * The conversion's floor and Across's fee are the quote's, so the route lands the recorded
+ * `minReceived`.
  */
 function executorBridgeLeg(
   deployment: Parameters<typeof buildExecutorBridgeOut>[0],
@@ -79,24 +81,18 @@ function executorBridgeLeg(
   if (!route) throw new WalletError("invariant", "Across has no route there")
   const { quote } = args
   const proverTip = args.proverTip ?? 0n
-  const relayerTip = quote.tip.relayerTip
+  const fee = quote.withdrawalFee + proverTip
   const nonce = Fr.random().toString() as Hex
   const built = buildExecutorBridgeOut(deployment, {
     token: args.token,
     chainId: args.chain.chainId,
     recipient: args.recipient,
     acrossFee: quote.acrossFee,
-    conversionMinOut: stableConversionMinOut({
-      amount: args.amount,
-      proverTip,
-      fee: quote.withdrawalFee,
-      relayerTip,
-    }),
+    conversionMinOut: stableConversionMinOut({ amount: args.amount, proverTip: 0n, fee }),
     from: args.from,
     amount: args.amount,
-    proverTip,
-    relayerTip,
-    fee: quote.withdrawalFee,
+    proverTip: 0n,
+    fee,
     recovery: {
       account: args.recoverer.account,
       salt: deriveExecutorRecoverySalt(args.recoverer.secret, nonce),
@@ -104,9 +100,13 @@ function executorBridgeLeg(
     nonce,
   })
   return {
-    multiStep: { operation: built.operation, executor: deployment.executor },
+    multiStep: {
+      operation: built.operation,
+      executor: deployment.executor,
+      measured: built.measured,
+    },
     fee: quote.withdrawalFee,
-    releaseTip: relayerTip,
+    proverTip,
     record: {
       swapOutput: args.token,
       swapOutputDecimals: route.acrossOutputTokenDecimals,
@@ -117,7 +117,6 @@ function executorBridgeLeg(
         minReceived: quote.minReceived.toString(),
         acrossFee: quote.acrossFee.toString(),
         nonce,
-        relayerTip: relayerTip.toString(),
         executor: deployment.executor.address as Address,
         refundTo: bridgeRefundEscrowAddress(built.refundEscrow),
         refundEscrow: built.refundEscrow,
@@ -172,7 +171,6 @@ export function submitBridgeOut(
           recipientProvenance: args.recipientProvenance,
           amount,
           leg,
-          proverTip: args.proverTip,
         },
         onStage,
       )

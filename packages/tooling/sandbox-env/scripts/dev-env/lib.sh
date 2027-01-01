@@ -10,12 +10,13 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
-# The oxide relayer's and resolver's state for the sandbox deployment. A redeploy on a fresh chain
-# reproduces the l2Token they key it on but not the broadcaster, which the relayer then refuses as a
-# deployment mismatch, so every oxide deploy drops it.
-drop_oxide_service_state() {
-  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/state/"oxide-relayer.*.sqlite3*
+# What the last chain's deployment left behind. An oxide deploy starts on a fresh chain, so it drops
+# all of it: the relayer and the resolver would resume at blocks that are gone, and the next
+# envelope would list a ClaimFPC of the old chain as retired.
+drop_chain_state() {
+  rm -rf "$SANDBOX_ENV_DIR/relayer/state"
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
+  rm -rf "$SANDBOX_DEPLOY_STATE"
 }
 
 # One sandbox:up at a time. A second run, such as a preview relaunch fired mid bring-up, would rebuild
@@ -87,9 +88,9 @@ start_resolver_service() (
   cd "$SANDBOX_ENV_DIR/resolver-service" && ./run.sh
 )
 
-# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture; 8081 and
-# 8881 are the second rollup destinationRollup.sh starts.
-SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
+# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture and 8547
+# L1 with its whole fee history; 8081 and 8881 are the second rollup destinationRollup.sh starts.
+SANDBOX_PORTS=(8080 8083 8545 8547 5001 5060 5070 5071 5090 5097 8081 8881)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
@@ -161,7 +162,8 @@ fork_anvil_args() {
     http://?* | https://?* | ws://?* | wss://?*) ;;
     *) echo "SANDBOX_L1_FORK_URL must be an http(s) or ws(s) URL" >&2; return 1 ;;
   esac
-  FORK_ANVIL_ARGS=(--fork-url "$SANDBOX_L1_FORK_URL")
+  # The retries wait out the rate limit of a free plan, which anvil's first account reads exceed.
+  FORK_ANVIL_ARGS=(--fork-url "$SANDBOX_L1_FORK_URL" --retries 20)
   [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] || return 0
   case "$SANDBOX_L1_FORK_BLOCK" in
     *[!0-9]*) echo "SANDBOX_L1_FORK_BLOCK must be a block number" >&2; return 1 ;;

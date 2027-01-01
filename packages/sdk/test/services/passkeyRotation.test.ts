@@ -2,12 +2,11 @@
  * The rotation over a scripted L1: a history of account snapshots the fake client serves by block
  * number, tag or hash, with the factory, and the registry answering as deployed ones do.
  */
-import { L1OperationConditionKind } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { ForwardingTableAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
+import { ForwardingTableAbi, ISIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
@@ -24,15 +23,12 @@ import { MAX_ADD_PASSKEY_CALL_GAS } from "@obsidion/app-client/add_passkey.js"
 import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
-import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { MULTICALL3_ADDRESS } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,
   hexToBytes,
   keccak256,
-  multicall3Abi,
   toHex,
   type Address,
   type Hex,
@@ -64,7 +60,7 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import { RevertingSweepError } from "../../src/oxide/tip/l1OperationQuote.js"
+import { RevertingSweepError } from "../../src/services/backupSweepSimulation.js"
 import { sameAddress } from "../../src/oxide/address.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
@@ -78,7 +74,7 @@ const NAME_PORTAL = addr("4a4e")
 const NAME_REGISTRY = addr("4a4e6")
 const PORTAL = addr("90")
 const TOKEN = addr("70")
-const EXECUTOR = addr("e0")
+const FEE_JAR = addr("fee")
 const IMPL = addr("1491")
 const OTHER_IMPL = addr("1492")
 const OPERATOR = addr("09")
@@ -118,7 +114,6 @@ const TUPLE: BackupRotationTuple = {
   forwardingTable: TABLE,
   namePortal: NAME_PORTAL,
   token: TOKEN,
-  operationExecutor: EXECUTOR,
 }
 const TRUTH: RotationLocalTruth = {
   derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? ONE_KEY : TWO_KEY),
@@ -153,7 +148,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
     /** What `eth_estimateGas` answers for the add's account call. */
-    estimate: 1_200_000n,
+    estimate: 520_000n,
     failing: new Set<string>(),
   }
   const latest = () => history[history.length - 1]!
@@ -333,7 +328,7 @@ describe("prepareBackupRotation", () => {
   it("signs the call gas oxide estimates, and refuses an estimate above oxide's cap", async () => {
     const low = fakeChain()
     const high = fakeChain()
-    high.state.estimate = 2_000_000n
+    high.state.estimate = 900_000n
     const [a, b] = await Promise.all([
       prepareBackupRotation(low.client, PREPARE),
       prepareBackupRotation(high.client, PREPARE),
@@ -368,6 +363,11 @@ describe("prepareBackupRotation", () => {
 })
 
 describe("isAddPasskeyGasLimits", () => {
+  it("accepts the verification gas of an addition signed before the limit was lowered", () => {
+    expect(isAddPasskeyGasLimits(gasLimits(400_000n, 400_000n))).toBe(true)
+    expect(isAddPasskeyGasLimits(gasLimits(400_000n, 400_001n))).toBe(false)
+  })
+
   it("accepts gas limits only in their 32-byte spelling", () => {
     const word = gasLimits(400_000n)
     expect(isAddPasskeyGasLimits(word)).toBe(true)
@@ -955,25 +955,25 @@ describe("verifyWebAuthnUserOpSignature", () => {
 })
 
 describe("buildBackupSweep", () => {
-  it("builds the deploy-and-sweep, paid in the token, to run at once", async () => {
+  it("builds the factory's deploy-and-sweep of the token, its tip paid to the fee jar", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
 
-    const operation = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE)
+    const call = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE, FEE_JAR)
 
-    expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
-    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN)
-    expect(operation.condition.kind).toBe(L1OperationConditionKind.Immediate)
-    const batch = decodeFunctionData({ abi: multicall3Abi, data: toHex(operation.calldata) })
-    const [deploy, sweep] = batch.args[0] as readonly { target: Address; callData: Hex }[]
-    const { intentHash, recoveryCommitment } = prepared.rotation.deployArgs
-    expect(deploy).toMatchObject({
-      target: expect.stringMatching(new RegExp(FACTORY, "i")),
-      callData: encodeDeploySIPA({ intentHash, recoveryCommitment, resweepable: false }),
-    })
-    expect(sweep!.target.toLowerCase()).toBe(prepared.rotation.sipa.toLowerCase())
-    const { args } = decodeFunctionData({ abi: SIPAAbi, data: sweep!.callData })
-    const [token, relayer, intentData, proofs] = args as readonly [Address, Address, Hex, Hex]
-    expect([token, relayer].map((a) => a.toLowerCase())).toEqual([TOKEN, EXECUTOR])
+    expect(call.to.toLowerCase()).toBe(FACTORY)
+    const { functionName, args } = decodeFunctionData({ abi: ISIPAFactoryAbi, data: call.data })
+    expect(functionName).toBe("deployAndSweep")
+    const [recoveryCommitment, resweepable, token, tipTo, intentData, proofs] = args as readonly [
+      Hex,
+      boolean,
+      Address,
+      Address,
+      Hex,
+      Hex,
+    ]
+    expect(recoveryCommitment).toBe(prepared.rotation.deployArgs.recoveryCommitment)
+    expect(resweepable).toBe(false)
+    expect([token, tipTo].map((a) => a.toLowerCase())).toEqual([TOKEN, FEE_JAR])
     expect(intentData).toBe(encodeAddPasskeyIntentData(prepared.rotation.intent))
     expect(proofs).toBe(encodeAddPasskeyProofs(signature))
   })
@@ -981,9 +981,13 @@ describe("buildBackupSweep", () => {
   it("refuses a factory that would deploy another address, as a fault rather than the chain's refusal", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
     chain.state.implementation = OTHER_IMPL
-    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
-      (e: unknown) => e,
-    )
+    const refusal = await buildBackupSweep(
+      chain.client,
+      prepared.rotation,
+      signature,
+      TUPLE,
+      FEE_JAR,
+    ).catch((e: unknown) => e)
     expect(String(refusal)).toMatch(/would deploy/)
     expect(backupSweepRefused(refusal)).toBe(false)
   })
@@ -1007,29 +1011,37 @@ describe("fundingAmount", () => {
     const funding = await fundingAmount(chain.client, args)
 
     expect(funding.credited).toBe(1n)
-    expect(funding.amount).toBe(
-      ONE_ETH / 10n + args.proverTip + WITHDRAW_RELAYER_TIP + TIP + 2n * 10n ** 16n + 1n,
-    )
+    expect(funding.amount).toBe(ONE_ETH / 10n + args.proverTip + TIP + 2n * 10n ** 16n + 1n)
     expect(funding.breakdown).toEqual({
       withdrawalFee: ONE_ETH / 10n,
       proverTip: args.proverTip,
-      relayerTip: WITHDRAW_RELAYER_TIP,
       sweepTip: TIP,
       beneficiaryFee: 2n * 10n ** 16n,
     })
   })
 
-  it("refuses a route no relayer is paid to sweep, by its reason", async () => {
-    const dead = async (chain: ReturnType<typeof fakeChain>) => {
-      const refusal = await fundingAmount(chain.client, args).catch((e: unknown) => e)
-      expect(refusal).toBeInstanceOf(RotationRouteNotLiveError)
-      return (refusal as RotationRouteNotLiveError).reason
-    }
-    const noRow = fakeChain()
-    noRow.state.row = undefined
-    expect(await dead(noRow)).toBe("the forwarding table has no row for the token")
-    const untipped = fakeChain()
-    untipped.state.row = [PORTAL, BENEFICIARY, 0n, 0n]
-    expect(await dead(untipped)).toBe("the row's tip is zero, so no relayer is paid")
+  it("funds a row with no tip, whose whole fee goes to the beneficiary", async () => {
+    const fee = 35n * 10n ** 16n
+    const chain = fakeChain()
+    chain.state.row = [PORTAL, BENEFICIARY, fee, TIP]
+    const tipped = await fundingAmount(chain.client, args)
+    chain.state.row = [PORTAL, BENEFICIARY, fee, 0n]
+
+    const funding = await fundingAmount(chain.client, args)
+
+    expect(funding.breakdown).toMatchObject({ sweepTip: 0n, beneficiaryFee: fee })
+    expect(funding.amount).toBe(tipped.amount - TIP)
+  })
+
+  it("refuses a token the forwarding table has no row for", async () => {
+    const chain = fakeChain()
+    chain.state.row = undefined
+
+    const refusal = await fundingAmount(chain.client, args).catch((e: unknown) => e)
+
+    expect(refusal).toBeInstanceOf(RotationRouteNotLiveError)
+    expect((refusal as RotationRouteNotLiveError).reason).toBe(
+      "the forwarding table has no row for the token",
+    )
   })
 })

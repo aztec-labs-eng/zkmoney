@@ -33,6 +33,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
 import { MAX_NONCE } from "@obsidion/core/constants"
 import {
+  createResolverLookback,
   createResolverPassReads,
   createResolverWindow,
   readResolverDeployments,
@@ -260,6 +261,32 @@ describe("createResolverWindow", { timeout: 60_000 }, () => {
     )
 
     expect(addresses(candidates)).not.toContain(paid.address)
+  })
+})
+
+describe("createResolverLookback", () => {
+  const on = (day: number) => day * DAY_MS
+
+  it("starts an account the day before its last read with no deployment, and no other account", () => {
+    const lookback = createResolverLookback()
+    for (const day of [TODAY - 1, TODAY]) lookback("a", false, on(day))
+    expect(lookback("a", true, on(TODAY))).toBe(2)
+    expect(lookback("a", true, on(TODAY + 3))).toBe(5)
+    expect(lookback("a", true, on(TODAY + 90))).toBe(RESOLVER_LOOKBACK_DAYS)
+    expect(lookback("b", true, on(TODAY + 3))).toBe(RESOLVER_LOOKBACK_DAYS)
+  })
+
+  it("keeps every day of an account a later read finds no deployment for", () => {
+    const lookback = createResolverLookback()
+    lookback("a", true, on(TODAY))
+    lookback("a", false, on(TODAY))
+    expect(lookback("a", true, on(TODAY))).toBe(RESOLVER_LOOKBACK_DAYS)
+  })
+
+  it("keeps every day where L1's clock was unknown at each read with no deployment", () => {
+    const lookback = createResolverLookback()
+    lookback("a", false, undefined)
+    expect(lookback("a", true, on(TODAY))).toBe(RESOLVER_LOOKBACK_DAYS)
   })
 })
 

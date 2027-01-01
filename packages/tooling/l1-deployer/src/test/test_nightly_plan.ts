@@ -51,7 +51,6 @@ function inputs(): NightlyInputs {
     },
     beneficiaryRow: readForwardingTableSeed(environment, seed('ftb')).seed.beneficiaryRow,
     sweepFees: readNameCoreSeed(environment, seed('nc')).seed.sweepFees,
-    fees: readFeesSeed(environment, seed('fee')).seed,
     code: { operationExecutor: hex('1', 64), forwardingTable: hex('2', 64), broadcasterClassId: hex('3', 64) },
   };
 }
@@ -162,8 +161,6 @@ test('a changed fixed input moves its unit and the units that depend on it, and 
     ['domain owner', given => (given.domainOwner = hex('9', 40)), ['acc', 'dep', 'nc', 'rop']],
     ['name owner', given => (given.nameOwner = hex('9', 40)), ['acc', 'dep', 'ftb', 'nc', 'rop']],
     ['Portal owner', given => (given.oxide.portalOwner = hex('9', 40)), ['fee']],
-    ['pool terms', given => (given.fees.pool.amountPerPeriod = '1'), ['fee']],
-    ['pool minimum', given => (given.fees.pool.minFundableBalance = '1'), []],
     ['feature project', given => (given.features.mig!.project = 'multistep'), ['dep', 'fea-mig']],
     [
       "Oxide's bridges",

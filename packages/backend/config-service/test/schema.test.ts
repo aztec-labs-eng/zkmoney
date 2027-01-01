@@ -19,7 +19,7 @@ describe("shipped profiles", () => {
 
 const L2 = (tag: string) => `0x${tag.repeat(64).slice(0, 64)}`
 
-function envelope(policyManifest: unknown): unknown {
+function envelope(meta: unknown): unknown {
   return {
     network: "testnet",
     slot: "v5",
@@ -30,75 +30,63 @@ function envelope(policyManifest: unknown): unknown {
       timestamp: "2026-09-02T00:00:00.000Z",
     },
     contracts: {
-      claimFpc: {
-        address: L2("5"),
-        classId: L2("6"),
-        meta: { configHash: "0xc0ffee", policyManifest },
-      },
+      claimFpc: { address: L2("5"), classId: L2("6"), meta },
     },
   }
 }
 
-const rail = (name: string) => ({
-  name,
-  gate: "nameClaim",
-  policy: { root: L2("7"), entries: [] },
+/** The meta of a ClaimFPC with these rails; `config` overrides what its config holds. */
+const railMeta = (names: string[], config: Record<string, unknown> = {}) => ({
+  config: {
+    namePortalRecipient: L2("8"),
+    rails: names.map((name) => ({ name, gate: "nameClaim" })),
+    ...config,
+  },
 })
 
-describe("deploy envelope: claimFpc rails", () => {
+describe("deploy envelope: claimFpc config", () => {
   it("accepts a rail set a client can resolve a declared name against", () => {
-    const parsed = parseManifestEnvelope(
-      envelope({
-        version: 2,
-        depth: 6,
-        rails: [rail("registration-broadcast"), rail("registered")],
-      }),
-    )
-    expect(
-      (parsed.contracts.claimFpc.meta.policyManifest as { rails: { name: string }[] }).rails.map(
-        (r) => r.name,
-      ),
-    ).toEqual(["registration-broadcast", "registered"])
+    const parsed = parseManifestEnvelope(envelope(railMeta(["registration", "registered"])))
+    expect(parsed.contracts.claimFpc.meta.config.rails.map((r) => r.name)).toEqual([
+      "registration",
+      "registered",
+    ])
   })
 
-  it("refuses a single-policy manifest that names no rails", () => {
-    // The version-1 shape: one root for the whole FPC, so nothing can declare a rail.
+  it("refuses the record of a ClaimFPC that keeps its config on chain", () => {
+    const { config } = railMeta(["registered"])
     expect(() =>
-      parseManifestEnvelope(envelope({ version: 1, depth: 6, root: L2("7"), entries: [] })),
-    ).toThrow(/policyManifest/)
+      parseManifestEnvelope(envelope({ configHash: L2("7"), policyManifest: config })),
+    ).toThrow(/claimFpc\.meta\.config/)
+  })
+
+  it("refuses a config that names no recipient of the NamePortal's messages", () => {
+    expect(() =>
+      parseManifestEnvelope(envelope(railMeta(["registered"], { namePortalRecipient: undefined }))),
+    ).toThrow(/namePortalRecipient/)
   })
 
   it("refuses two rails answering to the same declared name", () => {
-    expect(() =>
-      parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [rail("x"), rail("x")] })),
-    ).toThrow(/unique/)
+    expect(() => parseManifestEnvelope(envelope(railMeta(["x", "x"])))).toThrow(/unique/)
   })
 
   it("refuses more rails than the contract has slots for, and none at all", () => {
-    expect(() => parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [] }))).toThrow(
-      /policyManifest/,
+    expect(() => parseManifestEnvelope(envelope(railMeta([])))).toThrow(/config\.rails/)
+    expect(() => parseManifestEnvelope(envelope(railMeta(["a", "b", "c", "d", "e"])))).toThrow(
+      /config\.rails/,
     )
-    expect(() =>
-      parseManifestEnvelope(
-        envelope({
-          version: 2,
-          depth: 6,
-          rails: ["a", "b", "c", "d", "e"].map(rail),
-        }),
-      ),
-    ).toThrow(/policyManifest/)
   })
 
   it("accepts an older deployer's envelope that still carries the retired vkey hash", () => {
     const old = {
-      ...(envelope({ version: 2, depth: 6, rails: [rail("x")] }) as object),
+      ...(envelope(railMeta(["x"])) as object),
       vkeys: { zkJwtVkeyHash: L2("2") },
     }
     expect(parseManifestEnvelope(old).contracts.claimFpc.address).toBe(L2("5"))
   })
 
-  it("refuses an envelope with no policy manifest at all", () => {
-    expect(() => parseManifestEnvelope(envelope(undefined))).toThrow(/policyManifest/)
+  it("refuses an envelope with no config at all", () => {
+    expect(() => parseManifestEnvelope(envelope(undefined))).toThrow(/claimFpc\.meta/)
   })
 })
 

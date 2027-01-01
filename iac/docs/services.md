@@ -69,7 +69,7 @@ Then check that every fee covers the registration row's sweep tip in the deploym
 cast call "$FORWARDING_TABLE" "rowFor(address,uint8)(address,address,uint128,uint128)" "$FEE_TOKEN" 2 --rpc-url "$RPC"
 ```
 
-The last value is the sweep tip. It must equal `ACCOUNT_REGISTRATION_SWEEP_FEE` if you set it (otherwise `500000000000000000`) and be no more than any configured fee. Then [re-roll](operations.md#re-roll-a-service).
+The last value is the sweep tip. It is `0` on a deployment whose sweeps aztec-relay pays for, and it must be no more than any configured fee. Leave `ACCOUNT_REGISTRATION_SWEEP_FEE` at its default, `500000000000000000`: the wallet shows that part of each fee as network funding and the rest as the tag's price. Then [re-roll](operations.md#re-roll-a-service).
 
 ### Verify the domain-owner address
 
@@ -107,7 +107,7 @@ Only for a raw-key tier moving to KMS, or a key compromise. It changes the signi
    ```
 
 3. Authorize the new address on the `Registry` ([Verify the domain-owner address](#verify-the-domain-owner-address)). Until then every new claim is rejected on-chain.
-4. ClaimFPC pins the old public key. Put a fresh salt in the bridge's ClaimFPC seed (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`), run the periphery root deploy, which deploys an FPC funder for the new address, and then the contracts deploy, which deploys a fresh ClaimFPC bound to the new key.
+4. The ClaimFPC's address commits to the old public key. Put the new one (`kms-eoa-address.mjs --public-key`) in `domainOwnerPubKey` of the tier's ClaimFPC seeds (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`, and `claimFpc` in its fees seed), run the periphery root deploy, which deploys the funders of the new address, and then the contracts deploy, which deploys a ClaimFPC bound to the new key.
 
 ### Test mode
 

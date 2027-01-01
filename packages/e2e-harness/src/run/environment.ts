@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { createConnection } from "node:net"
 import { promisify } from "node:util"
 import { e2eBuildEnv } from "../build-env.js"
@@ -67,17 +67,11 @@ export async function setupStack(
   onStackStart: () => void,
 ) {
   await requireFreePorts(config)
-  const relayerKey = execFileSync(
-    "cast",
-    ["wallet", "private-key", "test test test test test test test test test test test junk", "8"],
-    { encoding: "utf8" },
-  ).trim()
   onStackStart()
   await processes.run(
     "stack",
     ["sandbox:up", "--no-ticker"],
     {
-      SANDBOX_RELAYER_PRIVATE_KEY: relayerKey,
       // Parallel suites fill enough Anvil blocks to make EIP-1559 base fees dominate the small
       // swap fixtures. Keep the shared harness deterministic; ordinary local sandboxes retain
       // Anvil's default fee market.
@@ -88,7 +82,7 @@ export async function setupStack(
   )
   // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
   await waitUntil(
-    () => execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"]),
+    () => execFileAsync("pgrep", ["-f", "[a]ztec-relay/yarn-project/relayer/dest/main.js"]),
     timeouts.relayer,
     signal,
   )

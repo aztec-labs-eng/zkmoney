@@ -1,3 +1,4 @@
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { parseUnits } from "viem"
 import { expect, test, type Page } from "../support/test"
@@ -8,7 +9,7 @@ import {
   forwardBrowserProblems,
   readAccountRecords,
 } from "../support/browser"
-import { erc20Balance, L1_RECIPIENT } from "../support/l1"
+import { erc20Balance, feeTokenPaid, L1_RECIPIENT, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
   depositIntoWallet,
@@ -23,9 +24,10 @@ import {
 } from "../support/wallet"
 
 /**
- * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
- * the sandbox relayer finalizes it through the portal. The L1 token balance of a recipient
- * nothing else in the suite touches is the only assertion that cannot be faked by local state.
+ * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail. The
+ * burn's tx requests its release, which the relayer runs once the burn is proven: the fee jar takes
+ * the fee and the recipient the rest. The L1 token balance of a recipient nothing else in the suite
+ * touches is the only assertion that cannot be faked by local state.
  *
  * The sheet stays on its status step once the burn is signed; leaving it hands the burn to the
  * bell. The durable record and the L1 balance verify that it completed; its Activity row opens the
@@ -43,7 +45,8 @@ interface StoredWithdrawal {
   rawAmount?: string
   proverTip?: string
   withdrawalFee?: string
-  relayerTip?: string
+  deployment?: { executor?: string }
+  l1TxHash?: string
 }
 
 test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ context, page }) => {
@@ -79,19 +82,17 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const burned = (await withdrawals(page))[0]!
   expect(burned.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
   expect(BigInt(burned.rawAmount!)).toBe(parseUnits(WITHDRAW_AMOUNT, 18))
-  const net =
-    BigInt(burned.rawAmount!) -
-    BigInt(burned.proverTip ?? 0) -
-    BigInt(burned.withdrawalFee ?? 0) -
-    BigInt(burned.relayerTip!)
+  expect(BigInt(burned.withdrawalFee!)).toBe(WITHDRAWAL_FEES.dai)
+  const fee = BigInt(burned.withdrawalFee!) + BigInt(burned.proverTip ?? 0)
+  const net = BigInt(burned.rawAmount!) - fee
 
   // Once the passkey is done the sheet leaves for the Wallet page, where the bell and the activity
   // carry the release.
   await leaveWithdrawalStatus(sheet)
   expect(new URL(page.url()).pathname).toBe("/wallet")
 
-  // Finalization is oxide's relayer calling the portal. It needs the burn proven, which needs
-  // blocks — nothing mines on its own under --no-ticker.
+  // The release needs the burn proven, which needs blocks: nothing mines on its own under
+  // --no-ticker.
   const mine = pacedMiner()
   await expect
     .poll(
@@ -103,6 +104,13 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     )
     .toBe(net)
   await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
+
+  // The release paid the recipient and the fee jar, and nobody else.
+  const { l1TxHash, deployment } = (await withdrawals(page))[0]!
+  expect(await feeTokenPaid(l1TxHash!, deployment!.executor!)).toEqual({
+    [L1_RECIPIENT.toLowerCase()]: net,
+    [(await pinnedDeployment()).fees.jar.toLowerCase()]: fee,
+  })
 
   await navigateTo(page, "Activity")
   await page

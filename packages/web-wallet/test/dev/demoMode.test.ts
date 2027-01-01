@@ -9,6 +9,7 @@
  * loaded records, so two scenarios in one graph would see each other's rows.
  */
 import { createPace } from "@obsidion/core/cadence"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -676,14 +677,15 @@ describe("activity scenario", () => {
   it("completes every post-mine withdrawal with what the mined event and the tracker write", async () => {
     await seed("activity")
     const { getAddress, parseUnits } = await import("viem")
-    const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
+    const { withdrawalAmounts } = await import("@obsidion/front-core")
     const records = (await withdrawalStore()).list.get().records
 
-    // The burn's gross and its relayer tip are fixed when it is built, so a pre-mine row carries
-    // them too — and the detail sheet's breakdown renders on every phase.
+    // The burn's gross and its fee are fixed when it is built, so a pre-mine row carries them too,
+    // and the detail sheet's breakdown renders on every phase. The fee is the one the wallet charges.
     for (const record of records) {
       expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
-      expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+      expect(record.withdrawalFee).toBe(WITHDRAWAL_FEES.dai.toString())
+      expect(withdrawalAmounts(record).feeKnown).toBe(true)
     }
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
     expect(postMine.length).toBeGreaterThan(0)

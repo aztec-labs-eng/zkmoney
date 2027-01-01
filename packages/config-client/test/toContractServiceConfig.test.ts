@@ -88,8 +88,8 @@ describe("toContractServiceConfig", () => {
   it("carries per-contract meta through untouched", () => {
     const raw = stagingDoc()
     const config = toContractServiceConfig(parseConfigProfile(raw))
-    expect(config.contracts.claimFpc?.meta?.policyManifest).toEqual(
-      raw.versions["0.0.2"].contracts.claimFpc.meta.policyManifest,
+    expect(config.contracts.claimFpc?.meta?.config).toEqual(
+      raw.versions["0.0.2"].contracts.claimFpc.meta.config,
     )
   })
 

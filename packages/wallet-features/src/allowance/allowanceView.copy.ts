@@ -5,12 +5,14 @@ export default {
     minutes: (n: number) => `${n} minute${n === 1 ? "" : "s"}`,
     seconds: (n: number) => `${n} second${n === 1 ? "" : "s"}`,
   },
+  // Proposed copy, pending review.
+  aztec: "AZTEC",
   doesNotRenew: "No sponsored payments left. This allowance does not renew.",
   row: {
     unavailable: "Unavailable",
     checking: "Checking…",
     notStarted: "Not started",
-    left: (n: number) => `${n} left`,
-    unknown: "Unknown",
+    // Proposed copy, pending review.
+    left: (amount: string) => `${amount} left`,
   },
 } as const

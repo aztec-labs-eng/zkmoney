@@ -15,7 +15,6 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   bytesToBase64Url,
-  claimFpcSponsoredFee,
   type ContractClasses,
   findLinkPayloads,
   linkAnnounceInteractions,
@@ -108,31 +107,21 @@ export async function announceLink(
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+  const { fpcAddress, fpcArtifact, railId, subscribe } = sponsor
   const paying = sponsoredAccounts(sponsor, user)
   const announces = await linkAnnounceInteractions(wallet, contractService, kind, key, payloads)
   const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap((r) => r.calls)
-  // The locator matches the rail's `ByAny` entry: no class witness.
-  const common = {
-    fpcAddress,
-    fpcArtifact,
-    railId,
-    policy,
-    ...paying.args,
-    innerCalls,
-    classWitnesses: [],
-  }
+  const common = { fpcAddress, fpcArtifact, railId, ...paying.args, innerCalls }
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
-    // The acting account tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
+    // The acting account tags the tx, so the FPC's refreshed AllowanceNote stays discoverable.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: paying.scopes,
-      fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
       // The operation is this tx's only record: one that did not save the hash sends nothing.
       onTxHash: op.sent,
@@ -145,7 +134,7 @@ export async function announceLink(
   } finally {
     submission.stop()
   }
-  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
+  if (subscribe) noteSubscribed({ session: deps.session, account }, sponsor)
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */

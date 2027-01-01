@@ -1,8 +1,8 @@
 /**
- * Requires `pnpm sandbox:up --no-ticker` with a vault holding (the default), the mock TEE and the
- * real oxide-relayer. Each move is one burn to the `MultiStepExecutor`, sponsored through a
- * ClaimFPC; the relayer releases it, and the route deposits into the other bridge's portal, where
- * the account claims it.
+ * Requires `pnpm sandbox:up --no-ticker` with a vault holding (the default), the mock TEE and
+ * aztec-relay's relayer. Each move is one burn to the `MultiStepExecutor`, sponsored through a
+ * ClaimFPC that requests its release; the relayer runs it, and the route deposits into the other
+ * bridge's portal, where the account claims it.
  * Run: pnpm --dir packages/sdk exec vitest run -c vitest.relayer.config.ts test/sandbox/vaultMoves.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
@@ -19,7 +19,7 @@ import {
 } from "@obsidion/core/oxide"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { createPublicClient, erc20Abi, fallback, http, keccak256, toBytes } from "viem"
+import { createPublicClient, erc20Abi, fallback, http } from "viem"
 import type { Address, Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -29,25 +29,15 @@ import {
   TokenService,
   buildMove,
   encodeWithdrawalMemo,
-  hasClaimFpcSubscription,
   loadTeeSigner,
   quoteMove,
   readHoldingRoute,
 } from "../../src/index.js"
 import type { MoveDirection } from "../../src/index.js"
-import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
-import {
-  setupClaimFPC,
-  makeTestClaimFpcConfig,
-  openRailSpec,
-  fixtureRail,
-  TEST_RAIL_REGISTERED,
-  makeNameClaimWitness,
-  nameClaimGate,
-} from "../utils/claimFpc/claimFpcFixture.js"
 import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
+import { setupStackExits } from "../utils/relay/stackExits.js"
 
 const FUNDED = 20n * 10n ** 18n
 
@@ -56,17 +46,25 @@ const l1 = createPublicClient({
   transport: fallback([http(process.env.L1_RPC_URL ?? "http://localhost:8545")]),
 })
 
-/** The sandbox's vault holdings, as core reads them from the manifest it serves. */
-async function sandboxVaults(): Promise<readonly Holding[]> {
-  const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
+/** The JSON the sandbox's config service serves at `url`. */
+async function served(url: string) {
   const response = await fetch(url)
-  if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
-  const manifest: unknown = await response.json()
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+  return response.json()
+}
+
+/** The sandbox's vault holdings, as core reads them from the manifest and the profile it serves. */
+async function sandboxVaults(): Promise<readonly Holding[]> {
+  const [manifest, profile] = await Promise.all([
+    served(process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"),
+    served(process.env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"),
+  ])
   const entries = oxideManifestEntries(manifest) as { portal: string }[]
   const pinned = pinnedOxideDeployment(manifest, {
     portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
   })
-  const vaults = deploymentHoldings(pinned.deployment).holdings
+  const { savings } = profile.versions[profile.current].portals
+  const vaults = deploymentHoldings(pinned.deployment, savings).holdings
   if (!vaults.length) throw new Error("The sandbox serves no vault holding")
   return vaults
 }
@@ -81,42 +79,14 @@ it.each(vaults.map((h) => [h.id, h] as const))(
     const route = await readHoldingRoute(l1, HOLDING_ADAPTERS, holding)
     const { executor } = route.deployment
     shareStackTokenImmutables(l1, baseTuple, heldTuple)
-    const { wallet, node, accounts, sponsoredFeePaymentMethod } = await setupTest()
+    const stack = await setupTest()
+    const { wallet, node, accounts, sponsoredFeePaymentMethod } = stack
     try {
-      const fixture = await setupClaimFPC(
-        wallet,
-        accounts[0]!,
-        sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 4 })]),
-      )
-      const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
+      const exits = await setupStackExits(stack, [baseTuple, heldTuple])
       const account = await wallet.createObsidionAccount(
         Fr.random(),
         new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
       )
-      const { witness } = await makeNameClaimWitness(
-        account.getAddress(),
-        toBytes(keccak256(toBytes(account.getAddress().toString()))),
-        generatePrivateKey(),
-      )
-      // The first sponsored burn subscribes the account; later ones ride the subscription.
-      const sponsor = async (): Promise<ClaimSponsorContext> => {
-        const base = {
-          fpcAddress: fixture.fpcAddress,
-          fpcArtifact: fixture.fpcArtifact,
-          railId: rail.railId,
-          gate: rail.gate,
-          policy: rail.policy,
-        }
-        const subscribed = await hasClaimFpcSubscription(
-          wallet,
-          fixture.fpcAddress,
-          fixture.fpcArtifact,
-          account.getAddress(),
-          rail.railId,
-        )
-        return subscribed ? base : { ...base, subscribe: { gate: nameClaimGate(witness) } }
-      }
       const tokenService = async (tuple: typeof baseTuple) =>
         TokenService.create(
           wallet,
@@ -165,17 +135,12 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         const [sourceTuple, destination] = moving ? [baseTuple, heldTuple] : [heldTuple, baseTuple]
         const nonce = Fr.random().toString() as Hex
         const recoveryMemo = encodeWithdrawalMemo({ vaultMove: { nonce } })
-        const quoted = await quoteMove(l1, route, {
-          direction,
-          amount,
-          eth: { chainId: BigInt(await l1.getChainId()) },
-          recoveryMemo,
-        })
+        const quoted = await quoteMove(l1, route, { direction, amount, recoveryMemo })
         const secret = Fr.random()
         const recipientCommitment = (
           await computeRecipientCommitment(secret, account.getAddress())
         ).toString() as Hex
-        const { operation } = buildMove(route, {
+        const { operation, measured } = buildMove(route, {
           direction,
           minOut: quoted.minOut,
           conversionMinOut: quoted.conversionMinOut,
@@ -183,7 +148,7 @@ it.each(vaults.map((h) => [h.id, h] as const))(
           from: account.getAddress(),
           amount,
           proverTip: 0n,
-          relayerTip: quoted.relayerTip,
+          fee: quoted.fee,
           recovery: { salt: Fr.random(), account: recoveryAccount },
           recoveryMemo,
         })
@@ -191,14 +156,15 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         const burn = await (moving ? base : held).exitToL1PrivateSponsored(
           EthAddress.fromString(executor),
           amount.toString(),
-          await sponsor(),
+          await exits.sponsor(account.getAddress()),
           {
             userAccount: account,
             useRawAmount: true,
             proverTip: 0n,
             withdrawal: {
               tuple: sourceTuple,
-              multiStep: { operation, executor: holding.executor },
+              multiStep: { operation, executor: holding.executor, measured },
+              release: await exits.offer(sourceTuple),
             },
           },
         )
@@ -221,7 +187,7 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         const gas = await burnGas(burn.txHash)
         console.log(
           `move ${direction} on ${holding.id}: burn L2 gas ${gas.l2}, DA gas ${gas.da}; ` +
-            `release gas ${release.gasUsed}, quoted ${quoted.gasUsed} (route ${quoted.routeGas})`,
+            `release gas ${release.gasUsed}`,
         )
         expect(await balance(sourceTuple.token as Address, executor)).toBe(0n)
         await waitForBridgeMessage(node, Fr.fromHexString(deposit.args.key!))

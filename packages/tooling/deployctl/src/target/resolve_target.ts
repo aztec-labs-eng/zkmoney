@@ -106,6 +106,11 @@ export function resolveTarget(
     throw new Error("Invalid Oxide Portal")
   const region = env.PLYG_AWS_REGION || "eu-west-2"
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
+  // The Sepolia deployments a playground runs on fund the ClaimFPC of dev's inputs, which its address
+  // commits to.
+  const { claimFpcNamePortalRecipient, claimFpcMigrationClaimDeadline } = JSON.parse(
+    readFileSync(join(root, "targets/dev.json"), "utf8"),
+  )
   // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
   const listenerPriority =
     1000 + (createHash("sha256").update(deployment).digest().readUInt32BE(0) % 24000) * 2
@@ -134,6 +139,8 @@ export function resolveTarget(
     zkmoneyApiUrl: null,
     listenerPriority,
     registrationMode: "test",
+    claimFpcNamePortalRecipient,
+    claimFpcMigrationClaimDeadline,
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
     l1ChainId: 11155111,
     shared: { xmtpEnv: "dev" },

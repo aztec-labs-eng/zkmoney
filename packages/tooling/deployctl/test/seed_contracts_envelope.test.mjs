@@ -7,14 +7,19 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/bash/contracts/seed_contracts_envelope.sh")
+const SCRIPT = join(
+  REPO_ROOT,
+  "packages/tooling/deployctl/bash/contracts/seed_contracts_envelope.sh",
+)
 
 const V1_PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const V2_PORTAL = "0x5fdbD120F30714C7e0d28576dA03e92Fe1962d02"
 const CLAIM_FPC = "0x245973e79fc16fa42353cc5a1d4f29ea3536d0240051e7bd69fe38b706c68e1a"
-const POLICY = { address: CLAIM_FPC, meta: { policyManifest: { v: 1 } } }
+const BOUND = { address: CLAIM_FPC, meta: { config: { v: 1 } } }
+// An older ClaimFPC keeps its config on chain, and its record names a policy.
+const WITH_POLICY = { address: CLAIM_FPC, meta: { policyManifest: { v: 1 } } }
 
-const entry = (oxide, claimFpc = POLICY) => ({ oxide, contracts: { claimFpc } })
+const entry = (oxide, claimFpc = BOUND) => ({ oxide, contracts: { claimFpc } })
 const live = (oxide, claimFpc, rollupVersion = "1821665230") => ({
   shared: { rollupVersion },
   current: "0.4.0",
@@ -105,7 +110,7 @@ const slice = (h) => JSON.parse(readFileSync(h.slicePath, "utf8"))
 test("same portal: the slice carries the live contracts and an existing retired list", () => {
   const retired = [{ address: "0x" + "b".repeat(64), policyManifest: { v: 0 } }]
   const h = harness({
-    profile: (h) => live(v4Oxide(h, V1_PORTAL), { ...POLICY, meta: { ...POLICY.meta, retired } }),
+    profile: (h) => live(v4Oxide(h, V1_PORTAL), { ...BOUND, meta: { ...BOUND.meta, retired } }),
   })
   const r = run(h, { portal: V1_PORTAL.toLowerCase() })
   assert.equal(r.status, 0, r.stderr)
@@ -114,7 +119,7 @@ test("same portal: the slice carries the live contracts and an existing retired 
 })
 
 test("same portal: refuses a profile on another rollup than the pinned deployment", () => {
-  const h = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL), POLICY, "999") })
+  const h = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL), BOUND, "999") })
   const r = run(h, { portal: V1_PORTAL })
   assert.equal(r.status, 1, r.stderr)
   assert.match(r.stderr, /rollup 999 .* rollup 1821665230/)
@@ -129,11 +134,13 @@ test("same portal: refuses a profile on another rollup than the pinned deploymen
 })
 
 test("portal repoint: proceeds when both portals sit in the v4 document on one rollup", () => {
-  const h = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL)) })
-  const r = run(h, { portal: V2_PORTAL })
-  assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /1821665230/)
-  assert.equal(slice(h).contracts.claimFpc.address, CLAIM_FPC)
+  for (const claimFpc of [BOUND, WITH_POLICY]) {
+    const h = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL), claimFpc) })
+    const r = run(h, { portal: V2_PORTAL })
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /1821665230/)
+    assert.deepEqual(slice(h).contracts.claimFpc, claimFpc)
+  }
 })
 
 test("portal repoint: reads a schema 5 document's bridges as its portals", () => {
@@ -156,7 +163,7 @@ test("portal repoint: reads a schema 5 document's bridges as its portals", () =>
 test("portal repoint: a missing live portal starts with no ClaimFPC history", () => {
   const retired = [{ address: "0x" + "b".repeat(64), policyManifest: { v: 0 } }]
   const h = harness({
-    profile: (h) => live(v4Oxide(h, V1_PORTAL), { ...POLICY, meta: { ...POLICY.meta, retired } }),
+    profile: (h) => live(v4Oxide(h, V1_PORTAL), { ...BOUND, meta: { ...BOUND.meta, retired } }),
     manifestDoc: v4([[V2_PORTAL]]),
   })
   const r = run(h, { portal: V2_PORTAL })
@@ -182,7 +189,7 @@ test("portal repoint: refuses a missing pinned portal or a rollup mismatch", () 
   }
 })
 
-test("portal repoint: refuses a live entry without a ClaimFPC policy to retire", () => {
+test("portal repoint: refuses a live entry without a ClaimFPC config to retire", () => {
   const h = harness({
     profile: (h) => live(v4Oxide(h, V1_PORTAL), { address: CLAIM_FPC, meta: {} }),
   })

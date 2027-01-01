@@ -314,6 +314,23 @@ describe("the operations store", () => {
     })
   })
 
+  const sent = { type: "sent", txHash: hash } as const
+  const settled = { type: "settled", at: 2 } as const
+  const failed = { type: "failed", at: 2 } as const
+  it.each<[string, number, OperationEvent[]]>([
+    ["a reorg reopens a settled one", 1, [sent, settled, { type: "demoted" }]],
+    ["the chain drops a sent one", 1, [sent, { ...failed, cause: "dropped" }]],
+    ["its owner takes a dropped one back", 1, [sent, { type: "resumed" }]],
+    ["one settles", 0, [sent, settled]],
+    ["one fails before it was sent", 0, [failed]],
+    ["the chain includes a failed one after all", 1, [sent, failed, { type: "demoted" }]],
+  ])("counts the transactions the chain lost: when %s", async (_, lost, events) => {
+    const { operations } = open()
+    await operations.begin(record({ resumable: true }), 1_000)
+    for (const event of events) await operations.apply(record().operationId, event)
+    expect(operations.offChain.get()).toBe(lost)
+  })
+
   it("clears every ending and leaves running operations", async () => {
     const { operations } = open()
     await operations.begin(record({ operationId: "done" }))

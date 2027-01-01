@@ -359,7 +359,7 @@ export function openPage(
     { ...config, contractServiceOptions, liveProfilePortal },
     primed,
   )
-  const { database, prover, query, now, contractService } = engine
+  const { database, prover, query, now } = engine
   bindTestDatabase(database)
   const core = {
     database,
@@ -490,12 +490,10 @@ export function openPage(
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
     networkReady: networkReadiness(query, wallet),
-    highFees: highFees(
-      query,
-      { network: config.network, publicClient: () => l1PublicClient(config) },
-      wallet,
-      contractService,
-    ),
+    highFees: highFees(query, {
+      network: config.network,
+      publicClient: () => l1PublicClient(config),
+    }),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),

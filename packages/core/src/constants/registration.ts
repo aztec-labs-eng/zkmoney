@@ -24,11 +24,14 @@ export const REGISTRATION_ASK_DEPOSIT_TOTAL: Record<RegistrationKind, bigint> = 
   earned_tag: 1n * 10n ** 18n,
 }
 
+/** What every registration pays the fee jar, whatever its tag costs, 18-dp DAI. */
+export const REGISTRATION_SWEEP_FEE = 5n * 10n ** 17n
+
 /** The schedule each kind is signed when the account service runs on its defaults, 18-dp DAI. */
 export const REGISTRATION_SCHEDULE_DEFAULTS: Record<RegistrationKind, RegistrationSchedule> = {
   standard: { fee: 425n * 10n ** 16n, min: 15n * 10n ** 16n },
-  // The fee is the registration sweep fee: a random tag pays only the relayer.
-  earned_tag: { fee: 5n * 10n ** 17n, min: 15n * 10n ** 16n },
+  // A random tag is free, so it pays the fee jar the sweep fee alone.
+  earned_tag: { fee: REGISTRATION_SWEEP_FEE, min: 15n * 10n ** 16n },
 }
 
 /**
@@ -38,7 +41,7 @@ export const REGISTRATION_SCHEDULE_DEFAULTS: Record<RegistrationKind, Registrati
  */
 export const REGISTRATION_SIGNED_FEES: readonly bigint[] = [
   0n,
-  5n * 10n ** 17n,
+  REGISTRATION_SWEEP_FEE,
   425n * 10n ** 16n,
   49n * 10n ** 17n,
   5n * 10n ** 18n,
@@ -61,6 +64,11 @@ export function registrationFloor(schedule: RegistrationSchedule): bigint {
   return schedule.fee + (schedule.min > 1n ? schedule.min : 1n)
 }
 
+/** What a registration's signed fee charges for the tag itself: its part above the sweep fee. */
+export function registrationTagPrice(fee: bigint): bigint {
+  return fee > REGISTRATION_SWEEP_FEE ? fee - REGISTRATION_SWEEP_FEE : 0n
+}
+
 /**
  * The largest conversion loss a SIPA's stablecoin swap accepts, in basis points. Mirrors oxide's
  * `ThreePoolLib`: a mainnet USDC/USDT deposit is swapped into DAI before the floor is checked, so
@@ -70,13 +78,12 @@ export const SIPA_SWAP_MAX_SLIPPAGE_BPS = 100n
 
 /**
  * The deductions a golden-ticket registration pays beyond its schedule. The link's note is burned
- * to L1 through the registration SIPA; the executor takes its fee and the tips pay the withdrawal's
- * relayer and prover.
+ * to L1 through the registration SIPA, and the burn pays the fee jar its withdrawal fee and, when
+ * it is a faster one, its prover tip.
  */
 export interface GoldenTicketDeductions {
-  /** The plain withdrawal executor's `FEE()`. */
+  /** What a burn pays the fee jar of the deployment the note is in. */
   withdrawalFee: bigint
-  relayerTip: bigint
   proverTip: bigint
   bridgeRemainder: bigint
 }
@@ -106,7 +113,7 @@ export function goldenTicketQuote(
   const sipaTarget = floor > withRemainder ? floor : withRemainder
   return {
     sipaTarget,
-    burn: sipaTarget + deductions.withdrawalFee + deductions.relayerTip + deductions.proverTip,
+    burn: sipaTarget + deductions.withdrawalFee + deductions.proverTip,
     returned: sipaTarget - schedule.fee,
   }
 }

@@ -4,7 +4,6 @@ import type { AuthKeyEntry } from '@obsidion/l1-contracts/account.js';
 import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
 import { EntryPointAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { type UserRecordArg, userRecordStateHash } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -19,7 +18,7 @@ import {
   getAbiItem,
 } from 'viem';
 
-import { buildRecordUpdate, buildRecordUpdateOperation, readRecordUpdateResult } from './record_update.js';
+import { buildRecordUpdate, readRecordUpdateResult } from './record_update.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
 const NAME_REGISTRY: Address = '0x00000000000000000000000000000000000000bb';
@@ -31,7 +30,7 @@ const ROLLUP_VERSION = 6n;
 const NONCE = 7n;
 const CHAIN_ID = 31337;
 // The EntryPoint v0.8 hash of the golden user operation on `CHAIN_ID`.
-const USER_OP_HASH: Hex = '0xcca1b24dd05ab451d4b39839b705c369b46f5144d77a43992a44ef02f7801bcf';
+const USER_OP_HASH: Hex = '0xda4bf0108fdec60975014a2206cb0c6be5547b76a52e47969e8996ebdb347c96';
 const TX: Hex = `0x${'7e'.repeat(32)}`;
 const RECORD: UserRecordArg = {
   l2Address: `0x${'12'.repeat(32)}`,
@@ -44,17 +43,8 @@ const AUTH_KEYS: AuthKeyEntry[] = [
   { key: { qx: '0x03', qy: '0x04' }, metadata: '0x0102' },
   { key: { qx: '0x01', qy: '0x02' }, metadata: '0x' },
 ];
-const ASSERTION = {
-  r: `0x${'7a'.repeat(32)}`,
-  s: `0x${'7a'.repeat(32)}`,
-  challengeIndex: 23n,
-  typeIndex: 1n,
-  authenticatorData: '0x05',
-  clientDataJSON: '{}',
-} as const;
-
 /** A client of a chain that holds the account, its registries and the EntryPoint. */
-function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD), reverts = false } = {}) {
+function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD) } = {}) {
   const reads: Record<string, (address: Address, args: readonly unknown[]) => unknown> = {
     NAME_REGISTRY: () => NAME_REGISTRY,
     accountMetadataRegistry: () => METADATA_REGISTRY,
@@ -67,7 +57,6 @@ function chain({ nonce = NONCE, stateHash = userRecordStateHash(RECORD), reverts
     chain: { id: CHAIN_ID },
     readContract: ({ address, functionName, args }: { address: Address; functionName: string; args?: unknown[] }) =>
       Promise.resolve(reads[functionName](address, args ?? [])),
-    call: () => (reverts ? Promise.reject(new Error('execution reverted')) : Promise.resolve({ data: '0x' })),
   } as unknown as PublicClient;
   return { publicClient };
 }
@@ -124,26 +113,6 @@ describe('buildRecordUpdate', () => {
     await expect(build(publicClient, { metadataRegistry: OWNER })).rejects.toThrow('current metadata registry');
     await expect(build(publicClient, { rollupVersion: 5n })).rejects.toThrow('rollup version');
     await expect(build(publicClient, { passkey: { qx: '0x09', qy: '0x09' } })).rejects.toThrow('has no passkey');
-  });
-});
-
-describe('buildRecordUpdateOperation', () => {
-  it('targets the relay target at once, and refuses an update whose simulation reverts', async () => {
-    const update = await build(chain().publicClient);
-    const target: Address = '0x0000000000000000000000000000000000000abc';
-    const payoutToken: Address = '0x0000000000000000000000000000000000000dad';
-
-    const operation = await buildRecordUpdateOperation(chain().publicClient, update, ASSERTION, {
-      target,
-      payoutToken,
-    });
-    expect(operation.target.toString()).toBe(target);
-    expect(operation.payoutToken.toString()).toBe(payoutToken);
-    expect(operation.condition.kind).toBe(L1OperationConditionKind.Immediate);
-
-    await expect(
-      buildRecordUpdateOperation(chain({ reverts: true }).publicClient, update, ASSERTION, { target, payoutToken }),
-    ).rejects.toThrow("record update's account call reverts");
   });
 });
 
@@ -246,5 +215,5 @@ function eventLog(address: Address, abi: Abi, eventName: string, args: Record<st
 // `execute(batch, [setUserRecord(OWNER, RECORD) on METADATA_REGISTRY, notify(OWNER, CLAIM_FPC, 6) on NAME_PORTAL])`.
 const GOLDEN_CALL_DATA: Hex =
   '0xe9ae5c530100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000002e000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001a000000000000000000000000000000000000000000000000000000000000000cc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000c4208e5f5c00000000000000000000000000000000000000000000000000000000000000aa121212121212121212121212121212121212121212121212121212121212121200000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000ff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000dd000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000064fa1b04e500000000000000000000000000000000000000000000000000000000000000aa0000000000000000000000000000000000000000000000000000000000000f9c000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000';
-// 400,000 verification gas and 600,000 call gas.
-const GOLDEN_GAS_LIMITS: Hex = '0x00000000000000000000000000061a80000000000000000000000000000927c0';
+// 120,000 verification gas and 480,000 call gas.
+const GOLDEN_GAS_LIMITS: Hex = '0x0000000000000000000000000001d4c000000000000000000000000000075300';

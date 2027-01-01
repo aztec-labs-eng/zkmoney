@@ -105,11 +105,11 @@ async function health() {
     ),
   )
   // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
-  await execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"])
+  await execFileAsync("pgrep", ["-f", "[a]ztec-relay/yarn-project/relayer/dest/main.js"])
   const header = (await node.getBlockData("latest"))?.header
   if (!header) throw new Error("Node has no latest block")
   const timestamp = Number(header.globalVariables.timestamp)
-  const drift = assertSafeChainDrift(timestamp, Math.floor(Date.now() / 1000))
+  const drift = assertSafeChainDrift(timestamp, Math.floor(Date.now() / 1000), chain.warpedSeconds)
   return { runKey, block: await node.getBlockNumber(), timestamp, drift }
 }
 

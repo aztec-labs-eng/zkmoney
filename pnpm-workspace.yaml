@@ -6,6 +6,7 @@ packages:
   - packages/passkey-web
   - packages/contracts
   - packages/oxide-build
+  - packages/aztec-relay-build
   - packages/l1-contracts
   - packages/sdk
   - packages/front-core
@@ -16,7 +17,6 @@ packages:
   - packages/backend/account-service
   - packages/backend/config-service
   - packages/backend/l1-observer
-  - packages/backend/oxide-relayer
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
@@ -36,8 +36,7 @@ packages:
   # stays out of the pnpm graph (and out of every root `pnpm i`).
   # The app half of Oxide's client.
   - packages/app-client
-  # The libraries of the relayer, the resolver and the migration tests.
-  - packages/watcher-lib
+  # The libraries of the resolver and the migration tests.
   - packages/resolver-lib
   - packages/resolver-proof
   - packages/migration-lib
@@ -87,3 +86,14 @@ packages:
   # Oxide's deployer, for sandbox-env's local bridges only (`run_local_bridges --prebuilt`). Nothing on zk.money's
   # deploy path imports it.
   - vendor/oxide/deployer
+  # aztec-relay's request encoding (relay-lib), its L1 ABIs (l1-contracts) and its Oxide withdrawal arguments (oxide),
+  # which the wallet's relay requests share with the relayers. `@obsidion/aztec-relay-build` builds them, and root
+  # graph builds skip their own build scripts.
+  - vendor/aztec-relay/yarn-project/relay-lib
+  - vendor/aztec-relay/yarn-project/l1-contracts
+  - vendor/aztec-relay/yarn-project/oxide
+  # aztec-relay's relayer and the RelayLedger bindings it reads, for the local sandbox, the sandbox suites that run a
+  # relayer and the relayer image. `@obsidion/aztec-relay-build`'s `build:relayer` builds them. aztec-relay's e2e suite
+  # stays out.
+  - vendor/aztec-relay/yarn-project/noir-contracts.js
+  - vendor/aztec-relay/yarn-project/relayer

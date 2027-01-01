@@ -8,14 +8,14 @@ const wallet = (receipt: () => Promise<unknown>) =>
   ({ node: { getTxReceipt: receipt } } as unknown as Parameters<typeof broadcastState>[0])
 
 describe("broadcastState", () => {
-  it("reads an included broadcast as included", async () => {
-    const w = wallet(async () => ({
-      status: TxStatus.PROVEN,
-      executionResult: TxExecutionResult.SUCCESS,
-      blockNumber: 12,
-    }))
-    expect(await broadcastState(w, hash)).toBe("included")
-  })
+  it.each([TxStatus.PROVEN, TxStatus.FINALIZED])(
+    "reads a broadcast in a %s block as included",
+    async (status) => {
+      const executionResult = TxExecutionResult.SUCCESS
+      const w = wallet(async () => ({ status, executionResult, blockNumber: 12 }))
+      expect(await broadcastState(w, hash)).toBe("included")
+    },
+  )
 
   it("reads a broadcast the node still holds as pending", async () => {
     const w = wallet(async () => ({ status: TxStatus.PENDING }))

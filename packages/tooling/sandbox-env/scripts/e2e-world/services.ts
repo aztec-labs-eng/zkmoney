@@ -1,10 +1,17 @@
 // The sandbox's services for an E2E world, in this process: no process is spawned and no port opened. Each
 // listens on its placeholder host (virtualNet.ts) or is routed there, and reaches the world's node and L1 through
-// their placeholder URLs, which fetch routes in process. The resolver and the relayer load from their workspace
-// packages' sources (packages/backend), as the config service does (world.ts).
+// their placeholder URLs, which fetch routes in process. The resolver loads from its workspace package's source
+// (packages/backend), as the config service does (world.ts); the relayer is aztec-relay's own.
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { createOxide } from "@aztec-relay/oxide"
+import { PublicSubmitter, Relayer } from "@aztec-relay/relayer"
 import dotenv from "dotenv"
+import { createPublicClient, getAddress, http, type Hex } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
+import { foundry } from "viem/chains"
 import { routeOrigin } from "../../../../sdk/test/lightnode/fetchRoutes.js"
 import { startMockEnclave, type MockEnclave } from "./enclave.js"
 import { PLACEHOLDERS } from "./placeholders.js"
@@ -99,7 +106,7 @@ export async function routeMockEnclave(envFile: string): Promise<() => void> {
   })
 }
 
-// ---- the resolver and the relayer, from their workspace packages ----
+// ---- the resolver, from its workspace package, and aztec-relay's relayer ----
 
 const backendSource = (pkg: string) => join(SANDBOX_ENV, "../../backend", pkg, "src")
 
@@ -161,44 +168,30 @@ export async function startResolver(opts: { envFile: string; dataDir: string }):
   return { name: "resolver", stop: () => service.stop() }
 }
 
-/** The relayer (l1-operations) against the world's manifest, with its state database in `stateDir`. */
-export async function startRelayer(opts: {
-  envFile: string
-  stateDir: string
-  privateKey: string
-}): Promise<Service> {
+/**
+ * aztec-relay's relayer for the ledger and vault `envFile` names, with its state in `stateDir`. The mock enclave signs
+ * the finalization of each Oxide withdrawal. It screens nothing: the L1 sim traces no transfer.
+ */
+export async function startRelayer(opts: { envFile: string; stateDir: string }): Promise<Service> {
   const env = readEnv(opts.envFile)
   await trackLoops()
-  const source = backendSource("oxide-relayer")
-  const { createCliProgram } = await import(join(source, "cli/command.js"))
-  const { runRelayer } = await import(join(source, "main.js"))
-  let config: unknown
-  await createCliProgram((parsed: unknown) => void (config = parsed)).parseAsync([
-    "node",
-    "oxide-relayer",
-    "run",
-    ...["--deployment-env-manifest", `${PLACEHOLDERS.config}/oxide/sandbox.json`],
-    ...["--portal", env.OXIDE_PORTAL!],
-    ...["--read-l1-rpc", PLACEHOLDERS.l1],
-    ...["--aztec-node", PLACEHOLDERS.node],
-    ...["--modes", env.OXIDE_RELAYER_MODES ?? "l1-operations"],
-    ...["--allow-unprofitable", "true"],
-    ...["--signer", "env", "--private-key-env", "E2E_WORLD_RELAYER_KEY"],
-    ...["--state", join(opts.stateDir, "relayer.{portal}.sqlite3")],
-    ...["--sdn-url", `${PLACEHOLDERS.sdn}/SDN.XML`],
-  ])
-  // Its signer reads this while it runs, so it stays set for the world's lifetime.
-  process.env.E2E_WORLD_RELAYER_KEY = opts.privateKey
-  const shutdown = new AbortController()
-  const running = (runRelayer(config, { shutdownSignal: shutdown.signal }) as Promise<void>).catch(
-    (err) =>
-      console.error(`[e2e-world] relayer stopped: ${err instanceof Error ? err.message : err}`),
-  )
-  return {
-    name: "relayer",
-    stop: async () => {
-      shutdown.abort()
-      await running
-    },
-  }
+  const node = createAztecNodeClient(PLACEHOLDERS.node)
+  const l1 = createPublicClient({ chain: foundry, transport: http(PLACEHOLDERS.l1) })
+  const relayer = new Relayer({
+    node,
+    l1,
+    // The L1 mines each tx as it arrives, so a short poll only bounds a wait that should not happen.
+    submitter: new PublicSubmitter(l1, privateKeyToAccount(env.RELAYER_PRIVATE_KEY as Hex), 20),
+    ledger: AztecAddress.fromStringUnsafe(env.RELAY_LEDGER!),
+    vault: getAddress(env.RELAY_VAULT!),
+    statePath: join(opts.stateDir, "relayer.json"),
+    oxide: createOxide({
+      enclaveUrl: `${PLACEHOLDERS.enclave}/rpc`,
+      withdrawer: getAddress(env.OXIDE_WITHDRAWER!),
+      node,
+      l1,
+    }),
+  })
+  relayer.start()
+  return { name: "relayer", stop: () => relayer.stop() }
 }

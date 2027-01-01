@@ -95,7 +95,7 @@ async function mintShares(key: Hex, vault: Address, shares: bigint) {
     await l1.waitForTransactionReceipt({ hash })
 }
 
-const routes = () => executorRoutes({ l1: account().l1, eth: { chainId: BigInt(foundry.id) } })
+const routes = () => executorRoutes({ l1: account().l1 })
 
 beforeAll(async () => {
   await createAccount(env, ALIAS)

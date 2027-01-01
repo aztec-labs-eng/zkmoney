@@ -1,5 +1,5 @@
 /**
- * One session's allowance: each reader that opens reads it again over the last count, and readers
+ * One session's allowance: each reader that opens reads it again over the last amount, and readers
  * open together share one read.
  */
 import { describe, expect, it, vi } from "vitest"
@@ -28,7 +28,13 @@ const read = (allowance: Partial<ClaimFpcAllowance>): AllowanceRead => ({
   fpcAddress: "0xf9c",
   railId: 1,
   payer: "0xalice",
-  allowance: { subscribed: true, uses: 0, maxTx: 100, refillPeriod: 86_400, ...allowance },
+  allowance: {
+    subscribed: true,
+    spendable: 0n,
+    allowance: 100n,
+    refillPeriod: 86_400,
+    ...allowance,
+  },
 })
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -39,12 +45,12 @@ const listen = (allowance: SponsoredAllowance) => allowance.snapshot.subscribe((
 
 describe("sponsoredAllowance", () => {
   it("reads nothing until a reader comes, then reads once for each reader that opens", async () => {
-    const fetch = vi.fn(async () => read({ uses: 5 }))
+    const fetch = vi.fn(async () => read({ spendable: 5n }))
     const allowance = sponsoredAllowance(query(), fetch, noUsage)
     expect(fetch).not.toHaveBeenCalled()
     const off = listen(allowance)
     await flush()
-    expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5 } })
+    expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5n } })
     expect(fetch).toHaveBeenCalledTimes(1)
     off()
     listen(allowance)
@@ -66,20 +72,21 @@ describe("sponsoredAllowance", () => {
   })
 
   it("shares one read between concurrent refreshes", async () => {
-    const fetch = vi.fn(async () => read({ uses: 1 }))
+    const fetch = vi.fn(async () => read({ spendable: 1n }))
     const allowance = sponsoredAllowance(query(), fetch, noUsage)
     allowance.refresh()
     allowance.refresh()
     listen(allowance)
     await flush()
+    expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 1n } })
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the last count, marked refreshing, while a new read runs", async () => {
+  it("shows the last amount, marked refreshing, while a new read runs", async () => {
     const next = deferred<AllowanceRead>()
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(read({ uses: 5 }))
+      .mockResolvedValueOnce(read({ spendable: 5n }))
       .mockReturnValueOnce(next.promise)
     const allowance = sponsoredAllowance(query(), fetch, noUsage)
     const off = listen(allowance)
@@ -88,19 +95,19 @@ describe("sponsoredAllowance", () => {
     listen(allowance)
     expect(allowance.snapshot.get()).toMatchObject({
       status: "ready",
-      state: { available: 5 },
+      state: { available: 5n },
       refreshing: true,
     })
-    next.resolve(read({ uses: 6 }))
+    next.resolve(read({ spendable: 6n }))
     await flush()
-    expect(allowance.snapshot.get()).toMatchObject({ state: { available: 6 }, refreshing: false })
+    expect(allowance.snapshot.get()).toMatchObject({ state: { available: 6n }, refreshing: false })
   })
 
-  it("keeps the last count after a failed re-read, marked with the failure", async () => {
+  it("keeps the last amount after a failed re-read, marked with the failure", async () => {
     const error = new Error("PXE down")
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(read({ uses: 0, refillPeriod: 0 }))
+      .mockResolvedValueOnce(read({ spendable: 0n, refillPeriod: 0 }))
       .mockRejectedValueOnce(error)
     const allowance = sponsoredAllowance(query(), fetch, noUsage)
     listen(allowance)
@@ -119,14 +126,14 @@ describe("sponsoredAllowance", () => {
     const fetch = vi
       .fn()
       .mockRejectedValueOnce(new Error("PXE down"))
-      .mockResolvedValueOnce(read({ uses: 6 }))
+      .mockResolvedValueOnce(read({ spendable: 6n }))
     const allowance = sponsoredAllowance(query(), fetch, noUsage)
     listen(allowance)
     await flush()
     expect(allowance.snapshot.get()).toMatchObject({ status: "unavailable" })
     allowance.refresh()
     await flush()
-    expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 6 } })
+    expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 6n } })
   })
 
   describe("usage split", () => {
@@ -135,20 +142,20 @@ describe("sponsoredAllowance", () => {
       return snapshot.status === "ready" ? snapshot.read.usage : "not ready"
     }
 
-    it("shows the count before the split lands, then adds it", async () => {
+    it("shows the amount before the split lands, then adds it", async () => {
       const split = deferred<AllowanceUsage | undefined>()
       const allowance = sponsoredAllowance(
         query(),
-        async () => read({ uses: 5 }),
+        async () => read({ spendable: 5n }),
         () => split.promise,
       )
       listen(allowance)
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5 } })
+      expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5n } })
       expect(usageOf(allowance)).toBeUndefined()
-      split.resolve({ yours: 3, depositAddresses: 2 })
+      split.resolve({ yours: 3n, depositAddresses: 2n })
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+      expect(usageOf(allowance)).toEqual({ yours: 3n, depositAddresses: 2n })
     })
 
     it("drops a split for a replaced read, and adds the new read's own", async () => {
@@ -159,23 +166,23 @@ describe("sponsoredAllowance", () => {
       let call = 0
       const allowance = sponsoredAllowance(
         query(),
-        async () => read({ uses: 5 - call }),
+        async () => read({ spendable: 5n - BigInt(call) }),
         () => splits[call++]!.promise,
       )
       listen(allowance)
       await flush()
       allowance.refresh()
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
-      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4n } })
+      splits[0]!.resolve({ yours: 3n, depositAddresses: 2n })
       await flush()
       expect(usageOf(allowance)).toBeUndefined()
-      splits[1]!.resolve({ yours: 3, depositAddresses: 3 })
+      splits[1]!.resolve({ yours: 3n, depositAddresses: 3n })
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 3 })
+      expect(usageOf(allowance)).toEqual({ yours: 3n, depositAddresses: 3n })
     })
 
-    /** A reader opens, leaves while its split is out, and the next reader opens on a held count. */
+    /** A reader opens, leaves while its split is out, and the next reader opens on a held amount. */
     function reopened() {
       const splits = [
         deferred<AllowanceUsage | undefined>(),
@@ -184,48 +191,48 @@ describe("sponsoredAllowance", () => {
       const second = deferred<AllowanceRead>()
       const fetch = vi
         .fn()
-        .mockResolvedValueOnce(read({ uses: 5 }))
+        .mockResolvedValueOnce(read({ spendable: 5n }))
         .mockReturnValueOnce(second.promise)
       let call = 0
       const allowance = sponsoredAllowance(query(), fetch, () => splits[call++]!.promise)
       return { splits, second, allowance, splitCalls: () => call }
     }
 
-    it("splits a reopened reader's count when it lands before the split in flight", async () => {
+    it("splits a reopened reader's amount when it lands before the split in flight", async () => {
       const { splits, second, allowance } = reopened()
       const off = listen(allowance)
       await flush()
       off()
       listen(allowance)
-      second.resolve(read({ uses: 4 }))
+      second.resolve(read({ spendable: 4n }))
       await flush()
-      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      splits[0]!.resolve({ yours: 3n, depositAddresses: 2n })
       await flush()
-      splits[1]!.resolve({ yours: 4, depositAddresses: 2 })
+      splits[1]!.resolve({ yours: 4n, depositAddresses: 2n })
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
-      expect(usageOf(allowance)).toEqual({ yours: 4, depositAddresses: 2 })
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4n } })
+      expect(usageOf(allowance)).toEqual({ yours: 4n, depositAddresses: 2n })
     })
 
-    it("shows a reopened reader's count without a split when it lands after the split in flight", async () => {
+    it("shows a reopened reader's amount without a split when it lands after the split in flight", async () => {
       const { splits, second, allowance, splitCalls } = reopened()
       const off = listen(allowance)
       await flush()
       off()
       listen(allowance)
       await flush()
-      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      splits[0]!.resolve({ yours: 3n, depositAddresses: 2n })
       await flush()
-      second.resolve(read({ uses: 4 }))
+      second.resolve(read({ spendable: 4n }))
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4 } })
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: 4n } })
       expect(usageOf(allowance)).toBeUndefined()
       expect(splitCalls()).toBe(1)
     })
 
     it("splits once when its last reader leaves while the split is out", async () => {
       const first = deferred<AllowanceUsage | undefined>()
-      const fetch = vi.fn(async () => read({ uses: 5 }))
+      const fetch = vi.fn(async () => read({ spendable: 5n }))
       const split = vi
         .fn<() => Promise<AllowanceUsage | undefined>>()
         .mockReturnValueOnce(first.promise)
@@ -234,36 +241,36 @@ describe("sponsoredAllowance", () => {
       const off = listen(allowance)
       await flush()
       off()
-      first.resolve({ yours: 3, depositAddresses: 2 })
+      first.resolve({ yours: 3n, depositAddresses: 2n })
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+      expect(usageOf(allowance)).toEqual({ yours: 3n, depositAddresses: 2n })
       expect(fetch).toHaveBeenCalledTimes(1)
       expect(split).toHaveBeenCalledTimes(1)
     })
 
-    it("splits each fresh count again, the same count included", async () => {
+    it("splits each fresh amount again, the same amount included", async () => {
       const split = vi
         .fn<() => Promise<AllowanceUsage | undefined>>()
-        .mockResolvedValueOnce({ yours: 3, depositAddresses: 2 })
-        .mockResolvedValueOnce({ yours: 4, depositAddresses: 1 })
-        .mockResolvedValueOnce({ yours: 5, depositAddresses: 0 })
-      const allowance = sponsoredAllowance(query(), async () => read({ uses: 5 }), split)
+        .mockResolvedValueOnce({ yours: 3n, depositAddresses: 2n })
+        .mockResolvedValueOnce({ yours: 4n, depositAddresses: 1n })
+        .mockResolvedValueOnce({ yours: 5n, depositAddresses: 0n })
+      const allowance = sponsoredAllowance(query(), async () => read({ spendable: 5n }), split)
       const off = listen(allowance)
       await flush()
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+      expect(usageOf(allowance)).toEqual({ yours: 3n, depositAddresses: 2n })
       allowance.refresh()
       await flush()
       await flush()
       expect(split).toHaveBeenCalledTimes(2)
-      expect(usageOf(allowance)).toEqual({ yours: 4, depositAddresses: 1 })
-      // A reader that opens later reads the count and its split again.
+      expect(usageOf(allowance)).toEqual({ yours: 4n, depositAddresses: 1n })
+      // A reader that opens later reads the amount and its split again.
       off()
       listen(allowance)
       await flush()
       await flush()
       expect(split).toHaveBeenCalledTimes(3)
-      expect(usageOf(allowance)).toEqual({ yours: 5, depositAddresses: 0 })
+      expect(usageOf(allowance)).toEqual({ yours: 5n, depositAddresses: 0n })
     })
 
     it("reads a failed split again on its backoff, never taking the failure for no split", async () => {
@@ -272,52 +279,52 @@ describe("sponsoredAllowance", () => {
         const split = vi
           .fn<() => Promise<AllowanceUsage | undefined>>()
           .mockRejectedValueOnce(new Error("PXE sync failed"))
-          .mockResolvedValueOnce({ yours: 3, depositAddresses: 2 })
-        const allowance = sponsoredAllowance(query(), async () => read({ uses: 5 }), split)
+          .mockResolvedValueOnce({ yours: 3n, depositAddresses: 2n })
+        const allowance = sponsoredAllowance(query(), async () => read({ spendable: 5n }), split)
         listen(allowance)
         await vi.advanceTimersByTimeAsync(0)
         expect(usageOf(allowance)).toBeUndefined()
         await vi.advanceTimersByTimeAsync(5_000)
         expect(split).toHaveBeenCalledTimes(2)
-        expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+        expect(usageOf(allowance)).toEqual({ yours: 3n, depositAddresses: 2n })
       } finally {
         vi.useRealTimers()
       }
     })
 
     it.each([
-      ["spent back down after a renewal", 4],
-      ["renewed", 100],
-    ])("shows no split under a new count, %s, until that count's own lands", async (_, uses) => {
+      ["spent back down after a refill", 4n],
+      ["refilled", 100n],
+    ])("shows no split under a new amount, %s, until its own lands", async (_, spendable) => {
       const splits = [
         deferred<AllowanceUsage | undefined>(),
         deferred<AllowanceUsage | undefined>(),
       ]
-      const counts = [read({ uses: 5 }), read({ uses })]
+      const amounts = [read({ spendable: 5n }), read({ spendable })]
       let call = 0
       const allowance = sponsoredAllowance(
         query(),
-        async () => counts[call]!,
+        async () => amounts[call]!,
         () => splits[call++]!.promise,
       )
       listen(allowance)
       await flush()
-      splits[0]!.resolve({ yours: 90, depositAddresses: 5 })
+      splits[0]!.resolve({ yours: 90n, depositAddresses: 5n })
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 90, depositAddresses: 5 })
+      expect(usageOf(allowance)).toEqual({ yours: 90n, depositAddresses: 5n })
       allowance.refresh()
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ state: { available: uses } })
+      expect(allowance.snapshot.get()).toMatchObject({ state: { available: spendable } })
       expect(usageOf(allowance)).toBeUndefined()
-      splits[1]!.resolve({ yours: 1, depositAddresses: 0 })
+      splits[1]!.resolve({ yours: 1n, depositAddresses: 0n })
       await flush()
-      expect(usageOf(allowance)).toEqual({ yours: 1, depositAddresses: 0 })
+      expect(usageOf(allowance)).toEqual({ yours: 1n, depositAddresses: 0n })
     })
 
-    it("keeps the count when the split fails", async () => {
+    it("keeps the amount when the split fails", async () => {
       const allowance = sponsoredAllowance(
         query(),
-        async () => read({ uses: 5 }),
+        async () => read({ spendable: 5n }),
         async () => {
           throw new Error("PXE sync failed")
         },
@@ -325,7 +332,7 @@ describe("sponsoredAllowance", () => {
       listen(allowance)
       await flush()
       await flush()
-      expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5 } })
+      expect(allowance.snapshot.get()).toMatchObject({ status: "ready", state: { available: 5n } })
       expect(usageOf(allowance)).toBeUndefined()
     })
   })

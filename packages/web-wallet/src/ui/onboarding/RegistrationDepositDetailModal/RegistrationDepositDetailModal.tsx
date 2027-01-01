@@ -99,7 +99,7 @@ export function RegistrationDepositDetailModal({
   record,
   terms,
   funding,
-  sweepFee,
+  rowFee,
   amount,
   deposited,
   fee,
@@ -119,7 +119,7 @@ export function RegistrationDepositDetailModal({
     terms,
     stage,
     { depositAdmitted, refunded, seen },
-    sweepFee,
+    rowFee,
   )
   const status = needsRefund
     ? { label: copy.status.refund, badge: "pending" as const }

@@ -107,8 +107,8 @@ function addressList(value: unknown, name: string): string[] {
   return list;
 }
 
-// A recorded seed is the seed of an earlier revision: it can lack the sweep fees and hold fields that a checked-in seed
-// must not have. Only a checked-in seed must hold exactly the fields above.
+// A recorded seed is the seed of an earlier revision: it can lack the sweep fees, list sweep tips and hold fields that
+// a checked-in seed must not have. Only a checked-in seed must hold exactly the fields above.
 export function parseNameCoreSeedDocument(value: unknown, { recorded = false, local = false } = {}): NameCoreSeed {
   const document = record(value, 'name-core seed');
   requireValue(
@@ -130,6 +130,14 @@ export function parseNameCoreSeedDocument(value: unknown, { recorded = false, lo
     sweepFees: 'sweepFees' in d ? parseSweepFees(d.sweepFees) : {},
     droppedRegistrationFactories: addressList(d.droppedRegistrationFactories, 'dropped registration factories'),
   };
+  // aztec-relay's vault pays the caller of a sweep, and a SIPA pays its tip to whichever address the caller names.
+  if (!recorded) {
+    for (const [type, rows] of Object.entries(seed.sweepFees)) {
+      for (const [key, fees] of Object.entries(rows)) {
+        requireValue(fees.sweepTip === '0', `${type} sweep fees of row ${key} must have a sweepTip of 0`);
+      }
+    }
+  }
   // A registration deposits its minimum less the registration fee into the Portal, so that amount must be positive.
   // A local seed only needs positive terms: the controller takes any deposit of at least registrationMin plus
   // registrationFee, so a local run can use the account service's schedules.
@@ -294,8 +302,7 @@ function cast(rpc: string, at: string, signature: string, args: string[] = []): 
 }
 
 // The seed's rows are the rows of the app. Registrations settle in the fee token, so its row lists registration
-// fees, and the registration fee pays their sweep tip. Any row can charge a beneficiary fee: the table pays the jar of
-// the run's fees, which takes every token.
+// fees. Any row can charge a beneficiary fee: the table pays the jar of the run's fees, which takes every token.
 export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>): void {
   const keys = Object.keys(rows).sort();
   requireValue(
@@ -303,11 +310,9 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
     `the name-core seed rows (${sweepFeeRows(seed.sweepFees).join(', ')}) differ from the bridges of the run (${keys.join(', ')})`,
   );
   const feeKey = feeTokenRow(rows, seed.feeTokenAddress);
-  const registration = seed.sweepFees.registration?.[feeKey];
-  requireValue(registration, `row ${feeKey} has the fee token, so the seed must list its registration fees`);
   requireValue(
-    BigInt(seed.registrationFee) >= BigInt(registration.sweepTip),
-    `registration fee is below the registration sweep tip of row ${feeKey}`,
+    seed.sweepFees.registration?.[feeKey],
+    `row ${feeKey} has the fee token, so the seed must list its registration fees`,
   );
 }
 

@@ -44,7 +44,7 @@ export interface RegistrationRestoreDeps {
   networkId: string
   masterSecret: Fr
   l2Address: Hex
-  registrations: Pick<RegistrationStore, "view" | "apply">
+  registrations: Pick<RegistrationStore, "view" | "restore">
   sipaDeposits: Pick<SipaDeposits, "apply">
 }
 
@@ -73,7 +73,9 @@ function recordedBackup(
  * none for a record written before terms. A record a rotation wrote names no address, and one whose
  * keys this wallet would not install the same way restores nothing; nor does a browser that holds the
  * account's open registration already, which its sign-in resumes the way it always has. It throws
- * when the account holds no `SIPA` event of the record's broadcast for the derived address.
+ * when the account holds no `SIPA` event of the record's broadcast for the derived address. That
+ * broadcast is filed as the address's landed one, so this browser requests the sweep once the
+ * address is funded.
  */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
@@ -131,7 +133,7 @@ export async function restoreRecordedRegistration(
     now: deps.page.now,
   })(seed)
   const recorded = record.terms
-  const change = await registrations.apply(derivation.sipaAddress, {
+  return registrations.restore({
     type: "restored",
     ...(recorded && {
       terms: {
@@ -162,5 +164,4 @@ export async function restoreRecordedRegistration(
       depositToken: env.feeToken,
     },
   })
-  return change?.record
 }

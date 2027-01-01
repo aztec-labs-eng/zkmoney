@@ -266,7 +266,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       return {
         title: copy.ethereum,
         kind: rowCopy.badge.oldVersion,
-        label: item.record.phase === "done" ? undefined : rowCopy.status.releasing,
+        label: item.record.phase === "sending" ? rowCopy.status.releasing : undefined,
         detail: shortL1Addr(item.record.to),
         amount: `-${usdFigure(formatUnits(withdrawalSent(item.record), DEFAULT_DECIMALS))}`,
       }

@@ -19,15 +19,19 @@ variable "relayers" {
   description = "Releases of the relayers this run changes, keyed by relayer ID. A relayer left out keeps its recorded release."
   type = map(object({
     image_digest             = string
-    portal                   = string
-    major_version            = string
-    rollup_version           = string
-    manifest_url             = string
-    aztec_node_url_parameter = string
-    policy = optional(object({
-      payoutTokens   = optional(list(string))
-      excludePortals = optional(list(string))
-    }), {})
+    relay_ledger             = string
+    relay_vault              = string
+    oxide_withdrawer         = string
+    enclave_url              = string
+    aztec_node_url_parameter = optional(string)
+    prover = optional(object({
+      instance_type           = string
+      data_volume_gb          = number
+      agents                  = number
+      rollup_version          = string
+      proof_submission_target = string
+      proving_seconds         = number
+    }))
   }))
   default = {}
 }
@@ -63,19 +67,21 @@ locals {
     local.recorded,
     var.resolver == null ? {} : { resolver = jsonencode(var.resolver) },
     var.l1_observer == null ? {} : { "l1-observer" = jsonencode(var.l1_observer) },
-    { for id, relayer in var.relayers : "relayer/${id}" => jsonencode(relayer) },
+    { for id, relayer in var.relayers : "aztec-relayer/${id}" => jsonencode(relayer) },
   )
   releases = {
     resolver    = try(jsondecode(local.release["resolver"]), null)
     l1_observer = try(jsondecode(local.release["l1-observer"]), null)
-    relayers    = { for key, value in local.release : trimprefix(key, "relayer/") => jsondecode(value) if startswith(key, "relayer/") }
+    relayers    = { for key, value in local.release : trimprefix(key, "aztec-relayer/") => jsondecode(value) if startswith(key, "aztec-relayer/") }
   }
+  # A record under relayer/ is a draining oxide-relayer's, which this root no longer manages (services.md).
+  draining_relayer_ids = [for key in keys(local.recorded) : trimprefix(key, "relayer/") if startswith(key, "relayer/")]
 }
 
 # Written after the services apply, so a failed run leaves the previous record in place. It waits only for the
 # services it records, so a gateway release that targets its record plans no other service's drift.
 resource "aws_ssm_parameter" "release" {
-  for_each = { for key, value in local.release : key => value if !startswith(key, "relayer/") }
+  for_each = { for key, value in local.release : key => value if !startswith(key, "relayer/") && !startswith(key, "aztec-relayer/") }
 
   name  = "${local.release_path}/${each.key}"
   type  = "String"
@@ -87,15 +93,26 @@ resource "aws_ssm_parameter" "release" {
   depends_on = [module.oxide_periphery.resolver, module.oxide_periphery.observer]
 }
 
-resource "aws_ssm_parameter" "relayer_release" {
-  for_each = { for key, value in local.release : trimprefix(key, "relayer/") => value if startswith(key, "relayer/") }
+resource "aws_ssm_parameter" "aztec_relayer_release" {
+  for_each = { for key, value in local.release : trimprefix(key, "aztec-relayer/") => value if startswith(key, "aztec-relayer/") }
 
-  name  = "${local.release_path}/relayer/${each.key}"
+  name  = "${local.release_path}/aztec-relayer/${each.key}"
   type  = "String"
   value = each.value
 
   lifecycle {
     prevent_destroy = true
+    # The two would share every AWS name: zkmoney-relayer-<target>-<relayer_id>.
+    precondition {
+      condition     = !contains(local.draining_relayer_ids, each.key)
+      error_message = "Relayer ID ${each.key} belongs to a draining oxide-relayer. Choose another ID, or terminate that relayer first (iac/modules/oxide-periphery/relayer/README.md)."
+    }
   }
   depends_on = [module.oxide_periphery.relayers]
+}
+
+# The records of the draining oxide-relayers stay in SSM, unmanaged, and reserve their relayer IDs.
+removed {
+  from = aws_ssm_parameter.relayer_release
+  lifecycle { destroy = false }
 }

@@ -67,7 +67,7 @@ export type AccountHistory =
   | { kind: "none" }
   | { kind: "rotation"; earlier: string; status: CheckStatus }
 
-/** A rotation that no longer moves its one-key account's balance; a damaged one never moves on. */
+/** A rotation that is not moving its one-key account's balance: it ended, or is parked as damaged. */
 const finished = (record: BackupRotationRecord) =>
   record.phase === "done" ||
   record.phase === "conflict" ||

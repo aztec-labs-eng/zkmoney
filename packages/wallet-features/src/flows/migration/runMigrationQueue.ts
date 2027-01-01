@@ -37,10 +37,10 @@ export type MigrationQueueSend = <T>(step: (operationId?: string) => Promise<T>)
  *
  * The queue runs in two passes. The prepare pass asks for every approval and builds every proof,
  * and sends nothing; it runs inside `prepare`, for example the user's flow on the prover. The send
- * pass starts only after `prepare` has ended. It sends each transaction inside `exclusive`, and it
- * can wait a long time: a funds-only run waits until another run registers the account. Thus the
- * send pass must not run inside a user flow, because a background step that it waits for could not
- * start.
+ * pass starts only after `prepare` has ended. It sends each transaction inside `exclusive`, one at
+ * a time, because each spends the allowance note the one before left. It can wait a long time, for
+ * example until the rail pays again. Thus the send pass must not run inside a user flow, because a
+ * background step that it waits for could not start.
  */
 export async function runMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
@@ -52,6 +52,7 @@ export async function runMigrationQueue<T extends MigrationQueueJob>(
     onActive(job: T): () => void
     onRecord?(job: T, record: MetadataMigrationRecord | null): void
     onPrepared(): void
+    /** The job's sends are out, and its run goes on without the queue. */
     onArriving(job: T): void
     /** Runs the prepare pass. The default runs it immediately. */
     prepare?: <R>(pass: () => Promise<R>) => Promise<R>
@@ -112,7 +113,15 @@ async function prepareMigrationQueue<T extends MigrationQueueJob>(
   return true
 }
 
-/** The send pass: send every source, in order, on its saved approvals, until each is arriving. */
+/** Every transaction of the run is mined: its refunds arrive, or relayers have its update. */
+const handedOn = (record: MetadataMigrationRecord) =>
+  record.phase === "arriving" || record.phase === "awaitingMessages"
+
+/**
+ * The send pass: send every source, in order, on its saved approvals, until each is handed on. The
+ * registration run's account update is its own transaction, and the queue goes on to the refunds
+ * once it is mined, before Ethereum runs it.
+ */
 async function sendMigrationQueue<T extends MigrationQueueJob>(
   jobs: T[],
   options: {
@@ -134,18 +143,14 @@ async function sendMigrationQueue<T extends MigrationQueueJob>(
         page: options.page,
         retry: true,
         prompts: false,
-        untilArriving: true,
+        until: handedOn,
         exclusive: options.exclusive,
         pollMs: options.pollMs,
       })
       options.onRecord?.(job, record)
-      if (
-        !record ||
-        (record.phase !== "arriving" && record.phase !== "done") ||
-        options.signal.aborted
-      )
+      if (!record || (!handedOn(record) && record.phase !== "done") || options.signal.aborted)
         return false
-      if (record.phase === "arriving") options.onArriving(job)
+      if (handedOn(record)) options.onArriving(job)
     } finally {
       unsubscribe()
     }

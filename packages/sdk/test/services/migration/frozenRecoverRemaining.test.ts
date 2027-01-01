@@ -1,90 +1,143 @@
-import { describe, expect, it, vi } from "vitest"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
-import type { MigrationFundingBatch } from "@obsidion/core/types"
+// Sending the planned batches: each is one transaction on the migration rail that asks a relayer
+// for its refund of the old portal.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
 import {
-  FrozenMetadataMigrationSource,
+  migrationRefundGasLimit,
   type FrozenRefundCandidate,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
 import { ApprovalNeededError } from "../../../src/services/migration/metadataMigration.js"
+import { DAI, frozenSourceFixture, refundCall } from "./frozenSourceFixture.js"
+import { DEADLINE, NOW_MS, txHash, USER } from "./migrationRailFixture.js"
 
-const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
-const ROUTE = {
-  executor: addr("e1"),
-  subsidy: addr("5b"),
-  payoutToken: addr("da"),
-  sourcePortal: addr("51"),
-  destinationPortal: addr("de"),
-  operationExecutor: addr("0e"),
-}
+const candidate = (
+  id: string,
+  amount: bigint,
+  kind: FrozenRefundCandidate["kind"] = "frozen-deposit",
+): FrozenRefundCandidate => ({ id, amount: String(amount), kind })
 
-const deposit = (id: string, amount = 20n * TIP): FrozenRefundCandidate => ({
-  id,
-  amount: String(amount),
-  kind: "frozen-deposit",
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW_MS })
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
-function fixture(candidates: FrozenRefundCandidate[]) {
-  const saved = new Map<string, MigrationFundingBatch>()
-  const build = vi.fn()
-  const runtime = {
-    identity: "frozen",
-    migration: ROUTE,
-    minimumMigratedAmount: async () => 3n,
-    assertMigrationReady: vi.fn(async () => {}),
-    validate: async () => {},
-    candidates: vi.fn(async () => ({
-      maxNotesPerBatch: 2,
-      maxBatchAmount: 1000n * TIP,
-      candidates,
-      waiting: 7n,
-    })),
-    build,
-    refunded: vi.fn(async () => false),
-  }
-  const options = {
-    directDepositClaimed: async () => 0n,
-    owner: "0x000000000000000000000000000000000000000a",
-    runtime,
-    destinationAsset: "0x0000000000000000000000000000000000000001",
-    destination: { portal: "0x01", generation: { depositSIPAFactory: "0x01" }, rollupVersion: 5n },
-    registered: { user: AztecAddress.ZERO, policy: {} },
-    client: {
-      getBlockNumber: async () => 1n,
-      call: async () => ({}),
-      readContract: async () => 10n ** 30n,
-    },
-    wallet: {
-      node: { getTxReceipt: async () => ({ executionResult: TxExecutionResult.SUCCESS }) },
-      sendTx: vi.fn(),
-    },
-    batches: {
-      get: async (id: string) => saved.get(id),
-      set: async (id: string, batch: MigrationFundingBatch) => {
-        saved.set(id, structuredClone(batch))
-      },
-    },
-  }
-  const make = () => new FrozenMetadataMigrationSource(options as never)
-  return { make, saved, build }
-}
+describe("the gas limit of a refund of notes", () => {
+  const { MIGRATION_FROZEN_NOTES_ONE_NOTE, MIGRATION_FROZEN_NOTES_TEN_NOTES } = RELAY_GAS_LIMITS
+
+  it.each([
+    [1, MIGRATION_FROZEN_NOTES_ONE_NOTE],
+    [2, MIGRATION_FROZEN_NOTES_TEN_NOTES],
+    [10, MIGRATION_FROZEN_NOTES_TEN_NOTES],
+  ])("is a measured one up to the measured count: %i", (count, limit) => {
+    expect(migrationRefundGasLimit("note", count)).toBe(limit)
+    expect(migrationRefundGasLimit("escrow-note", count)).toBe(limit)
+  })
+
+  it("grows by the measured slope with each note past the measured count", () => {
+    const slope = (MIGRATION_FROZEN_NOTES_TEN_NOTES - MIGRATION_FROZEN_NOTES_ONE_NOTE) / 9n
+    const eleven = migrationRefundGasLimit("note", 11)
+    const twenty = migrationRefundGasLimit("note", 20)
+
+    expect(eleven - MIGRATION_FROZEN_NOTES_TEN_NOTES).toBeGreaterThanOrEqual(slope)
+    expect(twenty - eleven).toBe(9n * (eleven - MIGRATION_FROZEN_NOTES_TEN_NOTES))
+  })
+})
 
 describe("sending the planned batches", () => {
+  it("asks for each batch's refund in a transaction of its own, before any refund ran on L1", async () => {
+    const f = await frozenSourceFixture([candidate("a", 30n * DAI), candidate("b", 20n * DAI)])
+    const cost = await f.charge({
+      call: refundCall(["a"]),
+      gasLimit: RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT,
+    })
+    await f.source.prepareRemaining()
+
+    await f.source.recoverRemaining()
+
+    // The first batch opens the rail's allowance, and the second spends the note it left.
+    expect(f.chain.sent).toEqual([
+      { hash: txHash(1), entrypoint: "subscribe", railId: f.rail.railId, user: USER, charge: cost },
+      { hash: txHash(2), entrypoint: "sponsor", railId: f.rail.railId, user: USER, charge: cost },
+    ])
+    expect(f.saved.get("remaining-0")).toMatchObject({
+      broadcastTx: txHash(1),
+      sentAt: NOW_MS,
+      call: refundCall(["a"]),
+      relay: {
+        requestId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+        deadline: DEADLINE,
+        attempt: 0,
+      },
+    })
+    expect(f.saved.get("remaining-1")).toMatchObject({
+      broadcastTx: txHash(2),
+      call: refundCall(["b"]),
+      relay: { deadline: DEADLINE, attempt: 0 },
+    })
+    expect(f.saved.get("remaining-0")!.resends).toBeUndefined()
+  })
+
+  it.each([
+    [
+      "one note",
+      [candidate("n", 5n * DAI, "note")],
+      RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_ONE_NOTE,
+    ],
+    [
+      "several notes",
+      [candidate("n", 5n * DAI, "note"), candidate("m", 6n * DAI, "note")],
+      RELAY_GAS_LIMITS.MIGRATION_FROZEN_NOTES_TEN_NOTES,
+    ],
+    ["a deposit", [candidate("d", 5n * DAI)], RELAY_GAS_LIMITS.MIGRATION_FROZEN_DEPOSIT],
+    [
+      "a deposit that never reached the old rollup",
+      [candidate("u", 5n * DAI, "unprocessed-deposit")],
+      RELAY_GAS_LIMITS.MIGRATION_UNPROCESSED_DEPOSIT,
+    ],
+  ])("offers the measured gas of a refund of %s", async (_, candidates, gasLimit) => {
+    const f = await frozenSourceFixture(candidates)
+    await f.source.prepareRemaining()
+
+    await f.source.recoverRemaining()
+
+    const { call } = f.saved.get("remaining-0")!
+    expect(f.chain.sent.map((sent) => sent.charge)).toEqual([
+      await f.charge({ call: call!, gasLimit }),
+    ])
+  })
+
+  it("sends nothing while the rail refuses today's L1 fees, and names why", async () => {
+    const f = await frozenSourceFixture([candidate("a", 30n * DAI)])
+    await f.source.prepareRemaining()
+    f.chain.baseFee *= 100n
+
+    await expect(f.source.recoverRemaining()).rejects.toSatisfy(
+      (error) => error instanceof WalletError && error.code === "sponsorship.feesTooHigh",
+    )
+
+    expect(f.chain.sent).toEqual([])
+    expect(f.saved.get("remaining-0")!.broadcastTx).toBeUndefined()
+  })
+
   it("never plans a batch itself: uncovered funds wait for the user's approval", async () => {
-    const f = fixture([deposit("late")])
+    const f = await frozenSourceFixture([candidate("late", 20n * DAI)])
 
-    await expect(f.make().recoverRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
+    await expect(f.source.recoverRemaining()).rejects.toBeInstanceOf(ApprovalNeededError)
 
-    expect(f.build).not.toHaveBeenCalled()
+    expect(f.held.proven).toEqual([])
     expect(f.saved.size).toBe(0)
+    expect(f.chain.sent).toEqual([])
   })
 })
 
 describe("counting what the source holds", () => {
   it("counts every refundable fund and waiting deposit", async () => {
-    const f = fixture([deposit("a"), deposit("dust", TIP)])
+    const f = await frozenSourceFixture([candidate("a", 20n * DAI), candidate("dust", 1n)])
+    f.held.waiting = 7n * DAI
 
-    expect(await f.make().holdings()).toBe(21n * TIP + 7n)
+    expect(await f.source.holdings()).toBe(27n * DAI + 1n)
   })
 })

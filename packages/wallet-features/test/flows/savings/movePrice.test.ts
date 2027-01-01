@@ -129,8 +129,8 @@ describe("a move in's price", () => {
 })
 
 describe("a move out's price", () => {
-  it("counts the tip the route took in shares as part of the fee", async () => {
-    const quote = { ...landing(9n * ONE), relayerTip: ONE, burnOut: 10n * ONE }
+  it("counts the fee the route took in shares", async () => {
+    const quote = { ...landing(9n * ONE), burnOut: 10n * ONE }
     const { price } = pricing(async () => quote)
     const request = { ...MOVE_IN, direction: "out" as const, feeOnTop: false }
     const priced = await price(request).read()

@@ -9,7 +9,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
 import { sha256 } from "@noble/hashes/sha2"
-import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   AccountMetadataRegistryAbi,
   EntryPointAbi,
@@ -28,6 +28,7 @@ import {
 } from "@obsidion/l1-contracts/account.js"
 import {
   encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
   type AddPasskeyIntent,
 } from "@obsidion/l1-contracts/add_passkey_intent.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
@@ -39,19 +40,19 @@ import {
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
-  buildAddPasskeySweep,
   buildAddPasskeyUserOp,
   passkeyMetadata,
   type AddPasskeySipa,
 } from "@obsidion/app-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
 import {
-  L1OperationCondition,
-  type BroadcastL1Operation,
-} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+  ADD_PASSKEY_VERIFICATION_GAS_LIMITS,
+  configuredChainId,
+} from "@obsidion/app-client/record_update.js"
+import type { L1Call } from "@obsidion/l1-contracts/l1_call.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { buildSipaSweepCall } from "@obsidion/l1-contracts/sipa_sweep_call.js"
 import {
   concatHex,
   decodeAbiParameters,
@@ -69,7 +70,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { RevertingSweepError } from "../oxide/tip/l1OperationQuote.js"
+import { RevertingSweepError } from "./backupSweepSimulation.js"
 import { isIntentDeployArgs } from "./sipa/sipaGeneration.js"
 import {
   assertFactoryDeploysSipa,
@@ -96,7 +97,6 @@ export interface BackupRotationTuple {
   namePortal: Address
   /** The fee token, which the SIPA is funded and swept in. */
   token: Address
-  operationExecutor: Address
 }
 
 /** The backup passkey a rotation installs. */
@@ -200,7 +200,7 @@ export class AccountRecordMismatchError extends Error {
   }
 }
 
-/** The forwarding table would not sweep an add-passkey SIPA of the token, or pays no relayer for it. */
+/** The forwarding table would not sweep an add-passkey SIPA of the token. */
 export class RotationRouteNotLiveError extends Error {
   constructor(readonly reason: string) {
     super(`The rotation's sweep route is not live: ${reason}`)
@@ -696,8 +696,8 @@ export async function verifyPersistedRotation(
 const U128_MASK = (1n << 128n) - 1n
 
 /**
- * Whether packed gas limits are ones oxide's add-passkey builder signs: its verification gas, and a
- * call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
+ * Whether packed gas limits are ones oxide's add-passkey builder signs: one of its verification gas
+ * limits, and a call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
  */
 export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
   // The operation hash encodes the word as written, so only its 32-byte spelling is the value checked.
@@ -705,7 +705,9 @@ export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
   const word = BigInt(accountGasLimits)
   const callGas = word & U128_MASK
   return (
-    word >> 128n === USER_OP_VERIFICATION_GAS && callGas > 0n && callGas <= MAX_ADD_PASSKEY_CALL_GAS
+    ADD_PASSKEY_VERIFICATION_GAS_LIMITS.includes(word >> 128n) &&
+    callGas > 0n &&
+    callGas <= MAX_ADD_PASSKEY_CALL_GAS
   )
 }
 
@@ -820,27 +822,37 @@ export function verifyWebAuthnUserOpSignature(
 }
 
 /**
- * The deploy-and-sweep operation that runs a signed rotation. Refuses a factory that would not
- * deploy this SIPA.
+ * The factory call a relayer runs to deploy and sweep a signed rotation's SIPA, the row's tip paid
+ * to `feeJar`. Refuses a factory that would not deploy this SIPA.
  */
 export async function buildBackupSweep(
   client: PublicClient,
   rotation: RotationIntent,
   signature: Hex,
   tuple: BackupRotationTuple,
-): Promise<BroadcastL1Operation> {
+  feeJar: Address,
+): Promise<L1Call> {
   const sipaFactory = addPasskeyFactory(tuple)
+  const intentData = encodeAddPasskeyIntentData(rotation.intent)
   await assertFactoryDeploysSipa(client, {
     sipaFactory,
     deployArgs: rotation.deployArgs,
-    intentData: encodeAddPasskeyIntentData(rotation.intent),
+    intentData,
     sipa: rotation.sipa,
   })
-  return buildAddPasskeySweep(rotation, signature, {
-    addPasskeySIPAFactory: sipaFactory,
-    token: tuple.token,
-    operationExecutor: tuple.operationExecutor,
-    condition: L1OperationCondition.immediate(),
+  return buildSipaSweepCall({
+    sipa: rotation.sipa,
+    // `deployAndSweep` runs whether or not the address has code, so this is not read.
+    deployed: false,
+    sipaFactory,
+    deployAndSweep: true,
+    deployArgs: rotation.deployArgs,
+    sweepArgs: {
+      token: tuple.token,
+      relayer: feeJar,
+      intentData,
+      proofs: encodeAddPasskeyProofs(signature),
+    },
   })
 }
 
@@ -852,7 +864,6 @@ export interface FundingAmount {
   breakdown: {
     withdrawalFee: bigint
     proverTip: bigint
-    relayerTip: bigint
     sweepTip: bigint
     beneficiaryFee: bigint
   }
@@ -860,9 +871,9 @@ export interface FundingAmount {
 
 /**
  * The withdrawal that funds the sweep: every charge on the way to L2 plus the least credit a sweep
- * can bridge, one unit, since the portal refuses an empty deposit. The row's tip alone pays the
- * relayer. `withdrawalFee` is what the funding burn's executor route takes, not the deposit row's.
- * Refuses a route no relayer is paid to sweep.
+ * can bridge, one unit, since the portal refuses an empty deposit. `withdrawalFee` is what the
+ * funding burn's executor route takes, not the deposit row's. Refuses a token the forwarding table
+ * has no row for.
  */
 export async function fundingAmount(
   client: PublicClient,
@@ -876,19 +887,14 @@ export async function fundingAmount(
     addPasskeyFactory(tuple),
   )
   if (!row) throw new RotationRouteNotLiveError("the forwarding table has no row for the token")
-  if (row.sweepTip === 0n) {
-    throw new RotationRouteNotLiveError("the row's tip is zero, so no relayer is paid")
-  }
   const credited = 1n
-  const amount =
-    withdrawalFee + proverTip + WITHDRAW_RELAYER_TIP + row.sweepTip + row.beneficiaryFee + credited
+  const amount = withdrawalFee + proverTip + row.sweepTip + row.beneficiaryFee + credited
   return {
     amount,
     credited,
     breakdown: {
       withdrawalFee,
       proverTip,
-      relayerTip: WITHDRAW_RELAYER_TIP,
       sweepTip: row.sweepTip,
       beneficiaryFee: row.beneficiaryFee,
     },

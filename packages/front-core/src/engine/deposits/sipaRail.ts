@@ -2,13 +2,12 @@
  * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, the
  * account's SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
  */
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  BroadcasterContract,
   ContractService,
   DEFAULT_CONTRACTS,
   predictAccountAddressLocally,
@@ -25,7 +24,7 @@ import { keyedService, service, type KeyedService, type Service } from "../runti
 import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
 import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
 import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
-import type { QueryFactory } from "../runtime/query"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
 import { tokenMetadata } from "./depositTokens"
 import { WalletError } from "../errors"
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
@@ -105,21 +104,16 @@ export function openSipaKeys(
   )
 }
 
-/** The PXE's SIPA discovery setup, and the broadcaster it registered. */
-export interface SipaDiscovery {
-  broadcaster: BroadcasterContract
-}
-
 /**
- * Registers the broadcaster contract, the resolver and the sponsor senders in the PXE. The tagging
- * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
- * Built once something asks for it.
+ * Registers the resolver and the sponsor as senders in the PXE, whose tagging pass needs them to
+ * read this wallet's `SIPA` events. A tx that emits one waits for it. Built once something asks for
+ * it.
  */
 export function openSipaDiscovery(
   { config, chain }: SipaRailPage,
   wallet: Service<ObsidionWallet>,
   contractService: Service<ContractService>,
-): KeyedService<[], SipaDiscovery> {
+): KeyedService<[], void> {
   return keyedService(
     "sipaDiscovery",
     { from: [wallet, contractService], retry: { baseMs: 5_000, maxMs: 300_000 } },
@@ -128,27 +122,13 @@ export function openSipaDiscovery(
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
-      const address = requireTupleField(tuple, "l2Broadcaster")
-      // The broadcaster's artifact is read beside the setup, which reads it only on a first run.
-      const [, artifact] = await Promise.all([
-        setupSipaDiscovery({
-          artifactFor: (at) => chain.broadcasterArtifact(wallet, at),
-          pxe: wallet.pxe as never,
-          node: wallet.node as never,
-          scans: chain.scans,
-          publicClient: l1PublicClient(config),
-          tuple,
-          sponsorFpc,
-        }),
-        chain.broadcasterArtifact(wallet, address),
-      ])
-      // `.at()` registers the contract in the PXE, so it is built once per wallet.
-      const broadcaster = BroadcasterContract.at(
-        AztecAddress.fromStringUnsafe(address),
-        artifact,
-        wallet as never,
-      )
-      return { broadcaster }
+      await setupSipaDiscovery({
+        pxe: wallet.pxe as never,
+        scans: chain.scans,
+        publicClient: l1PublicClient(config),
+        tuple,
+        sponsorFpc,
+      })
     },
   )
 }
@@ -156,10 +136,13 @@ export function openSipaDiscovery(
 /** How long one read of the resolver deployments serves the window. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** The resolver's deployments for the account's keys, read again once stale or after a failure. */
+/**
+ * The resolver's deployments for the account's keys, read again once stale or after a failure. An
+ * account has none until its registration lands, so an empty answer serves one read.
+ */
 export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
   const { config, chain } = page
-  return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
+  const deployments = query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
     load: async (keys) => {
       const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
@@ -183,6 +166,16 @@ export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
     },
     stale: RESOLVER_DEPLOYMENTS_TTL_MS,
   })
+  return (keys: SipaKeys): Pick<QueryEntry<ResolverDeployment[]>, "read"> => {
+    const entry = deployments(keys)
+    return {
+      read(signal) {
+        const held = entry.get()
+        if (held.status === "ready" && held.value.length === 0) entry.refresh()
+        return entry.read(signal)
+      },
+    }
+  }
 }
 
 export type ResolverDeployments = ReturnType<typeof resolverDeployments>

@@ -1,6 +1,6 @@
 /**
  * L1 side of the e2e: the sandbox fee token, the deposit rails that fund a wallet, and the reads
- * that prove money actually moved.
+ * that prove funds actually moved.
  *
  * Everything goes through `cast` against the sandbox anvil, using the token's mint owner (the oxide
  * deployer: anvil #0 — `mint` is owner-gated). Addresses come from the manifest the config-service
@@ -16,8 +16,11 @@ import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   createPublicClient,
   createWalletClient,
+  erc20Abi,
   http,
+  isAddressEqual,
   parseAbi,
+  parseEventLogs,
   type Address,
   type Hex,
 } from "viem"
@@ -51,6 +54,8 @@ export interface ManifestDeployment {
   portal: string
   token: string
   registrationController?: string
+  /** Every protocol fee goes to `jar`. */
+  fees: { jar: string }
 }
 
 /** The pinned sandbox deployment: `OXIDE_PORTAL` when set, else the newest entry the launcher wrote. */
@@ -64,11 +69,7 @@ export async function pinnedDeployment(): Promise<ManifestDeployment> {
   return entry
 }
 
-/**
- * The mint key is also the sandbox relayer's sweep EOA, and the relayer sweeps every SIPA the
- * browsers broadcast — a send that picks its nonce while a sweep is in flight loses. Only this
- * side can yield, so a `send` retries on that collision.
- */
+/** The local network publishes blocks from the mint key's account, so a mint can lose its nonce. */
 const NONCE_RACE = /nonce too low/i
 const SEND_ATTEMPTS = 5
 
@@ -90,14 +91,23 @@ export async function erc20Balance(holder: string): Promise<bigint> {
   return readUint((await pinnedDeployment()).token, "balanceOf(address)(uint256)", [holder])
 }
 
+/** What L1 transaction `hash` moved of the fee token out of `payer`, by lowercase receiver. */
+export async function feeTokenPaid(hash: string, payer: string): Promise<Record<string, bigint>> {
+  const token = (await pinnedDeployment()).token as Address
+  const { logs } = await l1Client().getTransactionReceipt({ hash: hash as Hex })
+  const paid: Record<string, bigint> = {}
+  for (const { address, args } of parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs })) {
+    if (!isAddressEqual(address, token) || !isAddressEqual(args.from, payer as Address)) continue
+    const to = args.to.toLowerCase()
+    paid[to] = (paid[to] ?? 0n) + args.value
+  }
+  return paid
+}
+
 /**
- * Mint the sandbox fee token to `to`, failing loudly if the transfer did not actually happen.
- *
- * The receipt is what is checked, not the resulting balance: the relayer sweeps a funded SIPA
- * within its poll cycle and can empty the address before a follow-up `balanceOf` is even sent, so
- * reading zero back proves nothing either way. Mint is owner-gated, so this runs as the oxide
- * deployer, and the chain id goes in the message — a mint against a shadow chain otherwise starves
- * every downstream stage with no evidence.
+ * Mint the sandbox fee token to `to`, failing loudly if the receipt says it reverted. Mint is
+ * owner-gated, so this runs as the oxide deployer, and the chain id goes in the message — a mint
+ * against a shadow chain otherwise starves every downstream stage with no evidence.
  */
 async function mintToken(token: string, to: string, amount: bigint): Promise<void> {
   const wallet = createWalletClient({
@@ -163,7 +173,7 @@ export function signedRegistrationFloor(terms: { fee: string; minDeposit: string
   return registrationFloor({ min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) })
 }
 
-/** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */
+/** Send `amount` of the fee token to a SIPA deposit address, whose sweep the wallet requests. */
 export async function fundSipaAddress(depositAddress: string, amount: bigint): Promise<void> {
   if (sharedStack()) {
     await fixtureRequest("sipa", { to: depositAddress, amount: amount.toString() })

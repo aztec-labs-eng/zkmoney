@@ -24,8 +24,8 @@ const migrationFeature = {
   id: "fea-migration-dai",
   project: "migration",
   bridges: { destination: "brg-dai" },
-  contracts: { migrationExecutor: addr("e1"), migrationExecutorSubsidy: addr("5b") },
-  variables: { sourcePortal: SOURCE, payoutToken: DAI },
+  contracts: { migrationExecutor: addr("e1") },
+  variables: { sourcePortal: SOURCE },
 }
 
 async function options(
@@ -77,11 +77,10 @@ async function options(
       },
       destination: {
         portal: DESTINATION,
-        operationExecutor: addr("0e"),
         generation: { depositSIPAFactory: addr("f0") },
         rollupVersion: 1n,
       },
-      registered: { user: account.getAddress() },
+      migration: { user: account.getAddress() },
       batches: { get: async () => undefined, set: async () => {} },
       depositDescriptors: async () => [],
       destinationDeployment: { bridges: [{ id: "brg-dai", portal: DESTINATION }], features },
@@ -125,7 +124,7 @@ describe("createLocalMetadataMigrationSource", () => {
     expect(viaMultiStep!.identity).not.toBe(viaPlain!.identity)
     // The executor call is built, or refused, before the selection is read.
     for (const runtime of [viaPlain!, viaMultiStep!])
-      await expect(runtime.build({ kind: "note", ids: [] }, addr("12"), 0n)).rejects.toThrow(
+      await expect(runtime.build({ kind: "note", ids: [] }, addr("12"))).rejects.toThrow(
         NOTHING_SELECTED,
       )
   })

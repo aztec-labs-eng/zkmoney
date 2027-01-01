@@ -1,12 +1,11 @@
 import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
-import { create2Address, initcode } from '../lib/l1_artifact.js';
 import { etherplanMixer } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import type { OxideBridge } from './bridges_file.js';
 import { type BridgeGadgets, readBridgeGadgets } from './bridge_gadgets_seed.js';
-import { type BridgeClaimFpc, findClaimFpcSeed } from './claim_fpc_seed.js';
-import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
+import { type ClaimFpcSeed, findClaimFpcSeed } from './claim_fpc_seed.js';
+import type { DeriveClaimFpc } from './derive_claim_fpc_address.js';
 
 // The values of the environment and the L2 that the gadgets of every bridge of a root share.
 export type RootCommon = {
@@ -20,16 +19,17 @@ export type RootCommon = {
 
 // The inputs of the gadgets of one bridge: the bridge module's variables and the evidence that records them. Oxide's
 // bridges file gives the bridge: its underlying token, Portal and L2 token. zk.money's seeds give the rest: the gadgets
-// seed their settings, and the ClaimFPC seed the ClaimFPC that the FPC funder pays. A bridge without a ClaimFPC seed
-// deploys no FPC funder, so its `fpcFunder` is null. A local run gives its own gadgets and ClaimFPC.
+// seed their settings, and the ClaimFPC seed the ClaimFPC that the FPC funder pays, whose address `deriveClaimFpc` gives.
+// A bridge without a ClaimFPC seed deploys no FPC funder. A local run gives its own gadgets and ClaimFPC.
 export async function bridgeInputs(
   environment: string,
   id: string,
   common: RootCommon,
   oxide: OxideBridge,
   store: Store,
+  deriveClaimFpc: DeriveClaimFpc,
   gadgets: BridgeGadgets = readBridgeGadgets(environment, id),
-  claimFpc: BridgeClaimFpc | null = findClaimFpcSeed(environment, id),
+  claimFpc: ClaimFpcSeed | null = findClaimFpcSeed(environment, id),
 ) {
   const portal = stringField(oxide.portal, `${id} Portal`, address);
   const portalCodeHash = stringField(oxide.portalCodeHash, `${id} Portal code hash`, bytes32);
@@ -45,49 +45,24 @@ export async function bridgeInputs(
       `Rollup is fixed for bridge ${id}`,
     );
   }
-  const fpcBeneficiary = claimFpc ? await deriveClaimFpcAddress(claimFpc) : null;
-  const funder = fpcBeneficiary && {
-    chainId: common.chainId,
-    registry: common.registryAddress,
-    rollupVersion: common.rollupVersion,
-    l2Beneficiary: fpcBeneficiary,
-  };
+  const derived = claimFpc && (await deriveClaimFpc(claimFpc));
+  const fpcBeneficiary = derived ? derived.address : null;
   return {
     id,
     oxide,
-    fpcFunder: funder && fpcFunderAddress(environment, id, oxide, gadgets, funder),
     variables: bridgeVariables(environment, id, oxide, gadgets, { portal, portalCodeHash, fpcBeneficiary }),
     evidence: {
       id,
       previous: current?.ref ?? null,
       oxide,
       gadgets,
-      claimFpc,
-      fpcFunder: funder,
+      claimFpc: claimFpc && derived && { ...claimFpc, ...derived },
     },
   };
 }
 
-// The address at which the bridge module deploys the FPC funder of a bridge.
-function fpcFunderAddress(
-  environment: string,
-  id: string,
-  oxide: OxideBridge,
-  gadgets: BridgeGadgets,
-  funder: { chainId: number; registry: string; rollupVersion: string; l2Beneficiary: string },
-): string {
-  const name = funder.chainId === 1 ? 'FPCFunderDAI' : 'FPCFunderTestnet';
-  const code = initcode(`${name}.sol/${name}.json`, [
-    funder.registry,
-    BigInt(funder.rollupVersion),
-    funder.l2Beneficiary,
-    funder.chainId === 1 ? gadgets.withdrawalPriceFeedAddress : oxide.underlying,
-  ]);
-  return create2Address(etherplanMixer(environment, 'bridge', id), code);
-}
-
 // The root variables of one bridge: the inputs of its bridge module. `computed` gives the Portal and its runtime hash
-// from the bridges file, and the ClaimFPC address of zk.money's ClaimFPC seed, null for a bridge without an FPC funder.
+// from the bridges file, and the address of the bridge's ClaimFPC, null for a bridge without an FPC funder.
 export function bridgeVariables(
   environment: string,
   id: string,

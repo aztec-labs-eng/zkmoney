@@ -7,6 +7,8 @@ const MANIFEST_URL = "https://oxide.example/manifest.json"
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
 const PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 const RAW_ENTRY_POINT = "0x00000000000000000000000000000000000000e7"
+const RELAY_LEDGER = "0x087a42cac485b38d91202fe949fb2933f20185ba7a2fb1de860500379b1350c8"
+const RELAY_EXECUTOR = "0x00000000000000000000000000000000000000a5"
 
 function manifest(overrides = {}) {
   return {
@@ -27,7 +29,10 @@ function manifest(overrides = {}) {
         resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
         plainWithdrawalExecutor: "0x55021D52991974d60cdee55CB009C1b9d36c515A",
         l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",
-        l2Broadcaster: "0x087a42cac485b38d91202fe949fb2933f20185ba7a2fb1de860500379b1350c8",
+        relayLedger: RELAY_LEDGER,
+        relayVault: "0x00000000000000000000000000000000000000a4",
+        relayExecutor: RELAY_EXECUTOR,
+        oxideWithdrawer: "0x00000000000000000000000000000000000000a6",
         enclaveUrl: "https://enclave.example/rpc",
         rollupVersion: "2934756905",
         chainId: "1",
@@ -78,6 +83,33 @@ test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async
     assert.equal(tuple.portal, PORTAL)
     assert.equal(Object.isFrozen(tuple), true)
   }
+})
+
+test("loadOxideManifestTuple reads the relay contracts, which an earlier mainnet entry does not name", async () => {
+  const load = (overrides) =>
+    loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.MAINNET,
+      fetchImpl: jsonFetch(manifest(overrides)),
+    })
+
+  const tuple = await load({})
+  assert.equal(tuple.relayLedger, RELAY_LEDGER)
+  assert.equal(tuple.relayExecutor, RELAY_EXECUTOR)
+  assert.equal(tuple.relayVault, "0x00000000000000000000000000000000000000a4")
+  assert.equal(tuple.oxideWithdrawer, "0x00000000000000000000000000000000000000a6")
+  // No Broadcaster: the wallet sends nothing through one.
+  assert.equal(tuple.l2Broadcaster, undefined)
+
+  const earlier = await load({
+    relayLedger: undefined,
+    relayVault: undefined,
+    relayExecutor: undefined,
+    oxideWithdrawer: undefined,
+  })
+  assert.equal(earlier.portal, PORTAL)
+  assert.equal(earlier.relayLedger, undefined)
 })
 
 test("loadOxideManifestTuple accepts mainnet git SHA drift or an absent SHA", async () => {
@@ -170,7 +202,7 @@ test("loadOxideManifestTuple reads the deployment's fee jar, and refuses a zero 
     })
   }
   const JAR = "0x65b63f30380bccb1b9ba8594e71dcb32a2a0b8f8"
-  assert.equal((await load({ jar: JAR, feePool: FORWARDING_TABLE })).feeJar, JAR)
+  assert.equal((await load({ jar: JAR, feeSplitter: FORWARDING_TABLE })).feeJar, JAR)
   assert.equal((await load(undefined)).feeJar, undefined)
   await assert.rejects(load({ jar: `0x${"0".repeat(40)}` }), /fees\.jar/)
 })

@@ -11,6 +11,7 @@ import { withServer } from "../harness/withServer.js"
 
 const NAME = ("0x" + "11".repeat(32)) as Hex
 const ADDR = ("0x" + "22".repeat(20)) as Address
+const NONCE = ("0x" + "00".repeat(31) + "07") as Hex
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 // One edge server fronting two viewers — the header shape the ALB passes through.
@@ -47,7 +48,7 @@ function sign(base: string, forwardedFor?: string, nameHash: Hex = NAME): Promis
       "content-type": "application/json",
       ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
     },
-    body: JSON.stringify({ keyId: "k", nameHash, userAddress: ADDR }),
+    body: JSON.stringify({ keyId: "k", nameHash, userAddress: ADDR, nonce: NONCE }),
   })
 }
 

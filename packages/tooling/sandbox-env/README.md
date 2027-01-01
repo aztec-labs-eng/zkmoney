@@ -1,6 +1,6 @@
 # Sandbox environment
 
-`@obsidion/sandbox-env` stands up the local sandbox around the Obsidion services: the Oxide L1 stack, the Obsidion contracts, funding, and the generated manifest and `.env.sandbox` files the services boot from. It also holds the local stand-ins for services Oxide hosts in production: `mock-oxide-tee/`, `resolver-service/` and `oxide-relayer/`. `pnpm sandbox:up` at the repo root drives all of it.
+`@obsidion/sandbox-env` stands up the local sandbox around the Obsidion services: the Oxide L1 stack, the Obsidion contracts, funding, and the generated manifest and `.env.sandbox` files the services boot from. It also holds the local runners of the mock enclave, the resolver and aztec-relay's relayer: `mock-oxide-tee/`, `resolver-service/` and `relayer/`. `pnpm sandbox:up` at the repo root drives all of it.
 
 The [`run` skill](../../../.claude/skills/run/SKILL.md) is the runbook: bring-up, the stack's internals, wallet flows, migrations, Savings and vault holdings, a mainnet fork and troubleshooting.
 
@@ -11,7 +11,7 @@ The [`run` skill](../../../.claude/skills/run/SKILL.md) is the runbook: bring-up
 - `brg-weth-sandbox`, in the deployment's `bridges`. Its `token` is a WETH9: `deposit()` wraps ETH and `withdraw()` unwraps it. Its `portal` comes from the deployment's `PortalFactory` with a `TX_AMOUNT_CAP` of 3 WETH, and `l2Token` is its private token.
 - `fea-multistep-sandbox`, in its `features`. `contracts.multiStepExecutor` and `contracts.wethAdapter` are the executor and the adapter that unwraps this WETH. `variables.wethAddress` is the WETH and `variables.wethCodeHash` its code hash. A withdrawal as ETH names the `MultiStepExecutor` in its burn: a Portal pays any executor a burn names.
 
-The forwarding table's WETH row takes deposit SIPAs alone, with no beneficiary fee and a sweep tip of 0.0001 WETH. The relayer accepts WETH as a payout token and the resolver watches it.
+The forwarding table's WETH row takes deposit SIPAs alone, at a fee of 0.0001 WETH and no sweep tip. The resolver watches the token.
 
 The sandbox profile lists the bridge as the investing asset `eth`, from `packages/backend/config-service/sandbox-invest.json`: `portals.invest`, `invest` and `investCopy`. Its `portals.main` names the DAI portal alone, so Main offers no WETH deposit.
 
@@ -27,7 +27,7 @@ pnpm holdings account create
 pnpm holdings account fund --amount 0.5 --bridge weth
 pnpm holdings account balance --bridge weth   # weth: 0.5 WETH
 
-# From the repo root: send WETH to a wallet's deposit address, which the relayer sweeps.
+# From the repo root: send WETH to a wallet's deposit address, which the wallet sweeps through the relayer.
 pnpm fund:sipa --tag <handle> --asset WETH --amount 0.5
 pnpm fund:sipa --sipa <deposit address> --asset WETH --amount 0.5
 
@@ -35,4 +35,4 @@ pnpm fund:sipa --sipa <deposit address> --asset WETH --amount 0.5
 pnpm transfer:anvil -- 0xRecipient --asset WETH
 ```
 
-A sweep credits the SIPA's whole balance less the tip, and the Portal refuses a credit above its cap. `fund:sipa` refuses an amount that would leave more than 3.0001 WETH in the SIPA.
+A sweep credits the SIPA's whole balance less the fee, and the Portal refuses a credit above its cap. `fund:sipa` refuses an amount that would leave more than 3.0001 WETH in the SIPA.

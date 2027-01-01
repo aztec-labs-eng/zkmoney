@@ -17,7 +17,6 @@ import {
   DAI_PORTAL,
   fakeAccount,
   fakeL1,
-  FEED,
   frontAccount,
   SKY_HOLDING,
   SUSDS,
@@ -35,7 +34,7 @@ import {
 import { startSession } from "../../scripts/holdings/session"
 
 const SKY = SKY_HOLDING.id
-/** One DAI: the executor's tips take whole DAI. */
+/** One DAI: more than a move's fee. */
 const DAI = 10n ** 18n
 
 /** An account whose burn is mined, yet reports as a send whose outcome it never read. */
@@ -56,7 +55,7 @@ async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount)
   const withdrawals = createWithdrawals({ db, now })
   // The fake account claims only the deposits whose commitment the fake L1 stubbed.
   const routes: ReturnType<typeof executorRoutes> = {
-    ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+    ...executorRoutes({ l1: l1.client }),
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
   }
   const account = fakeAccount(l1, { [DAI_PORTAL]: 1_000n * DAI, [SUSDS_PORTAL]: 500n * DAI }, now)

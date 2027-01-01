@@ -1,7 +1,7 @@
 /**
- * The witness a subscribe on the open (sponsored) rail rides: oxide's NamePortal message attesting
- * that the account of this wallet's bootstrap key holds a name, plus a proof that the wallet holds
- * that key.
+ * The witness a subscribe on the registered rail rides: oxide's NamePortal message attesting that
+ * the account of this wallet's bootstrap key holds a name, plus a proof that the wallet holds that
+ * key.
  *
  * Nothing is stored. The caller supplies the name the account holds, the message's leaf index is
  * recovered by scanning the Inbox's `MessageSent` logs, and the key proof re-derives from the master
@@ -25,7 +25,7 @@ import {
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { registrationKeyProof } from "../../oxide/metadataMigrationBinding"
 import type { OnboardingKeys } from "../registration/onboardingKeys"
-import type { RegistrationPage } from "../registration/registrationFacts"
+import { requireTupleField, type RegistrationPage } from "../registration/registrationFacts"
 import type { VerifiedOxideIdentity } from "../../oxide/oxideIdentityGeneration"
 import type { Hex } from "viem"
 import { rollupScanFloor } from "../../oxide/deploymentScanRange"
@@ -39,12 +39,6 @@ export interface RegistrationRailDeps {
    * generation holds a name for this wallet's key.
    */
   identity: VerifiedOxideIdentity | undefined
-  /**
-   * The generation this gate evaluates against. A ClaimFPC pins its registry, account factory and
-   * NamePortal in its on-chain Config, so a gate read against any other generation can never
-   * satisfy it.
-   */
-  generation: { fpcAddress: string; namePortal: string }
 }
 
 /**
@@ -78,22 +72,24 @@ export async function registrationGateWitness(
   const { nameHash } = deps.identity
   const publicClient = deps.page.chain.l1Client()
   // The message binds chain id and rollup version: the wallet's pinned identity. The Inbox to scan
-  // is the portal's word on L1, not the node's.
-  const [{ l1ChainId, rollupVersion }, { inboxAddress }] = await Promise.all([
+  // is the portal's word on L1, not the node's. The ClaimFPC's config pins the portal that sends
+  // the message and the address it names, and the env carries both.
+  const [{ l1ChainId, rollupVersion }, { inboxAddress }, { tuple, env }] = await Promise.all([
     deps.wallet.getNodeIdentity(),
     readPortalChainIdentity(
       publicClient,
       deps.page.config.oxideProfile.portal as Hex,
       deps.page.config.l1ChainId,
     ),
+    deps.page.chain.oxideEnv.read(),
   ])
 
   const message = await findRegistrationMessage(
     registrationInbox(publicClient, inboxAddress as Hex),
     deps.wallet.node,
     {
-      fpc: AztecAddress.fromStringUnsafe(deps.generation.fpcAddress),
-      namePortal: EthAddress.fromString(deps.generation.namePortal),
+      fpc: AztecAddress.fromStringUnsafe(env.namePortalRecipient),
+      namePortal: EthAddress.fromString(requireTupleField(tuple, "namePortal")),
       bootstrap: EthAddress.fromString(deriveBootstrapKey(keys.secretKey).address),
       nameHash: Buffer.from(nameHash.replace(/^0x/, ""), "hex"),
       rollupVersion,

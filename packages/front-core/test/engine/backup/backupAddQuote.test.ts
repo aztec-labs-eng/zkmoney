@@ -1,16 +1,19 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
+import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { RELAY_GAS_LIMITS } from "@obsidion/l1-contracts/relay_gas_limits.js"
+import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   BACKUP_ADD_DELAYED_AFTER_MS,
   BACKUP_ADD_TAKES_MS,
+  backupAddCharge,
   backupAddCharged,
   backupAddEta,
   backupAddFees,
   backupAddMoved,
   backupAddTakesMs,
   backupAddTiming,
-  waitsOnGas,
   type BackupAddRelease,
 } from "../../../src/engine/backup/backupAddQuote"
 import type { BackupFunding, MoveChunkRecord } from "../../../src/engine/backup/backupRotations"
@@ -44,21 +47,57 @@ const LOST_OPS = operationIndex([
 ])
 
 describe("backupAddFees", () => {
-  it("charges every fee in the funding, splits off the sweep tip, and leaves the credit out", () => {
-    const breakdown = {
-      withdrawalFee: cents(10n),
-      proverTip: cents(5n),
-      relayerTip: cents(15n),
-      sweepTip: cents(35n),
-      beneficiaryFee: cents(5n),
-    }
+  it.each([
+    {
+      split: "splits off a row's sweep tip",
+      row: { sweepTip: cents(35n), beneficiaryFee: cents(5n) },
+      fixed: cents(35n),
+    },
+    {
+      split: "counts every charge of a row with no tip as fixed",
+      row: { sweepTip: 0n, beneficiaryFee: cents(40n) },
+      fixed: cents(70n),
+    },
+  ])("charges every fee in the funding, leaves the credit out, and $split", ({ row, fixed }) => {
+    const breakdown = { withdrawalFee: cents(20n), proverTip: cents(10n), ...row }
     const credited = 1n
     const amount = cents(70n) + credited
     expect(backupAddFees({ amount, credited, breakdown })).toEqual({
       total: cents(70n),
-      fixed: cents(35n),
-      network: cents(35n),
+      fixed,
+      network: row.sweepTip,
     })
+  })
+})
+
+describe("backupAddCharge", () => {
+  const AZTEC = 10n ** 18n
+  const route = { chainId: 1n, token: MAINNET_DAI.toString() as Address }
+  /** Gas at 1 gwei costs 0.0002 AZTEC here. */
+  const quote = {
+    inputs: {
+      baseFee: 10n ** 9n,
+      priorityFee: 0n,
+      claimBaseFee: 10n ** 9n,
+      ethPerFeeAsset: 5_000_000n,
+    },
+    chainNow: 1_800_000_000n,
+  }
+
+  it("covers the funding's release and the passkey's sweep, each at the price it offers", () => {
+    const { WITHDRAWAL_DAI, ADD_PASSKEY_DAI } = RELAY_GAS_LIMITS
+    // A release offers 1.8 times the base fee, a sweep 1.5 times it, and each a tip of 36 AZTEC.
+    const least = (WITHDRAWAL_DAI * 36n + ADD_PASSKEY_DAI * 30n) * 10n ** 13n + 72n * AZTEC
+    const charge = backupAddCharge(quote, route)
+    expect(charge).toBeGreaterThan(least)
+    expect(charge).toBeLessThan((least * 6n) / 5n)
+  })
+
+  it("adds a faster add's latency tip and its claim's gas once", () => {
+    // The claim takes 100,000 gas more, at 1.5 times its base fee: 30 AZTEC beside the tip.
+    const added = backupAddCharge(quote, route, 40n * AZTEC) - backupAddCharge(quote, route)
+    expect(added).toBeGreaterThanOrEqual(70n * AZTEC)
+    expect(added).toBeLessThan(80n * AZTEC)
   })
 })
 
@@ -66,26 +105,6 @@ describe("backupAddTakesMs", () => {
   it("bounds the burn's landing, a whole epoch, a full proof and Ethereum's settling", () => {
     // 600 s + 32 slots of 36 s + 900 s, then 15 min.
     expect(backupAddTakesMs(600, { epochDuration: 32, slotDuration: 36 }, 900)).toBe(3_552_000)
-  })
-})
-
-describe("waitsOnGas", () => {
-  const parked = (over: Parameters<typeof signedRecord>[1]) =>
-    signedRecord("attention", { attention: "route", ...over })
-
-  it("is a route park before any funding goes out, never one after", () => {
-    for (const suspended of ["signed", "published"] as const)
-      expect(waitsOnGas(parked({ suspended }), NONE)).toBe(true)
-    expect(waitsOnGas(parked({ suspended: "funded", fundings: [funding()] }), NONE)).toBe(false)
-    expect(waitsOnGas(parked({ attention: "stranded", suspended: "published" }), NONE)).toBe(false)
-  })
-
-  it("is not a park over a funding that landed, though its phase is before paying", () => {
-    expect(waitsOnGas(parked({ suspended: "published", fundings: LOST }), LOST_OPS)).toBe(true)
-    for (const outcome of ["mined", "swept"] as const)
-      expect(
-        waitsOnGas(parked({ suspended: "published", fundings: [funding({ outcome })] }), LOST_OPS),
-      ).toBe(false)
   })
 })
 
@@ -121,7 +140,7 @@ describe("backupAddTiming", () => {
     expect(backupAddTiming(paid(), NONE, sentAt)).toEqual({ delayed: true })
   })
 
-  it("is delayed when the route stopped paying after it paid", () => {
+  it("is delayed while a route park holds a paid add", () => {
     const parked = paid({ phase: "attention", attention: "route", suspended: "swept" })
     expect(backupAddTiming(parked, ops, sentAt)?.delayed).toBe(true)
   })

@@ -62,9 +62,13 @@ async function compose(): Promise<Run> {
     own: {
       page: {
         config: { network: "sandbox" },
-        chain: Object.assign(fakeReads({ feeTokenBridgeTuple: async () => tuple }), {
-          l1MulticallClient: () => ({}),
-        }),
+        chain: Object.assign(
+          fakeReads({
+            feeTokenBridgeTuple: async () => tuple,
+            oxideEnv: async () => ({ env: { namePortalRecipient: "0x0e" } } as never),
+          }),
+          { l1MulticallClient: () => ({}) },
+        ),
         platform: testPlatform(),
       },
       namespace: { id: "wallet-1" },

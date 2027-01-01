@@ -21,7 +21,10 @@ import {
   type RotationDrive,
   type RotationRun,
 } from "../../../src/engine/backup/rotationDrives"
-import type { BackupFunding } from "../../../src/engine/backup/backupRotations"
+import type {
+  BackupFunding,
+  BackupRotationAttention,
+} from "../../../src/engine/backup/backupRotations"
 import { operationIndex } from "../../../src/engine/operations/operations"
 import { memoryStore } from "../../../src/engine/store/store"
 import { reopen } from "../../core/rotation/rotationFlowHarness"
@@ -219,7 +222,10 @@ describe("ownsRotation", () => {
   })
 })
 
-const drive = (over: Partial<RotationDrive>, attention?: "move" | "route"): RotationDrive => ({
+const drive = (
+  over: Partial<RotationDrive>,
+  attention?: BackupRotationAttention,
+): RotationDrive => ({
   record: attention ? signedRecord("attention", { attention }) : signedRecord("signed"),
   approving: false,
   ...over,
@@ -238,7 +244,9 @@ describe("the Task's cadence", () => {
   it("polls a step waiting on the chain, a watched sweep, a park the chain lifts, and a failed resume", () => {
     expect(rotationPolls(drive({ resume: { wait: "chunk" } }))).toBe(true)
     expect(rotationPolls(drive({ resume: { wait: "funding", watch: true } }))).toBe(true)
-    expect(rotationPolls(drive({ resume: {} }, "route"))).toBe(true)
+    for (const lifted of ["route", "stranded", "corrupt"] as const)
+      expect(rotationPolls(drive({ resume: {} }, lifted))).toBe(true)
+    expect(rotationPolls(drive({ resume: {} }, "move"))).toBe(false)
     expect(rotationPolls(drive({ resume: { error: new Error("rpc") } }))).toBe(true)
   })
 

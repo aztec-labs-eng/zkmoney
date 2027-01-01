@@ -56,9 +56,10 @@ export type BridgeBody = {
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
   withdrawalPriceFeed: string;
-  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither. The address of a
+  // ClaimFPC commits to its class, its salt and the hash of its config, which one that a password configured lacks.
   fpcFunder?: string;
-  claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
+  claimFpc?: { beneficiary: string; classId: string; salt: string; configHash?: string };
   gadgetDeployment: {
     fpcFunder?: DeploymentProof;
   };
@@ -170,7 +171,9 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
             beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
             classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
             salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
-            passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32),
+            ...(claim.configHash === undefined
+              ? {}
+              : { configHash: stringField(claim.configHash, 'claimFpc.configHash', bytes32) }),
           },
         }
       : {}),
@@ -253,10 +256,10 @@ export function bridgeFacts(input: {
       ? {
           fpcFunder: contract('fpcFunder').address,
           claimFpc: {
-            beneficiary: String(record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary),
+            beneficiary: stringField(claimFpc.address, 'ClaimFPC address', bytes32),
             classId: String(claimFpc.classId),
             salt: String(claimFpc.salt),
-            passwordHash: String(claimFpc.passwordHash),
+            configHash: stringField(claimFpc.configHash, 'ClaimFPC config hash', bytes32),
           },
         }
       : {}),

@@ -13,6 +13,7 @@ import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName, featureModuleDirectory } from '../feature/feature_seed.js';
 import { type FeesRecord, feesUnit } from '../fees/fees.js';
+import { pinnedRelayLedgerClassId, requireRelayLedger } from '../fees/relay_seed.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -66,7 +67,6 @@ import {
 import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
-import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
@@ -76,7 +76,7 @@ export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
-// The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
+// The warning an app entry carries while its funded-deposit smoke step has not run.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 // The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
 // accounts' domain owner, so the smoke could not register its test name.
@@ -99,8 +99,7 @@ export type BridgeFields = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them, which the relayer reads as no
-  // funder.
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them.
   fpcFunder?: string;
   fpcBeneficiary?: string;
   fpcBeneficiarySalt?: string;
@@ -150,14 +149,12 @@ export type BridgeEntry = {
   fees?: FeesFields;
 };
 
-// The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
-// contracts. The relayer of the bridge with that FPC calls the funder.
+// The fees of a deployment: the L2 address of the ClaimFPC that they fund, the fee asset, and the contracts.
 export type FeesFields = {
   id: string;
   fpcBeneficiary: string;
   feeAsset: string;
-  feePool: string;
-  fpcFunderFeePool: string;
+  feeSplitter: string;
   jar: string;
   releaser: string;
   thresholdSetter: string;
@@ -170,6 +167,11 @@ export type ChannelEntry = BridgeEntry & {
 };
 
 export type AppEntry = ChannelEntry & {
+  // aztec-relay's deployment, which runs the app's L1 calls.
+  relayLedger: string;
+  relayVault: string;
+  relayExecutor: string;
+  oxideWithdrawer: string;
   nameRegistry: string;
   accountMetadataRegistry: string;
   registrationController: string;
@@ -205,6 +207,25 @@ export function hasChannel(entry: Entry): entry is ChannelEntry {
 
 export function isApp(entry: Entry): entry is AppEntry {
   return entry.deploymentType === 'oxide-app';
+}
+
+const relayFields = {
+  relayLedger: bytes32,
+  relayVault: address,
+  relayExecutor: address,
+  oxideWithdrawer: address,
+};
+
+// A stored entry can lack the relay fields, and the wallet refuses such an entry on mainnet.
+export function requireRelayDeployment(entry: AppEntry): void {
+  const fields: Record<string, unknown> = entry;
+  for (const [name, pattern] of Object.entries(relayFields)) {
+    const value = fields[name];
+    requireValue(
+      typeof value === 'string' && pattern.test(value) && BigInt(value) !== 0n,
+      `${entry.deploymentId} has no ${name}; compose it with its fees, which name its relay deployment`,
+    );
+  }
 }
 
 // The fields of a schema 4 entry that moved into its one bridge. A stored entry can name a withdrawal subsidy, a
@@ -313,8 +334,14 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
   requireValue(type === 'oxide-app', `zk.money composes oxide-app deployments, not ${type}`);
   const deploymentType = type as DeploymentType;
   requireValue(
-    refs.bridges && refs.channel && refs.accounts && refs.nameCore && refs.forwardingTable && refs.operator,
-    'oxide-app takes the row bridges, a channel, accounts, a name-core, a forwarding table and an operator',
+    refs.bridges &&
+      refs.channel &&
+      refs.accounts &&
+      refs.nameCore &&
+      refs.forwardingTable &&
+      refs.operator &&
+      refs.fees,
+    'oxide-app takes the row bridges, a channel, accounts, a name-core, a forwarding table, an operator and fees',
   );
   const bridges: (RequestBridge & { id: string })[] = Object.entries(refs.bridges!)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -420,8 +447,7 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
-  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder. A bridge
-  // without an FPC funder has no ClaimFPC.
+  // The fees fund the ClaimFPC of a bridge of this deployment. A bridge without an FPC funder has no ClaimFPC.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
     requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
@@ -500,11 +526,11 @@ export function resolveRecords(
   }
   feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
-  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the funder they pay.
+  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the FPC they fund.
   if (forwardingTable.requires.fees)
     requireValue(
-      sameIdentity(forwardingTable.requires.fees, records.fees),
-      `the forwarding table pays the jar of ${forwardingTable.requires.fees.id}, which the deployment does not compose`,
+      records.fees && equalHex(forwardingTable.beneficiary, records.fees.jar),
+      `the forwarding table pays ${forwardingTable.beneficiary}, a jar of ${forwardingTable.requires.fees.id}, not the jar of the deployment's fees`,
     );
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
@@ -575,8 +601,7 @@ function feesFields(fees: FeesRecord): FeesFields {
     id: fees.id,
     fpcBeneficiary: fees.fpcBeneficiary,
     feeAsset: fees.seed.feeAsset.address,
-    feePool: fees.contracts.feePool!.address,
-    fpcFunderFeePool: fees.contracts.fpcFunderFeePool!.address,
+    feeSplitter: fees.contracts.feeSplitter!.address,
     jar: fees.jar,
     releaser: fees.releaser,
     thresholdSetter: fees.contracts.feeJarThresholdSetter!.address,
@@ -602,7 +627,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     certManager: oxide.certManager,
     nitroValidator: oxide.nitroValidator,
     pcr0: oxide.pcr0.toLowerCase(),
-    // The relayer reads this URL from the public entry.
+    // A relayer's release reads this URL from the public entry.
     enclaveUrl: oxide.enclaveUrl,
     bridges: bridges.map(bridgeFields),
     ...(records.features.length
@@ -618,11 +643,18 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     withdrawalProtocol: 'l1-operation',
   };
   if (!records.accounts || !records.nameCore || !records.forwardingTable || !records.operator) return channelEntry;
-  const { accounts, nameCore, forwardingTable, operator } = records;
+  const { accounts, nameCore, forwardingTable, operator, fees } = records;
+  // The wallet relays every L1 call of an app through the relay deployment of its fees.
+  requireValue(fees, 'an app deployment needs fees, which name its relay deployment');
+  const { relay } = fees;
   const sipaFactories = nameCoreSipaFactories(nameCore);
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
     ...channelEntry,
+    relayLedger: relay.ledger,
+    relayVault: relay.vault.address,
+    relayExecutor: relay.executor.address,
+    oxideWithdrawer: relay.oxideWithdrawer.address,
     nameRegistry: accounts.contracts.nameRegistry,
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
@@ -883,8 +915,10 @@ function liveFeatures(records: Records, rpc: string): void {
   }
 }
 
-// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter.
-function liveFees(records: Records, rpc: string): void {
+// The fee contracts run the code their revision recorded, and the jar still pays the fee splitter through the setter.
+// The relay contracts run the code of the relay seed, the vault still names the executor and the ledger, and the ledger
+// is live on the L2 with the pinned class.
+async function liveFees(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { fees } = records;
   if (!fees) return;
   for (const [id, contract] of Object.entries(fees.contracts))
@@ -895,6 +929,14 @@ function liveFees(records: Records, rpc: string): void {
     fees.contracts.feeJarThresholdSetter!.address,
     `${fees.id} fee jar setter`,
   );
+  const { relay } = fees;
+  const { vault, executor, oxideWithdrawer } = relay;
+  const relayContracts = { RelayVault: vault, RelayExecutor: executor, OxideWithdrawer: oxideWithdrawer };
+  for (const [name, contract] of Object.entries(relayContracts))
+    requireEqual(cast(rpc, ['codehash', contract.address]), contract.codeHash, `${fees.id} ${name} code hash`);
+  requireEqual(call(rpc, vault.address, 'EXECUTOR()(address)'), executor.address, `${fees.id} relay executor`);
+  requireEqual(call(rpc, vault.address, 'LEDGER()(bytes32)'), relay.ledger, `${fees.id} relay ledger`);
+  await requireRelayLedger(node, relay, pinnedRelayLedgerClassId());
 }
 
 // The TeeRegistry of the bridges accepts the PCR0 that the bridges file lists. Oxide checks its fleet.
@@ -919,8 +961,8 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
 // The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
-// exercised yet. Its reason says why: `no-serving-relayer` when no relayer served the Portal, `no-sipa-broadcaster`
-// when nothing broadcasts the funded SIPA on L2.
+// exercised yet. Its reason says why, and any reason parses: a smoke gives `no-sipa-broadcaster` when nothing
+// broadcasts the funded SIPA on L2, and published evidence may hold `no-serving-relayer`.
 export type DepositStatus = 'passed' | 'skipped';
 
 export function depositStatus(smoke: Json): DepositStatus {
@@ -940,11 +982,6 @@ export function namesSkipped(smoke: Json): boolean {
   return true;
 }
 
-// Whether a serving relayer can let the deposit step pass. It cannot when nothing broadcasts the funded SIPA on L2.
-function skippedForRelayer(smoke: Json): boolean {
-  return record(smoke.fundedDeposit, 'funded-deposit exercise').reason !== noSipaBroadcasterReason;
-}
-
 // The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
   if (!smoke) return [];
@@ -952,16 +989,12 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
   return depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
 }
 
-// Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped for want of a relayer and a relayer serves the Portal now. A repeat skip changes nothing
-// in the entry, so it publishes no revision; a pass clears the warning and does.
-export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
+// Whether an app entry needs fresh smoke evidence: it has none yet, or a deposit-path unit moved since it ran.
+export function smokeRequired(store: Store, records: Records): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
-  // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
-  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke) && skippedForRelayer(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -1136,7 +1169,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const warnings: string[] = [];
   for (const item of records.bridges) await liveBridge(records, item, rpc, warnings);
   liveFeatures(records, rpc);
-  liveFees(records, rpc);
+  await liveFees(records, rpc, node);
   liveTeeRegistry(records, rpc);
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
@@ -1172,7 +1205,7 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID oxide-app OUT_DIR BUCKET --bridges BRIDGE_REFS_JSON ' +
   '--channel CHANNEL_REF --accounts ACCOUNTS_REF --name-core NAME_CORE_REF ' +
   '--forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF ' +
-  '[--fees FEES_REF] [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
+  '--fees FEES_REF [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
 const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
 
@@ -1213,14 +1246,7 @@ export async function composeDeployment(args: string[], operations = composeOper
   const gitSha = mode === 'publish' ? operations.cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = operations.s3Store(bucket, environment);
   const records = resolveRecords(request, store);
-  const served = smokeBridge(records);
-  const serving = await servingRelayer(store, {
-    deploymentId,
-    portal: served.bridge.portal,
-    rollupVersion: served.bridge.rollupVersion,
-    token: served.bridge.underlying,
-  });
-  const needsSmoke = smokeRequired(store, records, serving);
+  const needsSmoke = smokeRequired(store, records);
   let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
     mode === 'plan' || !needsSmoke || smoke || smokeDirectory,
@@ -1252,7 +1278,6 @@ export async function composeDeployment(args: string[], operations = composeOper
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  writeJson(path.join(directory, 'serving-relayer.json'), serving);
   writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke}\n`, { mode: 0o600 });
   writeJson(path.join(directory, 'request.json'), request);
   const planSha256 = entryPlanSha256(entry);

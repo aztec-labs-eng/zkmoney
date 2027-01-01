@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { formatUnits } from "viem"
+import { REGISTRATION_SWEEP_FEE, registrationTagPrice } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { usdBalance } from "../../parts/format"
@@ -47,11 +48,9 @@ export const DEPOSIT_TERMS_PENDING = copy.pending
 export interface DepositTerms {
   /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
   total?: bigint
-  /** The schedule fee owed out of the total: the tag price on a standard schedule, the relayer's
-   *  sweep fee alone on a free one. Unknown until the schedule is read. */
+  /** The signed fee owed out of the total: what every registration pays, plus the tag's price unless
+   *  it is free. Unknown until the schedule is read. */
   fee?: bigint
-  /** The relayer's sweep fee, paid out of the schedule fee. Unknown until the deployment is read. */
-  sweepFee?: bigint
   tokenSymbol: string
   tokenDecimals: number
   /** The schedule this registration is quoted on. */
@@ -63,22 +62,15 @@ export interface DepositTerms {
   swapAssets?: string
 }
 
-/** What the total covers; each part is unknown until its inputs are read. */
-export function depositTermsSplit({ total, fee, sweepFee }: DepositTerms): {
+/** What the total covers; the price and the opening balance are unknown until the fee is read. */
+export function depositTermsSplit({ total, fee }: DepositTerms): {
   price?: bigint
-  funding?: bigint
+  funding: bigint
   opening?: bigint
 } {
   return {
-    // The tag price is what the fee carries above the sweep.
-    price:
-      fee === undefined || sweepFee === undefined
-        ? undefined
-        : fee > sweepFee
-        ? fee - sweepFee
-        : 0n,
-    // The relayer's sweep fee funds the network on every schedule.
-    funding: sweepFee,
+    price: fee === undefined ? undefined : registrationTagPrice(fee),
+    funding: REGISTRATION_SWEEP_FEE,
     opening: fee === undefined || total === undefined ? undefined : total > fee ? total - fee : 0n,
   }
 }
@@ -147,11 +139,7 @@ export function DepositTermsRows({
         />
       )}
       {priced && (
-        <TermsRow
-          id="network-funding"
-          label={copy.networkFunding}
-          value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
-        />
+        <TermsRow id="network-funding" label={copy.networkFunding} value={amount(funding)} />
       )}
       {priced && (
         <TermsRow

@@ -6,7 +6,7 @@
 # deployment, then targets/<tier>.json's other assets, each pinned to its manifest entry's cut.
 # The target's `portals`, `holdings`, `holdingCopy`, `invest` and `investCopy` go in as written,
 # once the same read shows the pinned deployment carries them and every holding and investing asset
-# the wallet lists has words.
+# the wallet lists has words. `namePortalRecipient` is the one in the envelope's ClaimFPC config.
 #
 # Usage: compose_contracts_slice.sh <target> <full-sha> [slot]
 
@@ -43,8 +43,9 @@ jq -se '
     and (.contracts | type == "object" and length > 0)
     and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
     and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
-    and (.contracts.claimFpc.meta.configHash | type == "string" and length > 0)
-    and (.contracts.claimFpc.meta | has("policyManifest")))
+    and (.contracts.claimFpc.meta.config | type == "object" and (.rails | type == "array"))
+    and (.contracts.claimFpc.meta.config.namePortalRecipient
+         | type == "string" and test("^0x[0-9a-fA-F]{64}\\z")))
 ' "${SLICE_FILE}" >/dev/null 2>&1 ||
   { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }
 
@@ -112,6 +113,7 @@ doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}
   ($envelope[0].oxide | if .gitSha then {expectedGitSha: .gitSha} else {} end) as $pin
   | .versions[$ver] += ({
     oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
-    assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}
+    assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra),
+    namePortalRecipient: $envelope[0].contracts.claimFpc.meta.config.namePortalRecipient}
     + {contracts: $envelope[0].contracts} + $holdingKeys)')"
 save_config_profile_version

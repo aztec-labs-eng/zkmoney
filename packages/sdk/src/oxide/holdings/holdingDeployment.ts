@@ -1,6 +1,6 @@
 // A vault's move runs on its deployment's `MultiStepExecutor`: one withdrawal whose user payload
 // routes the funds through the executor's adapters into the other bridge's portal.
-import type { Holding, MultiStepExecutor } from "@obsidion/core/oxide"
+import type { Holding, MultiStepExecutor, OxideBridge } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
@@ -16,10 +16,10 @@ export interface HoldingDeployment {
   chainId: bigint
   executor: Address
   portalDepositAdapter: Address
-  /** The base's portal and its token: where moves come from and go back to. */
-  base: { portal: Address; token: Address }
-  /** The vault's portal, its share token, and the vault's asset. */
-  held: { portal: Address; token: Address; asset: Address }
+  /** The base's portal, its token and its burns' fee jar: where moves come from and go back to. */
+  base: { portal: Address; token: Address; feeJar?: Address }
+  /** The vault's portal, its share token, the vault's asset and its burns' fee jar. */
+  held: { portal: Address; token: Address; asset: Address; feeJar?: Address }
 }
 
 /** The executor's adapter of `kind`, which the holding's catalog entry guarantees. */
@@ -42,13 +42,23 @@ export function holdingDeployment(
     chainId,
     executor: getAddress(executor.address),
     portalDepositAdapter: executorAdapter(executor, "portalDeposit"),
-    base: { portal: getAddress(base.portal), token: getAddress(base.underlying) },
+    base: {
+      portal: getAddress(base.portal),
+      token: getAddress(base.underlying),
+      feeJar: feeJarOf(base),
+    },
     held: {
       portal: getAddress(held.portal),
       token: getAddress(held.underlying),
       asset: getAddress(asset),
+      feeJar: feeJarOf(held),
     },
   }
+}
+
+/** The fee jar a burn on `bridge` pays, when its deployment names one. */
+function feeJarOf({ tuple }: OxideBridge): Address | undefined {
+  return tuple.feeJar === undefined ? undefined : getAddress(tuple.feeJar)
 }
 
 /** Reads the chain and the vault's asset, the two facts of a deployment the manifest leaves out. */

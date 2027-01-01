@@ -35,7 +35,6 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     for (const [field, value] of [
       ["nameRegistry", ZERO_L1],
       ["plainWithdrawalExecutor", ZERO_L1],
-      ["l2Broadcaster", "0x" + "0".repeat(64)],
       ["resolverGatewayUrl", "not a url"],
     ] as const) {
       const bad = clone(fixture)

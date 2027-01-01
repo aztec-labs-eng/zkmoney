@@ -41,7 +41,7 @@ function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
     refunded: false,
     depositSeen: 0n,
     shown: 0n,
-    sweepFee: 0n,
+    rowFee: 0n,
     expectedEarned: false,
     feeWaived: false,
     signedQuote: undefined,
@@ -106,7 +106,7 @@ describe("the tag settles", () => {
     ["paused registrations", { registrationsPaused: true }],
     [
       "a deposit the earned price must refund",
-      { expectedEarned: true, depositSeen: 1n, sweepFee: BigInt(RANDOM.fee) + 1n },
+      { expectedEarned: true, depositSeen: 1n, rowFee: BigInt(RANDOM.fee) + 1n },
     ],
     ["an earned quote the signer priced at standard", { expectedEarned: true, signedQuote: PAID }],
   ])("never under %s", (_, over) => {
@@ -157,7 +157,7 @@ describe("a link on this tab", () => {
 
 describe("a refund", () => {
   it("is owed only for an earned tag that something reached", () => {
-    const short = { sweepFee: BigInt(RANDOM.fee) + 1n }
+    const short = { rowFee: BigInt(RANDOM.fee) + 1n }
     expect(selectPendingEntry(facts({ ...short, expectedEarned: true })).needsRefund).toBe(false)
     expect(selectPendingEntry(facts({ ...short, depositSeen: 1n })).needsRefund).toBe(false)
     expect(

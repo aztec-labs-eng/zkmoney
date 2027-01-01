@@ -256,12 +256,12 @@ email flavour) under `#[authorize_once("recipient", "authwit_nonce")]`. A self-c
 can pay the fee without becoming the payout target.
 
 A recipient with no account can still cash a direct link out to Ethereum. The creator hands the link
-a **voucher** at creation: one use of their own ClaimFPC allowance, minted by `gift_voucher` as a
-single-use note the escrow owns on the FPC's `voucher` rail (`CLAIM_FPC_RAILS` in
-`packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts`). Whoever
+a **voucher** at creation: `gift_voucher` takes the voucher rail's allowance out of the creator's own
+and mints it as a note the escrow owns on the FPC's `voucher` rail, which pays one batch (`claimFpcRails` in
+`packages/sdk/src/feePaymentMethod/claimFpc/claimFpcDeployConfig.ts`). Whoever
 holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
-builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1`, the broadcast
-of the burn's finalization request and the token's `publish_da`: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
+builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1`, the relay
+request for the burn's release and the token's `publish_da`: no account call, no passkey, no registration. The burn tips no relayer and pays the fee jar the withdrawal fee. The voucher pays one batch of up to the voucher rail's allowance, so the web cash-out refuses an exit whose release request costs more with `sponsorship.feesTooHigh`, before it records or burns anything. `paylinkVoucherUses` reports whether a link
 still carries one.
 
 The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail with the escrow as the FPC's `user`; the recipient account authorizes the claim intent through `authorize_intents`. Its signing key is bound into the account address, so a fresh account needs no initialization call. A recipient signing up from the link needs no allowance of their own. The web wallet takes the voucher first whenever the escrow still holds a use and falls back to the claimer's registered rail otherwise (`claimRail`). Only a read that succeeded can call the voucher spent: a read that failed leaves a claimer with a rail of their own on that rail, and stops one without on a retryable `paylink.voucherUnread` rather than a refusal.

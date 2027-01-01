@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Runs the mock oxide TEE/enclave — @oxide/tee-enclave's real runtime driven by a synthetic
 # attestation provider — plus tee-proxy fronting it on HTTP. Both run directly in the pnpm
-# workspace realm via tsx: unlike the resolver-service/oxide-relayer out-of-tree pattern,
-# @oxide/tee-enclave is already pnpm-buildable (see
+# workspace realm via tsx: @oxide/tee-enclave is pnpm-buildable (see
 # packages/oxide-build/scripts/build-oxide-tee.mjs) and tee-proxy has zero runtime dependencies,
-# so neither needs a separate yarn-realm copy.
+# so neither needs a build of its own.
 #
 # Usage:
 #   ./run.sh

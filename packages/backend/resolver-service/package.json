@@ -25,7 +25,6 @@
     "@obsidion/l1-contracts": "workspace:*",
     "@obsidion/resolver-lib": "workspace:*",
     "@obsidion/resolver-proof": "workspace:*",
-    "@obsidion/watcher-lib": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "@oxide/telemetry": "workspace:*",

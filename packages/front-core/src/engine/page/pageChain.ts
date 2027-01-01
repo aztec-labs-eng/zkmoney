@@ -4,13 +4,7 @@
  * it once per page over the resolved config, so every front reads the same facts.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  getBroadcasterArtifact,
-  MULTICALL3_ADDRESS,
-  resolveInstanceArtifact,
-  type ContractServiceOptions,
-} from "@obsidion/sdk"
+import { claimBaseFee, MULTICALL3_ADDRESS, type RelayQuoteReads } from "@obsidion/sdk"
 import {
   createPublicClient,
   http,
@@ -52,6 +46,9 @@ export const PAYER_PREFIX = "webwallet.payer."
 /** How long a signup's resolver operator is reused before the registry is read again. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 
+/** How long a claim's base fee is reused: five minutes barely move a figure over a day of blocks. */
+export const CLAIM_BASE_FEE_REUSE_MS = 5 * 60_000
+
 type SourceRollupFacts = NonNullable<ChainFactsConfig["sourceRollups"]>[number]
 
 /** What the page's chain core reads of the resolved config. */
@@ -61,8 +58,8 @@ export interface PageChainConfig
   l1ChainId: number
   l1Chain: Chain
   l1RpcUrl: string
-  /** The ClaimFPC a registration names as the name message's recipient. */
-  claimFpcAddress?: string
+  /** The L2 address a registration names as the name message's recipient. */
+  namePortalRecipient?: string
   /** The retired rollups a sign-in admits: each one's manifest and node. */
   sourceRollups?: readonly (SourceRollupFacts & { nodeUrl: string })[]
   /**
@@ -157,23 +154,24 @@ export function l1MulticallClient(
 }
 
 /**
- * The L2 address a registration asks oxide's NamePortal to report the claimed name to: this
- * deployment's ClaimFPC, whose registration rail consumes that message. It is committed into the
- * registration intent, so it is also part of the derived SIPA address — every path that re-derives
- * one (claim, sweep, seed, resume) reads it from here so they all reproduce the same address.
+ * The L2 address a registration asks oxide's NamePortal to report the claimed name to: the one the
+ * ClaimFPC's config reads the message for, which every ClaimFPC of this rollup shares. It is
+ * committed into the registration intent, so it is also part of the derived SIPA address. Every
+ * path that derives one (claim, sweep, seed, resume) reads it from here, so they all reproduce the
+ * same address, whichever ClaimFPC the profile names.
  *
- * A registration that named nobody would succeed and emit no message, leaving the rail permanently
- * closed to the account with nothing to show why, so an absent address fails the claim instead.
+ * A registration that named nobody would succeed and emit no message, leaving the rail closed to
+ * the account with nothing to show why, so an absent address fails the claim instead.
  */
-function namePortalRecipient(config: Pick<PageChainConfig, "claimFpcAddress">): Hex {
-  if (!config.claimFpcAddress) {
+function namePortalRecipient(config: Pick<PageChainConfig, "namePortalRecipient">): Hex {
+  if (!config.namePortalRecipient) {
     throw new WalletError(
       "config.invalid",
-      "the config profile carries no claimFpc address — a registration would name no recipient " +
-        "for the name message, and the sponsored rail would never admit this account",
+      "the config profile names no recipient for the name message, so the sponsored rail would " +
+        "never admit an account that registers",
     )
   }
-  return config.claimFpcAddress as Hex
+  return config.namePortalRecipient as Hex
 }
 
 export type ResolverRecord = Awaited<ReturnType<typeof fetchSignupResolverRecord>>
@@ -189,7 +187,7 @@ export interface OxideEnv {
 /** The oxide env plus the L1 client it was read through: the preamble every onboarding rail (claim, detection,
  * recovery) builds. */
 export function oxideEnvOf(
-  config: Pick<PageChainConfig, "l1ChainId" | "claimFpcAddress">,
+  config: Pick<PageChainConfig, "l1ChainId" | "namePortalRecipient">,
   tuple: OxideEnvTuple,
   publicClient: PublicClient,
   resolver: ResolverRecord,
@@ -213,9 +211,7 @@ export type TagResolver = (
 ) => Promise<RegistryTagResolution>
 
 /** The page's chain core: what every front's chain reads are built over. */
-export interface PageChainCore
-  extends ChainFacts,
-    Pick<ChainReads, "scans" | "broadcasterArtifact"> {
+export interface PageChainCore extends ChainFacts, Pick<ChainReads, "scans"> {
   /** An L1 client over the page's chain and RPC. */
   l1Client(): PublicClient
   /** An L1 client that folds the contract reads it is handed into Multicall3 calls. */
@@ -224,13 +220,23 @@ export interface PageChainCore
   nodeGenerations: NodeGenerations
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
+  /** What L1 charges a relayer's claim, in wei per gas, which prices every relay request's tip. */
+  claimBaseFee: QueryEntry<bigint>
   /** `tag`'s Registry resolution, read again on every call. */
   resolveTag: TagResolver
 }
 
+/** What a relay quote reads: L1's fees now, and the claim's base fee the page keeps. */
+export const relayQuoteReads = (
+  chain: Pick<PageChainCore, "l1Client" | "claimBaseFee">,
+): RelayQuoteReads => ({
+  l1: chain.l1Client(),
+  claimBaseFee: () => chain.claimBaseFee.read(),
+})
+
 /**
- * The chain core over `config`, the L1 `client` its reads go through, the profile's class catalog
- * `resolve`, and `primed`, the demo's fixtures in place of the manifest. Each read is kept for the page unless its `stale` says
+ * The chain core over `config`, the L1 `client` its reads go through, and `primed`, the demo's
+ * fixtures in place of the manifest. Each read is kept for the page unless its `stale` says
  * otherwise, and its next read reads a failed one again.
  */
 export function openPageChain(
@@ -246,7 +252,6 @@ export function openPageChain(
     client: () => PublicClient
     liveProfilePortal: () => Promise<string>
   },
-  resolve?: ContractServiceOptions["resolveClassArtifact"],
   primed?: PrimedReads,
 ): PageChainCore {
   const facts = createChainFacts(config, { query, client, liveProfilePortal }, primed)
@@ -257,13 +262,6 @@ export function openPageChain(
     l1MulticallClient: () => l1MulticallClient(config),
     nodeGenerations: nodeGenerations(config, query),
     scans,
-    broadcasterArtifact: (wallet, address, instance) =>
-      resolveInstanceArtifact(
-        instance ? { getContract: async () => instance } : wallet.node,
-        typeof address === "string" ? AztecAddress.fromStringUnsafe(address) : address,
-        getBroadcasterArtifact,
-        resolve,
-      ),
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
     oxideEnv: query<[], OxideEnv>("oxideEnv", {
       load: async (signal) => {
@@ -273,6 +271,11 @@ export function openPageChain(
         return oxideEnvOf(config, pinned, publicClient, record)
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,
+    })(),
+    /** Kept for {@link CLAIM_BASE_FEE_REUSE_MS}: every quote in that time shares one read. */
+    claimBaseFee: query<[], bigint>("claimBaseFee", {
+      load: () => claimBaseFee(client()),
+      stale: CLAIM_BASE_FEE_REUSE_MS,
     })(),
     resolveTag: async (tag, { fresh, signIn }) =>
       resolveTagViaRegistry(tag, {

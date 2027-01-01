@@ -10,7 +10,7 @@
   "steps": [
     {
       "action": "waitFor",
-      "text": "42 left"
+      "text": "487.65 AZTEC left"
     },
     {
       "action": "reachable",
@@ -27,7 +27,7 @@
     {
       "action": "screenshot",
       "file": "09-settings-rows.png",
-      "state": "Settings scrolled to the Sponsored payments (42 left) and Limits rows"
+      "state": "Settings scrolled to the Sponsored payments (487.65 AZTEC left) and Limits rows"
     },
     {
       "action": "click",
@@ -42,7 +42,7 @@
     {
       "action": "screenshot",
       "file": "01-fits-available-top.png",
-      "state": "Settings > Limits: every section expanded, no capacity section; 42 sponsored transactions"
+      "state": "Settings > Limits: every section expanded, no capacity section; 487.65 AZTEC of the allowance left"
     },
     {
       "action": "scroll",
@@ -52,7 +52,7 @@
     {
       "action": "screenshot",
       "file": "02-fits-available-sponsorship.png",
-      "state": "Scrolled to the end of the sheet: 42 sponsored transactions left, then the docs link"
+      "state": "Scrolled to the end of the sheet: 487.65 AZTEC of the allowance left, then the docs link"
     },
     {
       "action": "press",
@@ -66,7 +66,7 @@
     },
     {
       "action": "goto",
-      "path": "/settings?flowFixture=success&capacityFixture=low&allowanceFixture=renewal-unknown"
+      "path": "/settings?flowFixture=success&capacityFixture=low&allowanceFixture=not-subscribed"
     },
     {
       "action": "click",
@@ -76,12 +76,12 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"renewal-unknown\"]"
+      "selector": "dialog[aria-label=\"About limits\"] [data-testid=\"about-limits-sponsorship\"][data-state=\"not-subscribed\"]"
     },
     {
       "action": "screenshot",
-      "file": "03-renewal-unknown-top.png",
-      "state": "Settings > Limits with the allowance renewal status unknown"
+      "file": "03-not-subscribed-top.png",
+      "state": "Settings > Limits before the first sponsored payment opens the allowance"
     },
     {
       "action": "scroll",
@@ -90,8 +90,8 @@
     },
     {
       "action": "screenshot",
-      "file": "04-renewal-unknown-sponsorship.png",
-      "state": "Scrolled to the end of the sheet: sponsorship renewal status unknown, with the allowance, the renewal rule and the can't-confirm note"
+      "file": "04-not-subscribed-sponsorship.png",
+      "state": "Scrolled to the end of the sheet: no allowance opened yet, with the first allowance and the renewal rule"
     },
     {
       "action": "press",

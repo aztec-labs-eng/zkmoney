@@ -16,6 +16,7 @@ const FIELDS: Record<Field, true> = {
   otherManifestSources: true,
   manifestDeployments: true,
   oxideEnv: true,
+  claimBaseFee: true,
   currentTxAmountCap: true,
   activeWithdrawalExecutor: true,
   holdings: true,
@@ -29,7 +30,6 @@ const FIELDS: Record<Field, true> = {
 const PLAIN = new Set([
   "l1Client",
   "invalidateDeployment",
-  "broadcasterArtifact",
   "ensClient",
   "ensName",
   "teeSignerOfToken",

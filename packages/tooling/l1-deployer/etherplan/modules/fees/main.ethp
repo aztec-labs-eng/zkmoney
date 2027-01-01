@@ -1,7 +1,7 @@
-# Fees: the FeePool, which holds the AZTEC that the fee converter buys, the FPCFunderFeePool, which bridges it to the
-# FPC of the funded bridge, and the fee converter: a Uniswap TJAR jar and its ExchangeReleaser, which the factory
-# creates, and the TokenJarThresholdSetter, which opens the jar. The forwarding tables pay the jar
-# (internal-docs/oxide-periphery/fpc-funding.md). The owner appends the funder as a spender of the pool.
+# Fees: the fee converter, a Uniswap TJAR jar and its ExchangeReleaser, which the factory creates, with the
+# TokenJarThresholdSetter, which opens the jar, and the FeeSplitter, which the jar's sales pay. The fee splitter pays the fee
+# juice and the relay balance of the funded FPC. The forwarding tables pay the jar
+# (internal-docs/oxide-periphery/fpc-funding.md).
 
 mixer = var.mixer
 
@@ -10,65 +10,50 @@ resource "external" "feeAsset" {
   code_hash = var.feeAssetCodeHash
 }
 
-resource "contract" "feePool" {
-  artifact = "../../../../../l1-contracts/solidity/out/FeePool.sol/FeePool.json"
-  source = "src/periphery/fee_pool/FeePool.sol"
-  name = "FeePool"
-  salt = derive
-  args = [var.owner, externals.feeAsset.address]
-  after = [externals.feeAsset]
-}
-
-resource "check" "feePoolState" {
-  target = contracts.feePool
-  owner = var.owner
-  TOKEN = externals.feeAsset.address
-}
-
-resource "contract" "fpcFunderFeePool" {
-  artifact = "../../../../../l1-contracts/solidity/out/FPCFunderFeePool.sol/FPCFunderFeePool.json"
-  source = "src/periphery/fpc_funder/FPCFunderFeePool.sol"
-  name = "FPCFunderFeePool"
-  salt = derive
-  args = [var.registry, var.rollupVersion, var.fundedFpcBeneficiary, contracts.feePool.address, var.minFundableBalance]
-  after = [contracts.feePool]
-}
-
-resource "check" "fpcFunderFeePoolState" {
-  target = contracts.fpcFunderFeePool
-  REGISTRY = var.registry
-  ROLLUP = var.rollup
-  FEE_POOL = contracts.feePool.address
-  FEE_ASSET = externals.feeAsset.address
-  L2_BENEFICIARY = var.fundedFpcBeneficiary
-  MIN_FUNDABLE_BALANCE = var.minFundableBalance
-}
-
-resource "call" "appendFpcFunder" {
-  signer_role = "portalOwner"
-  target = contracts.feePool
-  method = "append"
-  args = [
-    [
-      contracts.fpcFunderFeePool.address,
-      var.idleTimeout,
-      var.reserve,
-      var.activeUntil,
-      var.amountPerPeriod,
-      var.period,
-    ],
-    0, # idleDelay
+# aztec-relay's contracts, which the aztec-relay team deploys for every app of the rollup. The vault names its executor
+# and its L2 ledger. A relayed withdrawal targets the OxideWithdrawer.
+resource "external" "relayVault" {
+  address = var.relayVaultAddress
+  code_hash = var.relayVaultCodeHash
+  abi = [
+    { type = "function", name = "EXECUTOR", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "LEDGER", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+    { type = "function", name = "ROLLUP", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
   ]
-  owner_only = true
-  after = [contracts.fpcFunderFeePool]
 }
 
-resource "check" "appendFpcFunderResult" {
-  target = calls.appendFpcFunder
-  getter = "isListed"
-  args = [contracts.fpcFunderFeePool.address]
-  before = false
-  equals = true
+resource "check" "relayVaultState" {
+  target = externals.relayVault
+  EXECUTOR = var.relayExecutorAddress
+  LEDGER = var.relayLedger
+  ROLLUP = var.rollup
+}
+
+resource "external" "relayExecutor" {
+  address = var.relayExecutorAddress
+  code_hash = var.relayExecutorCodeHash
+}
+
+resource "external" "oxideWithdrawer" {
+  address = var.oxideWithdrawerAddress
+  code_hash = var.oxideWithdrawerCodeHash
+}
+
+resource "contract" "feeSplitter" {
+  artifact = "../../../../../l1-contracts/solidity/out/FeeSplitter.sol/FeeSplitter.json"
+  source = "src/periphery/FeeSplitter.sol"
+  name = "FeeSplitter"
+  salt = derive
+  args = [externals.relayVault.address, var.fundedFpcBeneficiary, var.relayBps]
+  after = [externals.feeAsset, externals.relayVault]
+}
+
+resource "check" "feeSplitterState" {
+  target = contracts.feeSplitter
+  RELAY_VAULT = externals.relayVault.address
+  FEE_ASSET = externals.feeAsset.address
+  FPC = var.fundedFpcBeneficiary
+  RELAY_BPS = var.relayBps
 }
 
 # Fee converter
@@ -88,8 +73,8 @@ resource "contract" "feeJarThresholdSetter" {
   source = "src/periphery/token_jar/TokenJarThresholdSetter.sol"
   name = "TokenJarThresholdSetter"
   salt = derive
-  args = [var.registry, var.rollupVersion, externals.ethUsdFeed.address, contracts.feePool.address, var.feeJarTargetUsd]
-  after = [externals.ethUsdFeed, contracts.feePool]
+  args = [var.registry, var.rollupVersion, externals.ethUsdFeed.address, contracts.feeSplitter.address, var.feeJarTargetUsd]
+  after = [externals.ethUsdFeed, contracts.feeSplitter]
 }
 
 resource "check" "feeJarThresholdSetterState" {
@@ -98,7 +83,7 @@ resource "check" "feeJarThresholdSetterState" {
   ROLLUP = var.rollup
   ETH_USD_FEED = externals.ethUsdFeed.address
   AZTEC = externals.feeAsset.address
-  RECIPIENT = contracts.feePool.address
+  RECIPIENT = contracts.feeSplitter.address
   TARGET_USD = var.feeJarTargetUsd
 }
 
@@ -114,7 +99,7 @@ resource "call" "deployFeeJar" {
   method = "deploy"
   args = [
     externals.feeAsset.address,
-    contracts.feePool.address,
+    contracts.feeSplitter.address,
     var.feeJarClosedThreshold,
     var.feeJarOwner,
     contracts.feeJarThresholdSetter.address,
@@ -133,9 +118,7 @@ resource "check" "deployFeeJarResult" {
 
 # Writes the setter's quote to the releaser, which opens the jar. Etherplan skips it while the quote leaves no change to
 # write, such as while the price is stale. Between deploys, anyone can call `update`.
-# The releaser is unknown while the deployer measures the root's addresses.
 resource "call" "updateFeeJar" {
-  enabled = var.feeJarReleaser != null
   signer_role = "portalOwner"
   target = contracts.feeJarThresholdSetter
   method = "update"
@@ -144,7 +127,6 @@ resource "call" "updateFeeJar" {
 }
 
 resource "check" "updateFeeJarResult" {
-  enabled = var.feeJarReleaser != null
   target = calls.updateFeeJar
   getter = "canUpdate"
   args = [var.feeJarReleaser]

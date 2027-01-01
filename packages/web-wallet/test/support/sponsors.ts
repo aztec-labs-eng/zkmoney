@@ -10,6 +10,7 @@ export const selfPayingSession = (chain?: unknown) => ({
   page: { sponsors: pageSponsors(), chain },
   subscriptionChecks: createSubscriptionChecks(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    memoryStore(0).readonly,
   ),
 })
 
@@ -17,6 +18,7 @@ export const selfPayingSession = (chain?: unknown) => ({
 export function checksHolding(held: boolean) {
   const checks = createSubscriptionChecks(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    memoryStore(0).readonly,
   )
   return {
     ...checks,

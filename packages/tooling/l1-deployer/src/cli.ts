@@ -22,10 +22,6 @@ import { ensCutover } from './operations/ens_cutover.js';
 import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
 import { verifyEtherscan } from './operations/verify_etherscan.js';
-import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
-import { publishVerifiedRelayer } from './relayer/publish_relayer.js';
-import { publishRelayerImage } from './relayer/publish_relayer_image.js';
-import { checkRelayer, checkRelayerSecrets, startRelayer } from './relayer/relayer_runtime.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import {
@@ -44,7 +40,8 @@ import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { seedAwsParams } from './seed_aws_params.js';
 
 // The commands of zk.money's Oxide periphery deployer: oxide's deployer CLI at c6806ecc without the commands of the
-// bridges, the bridge factory and the TEE fleet, which Oxide keeps.
+// bridges, the bridge factory and the TEE fleet, which Oxide keeps, and without those of Oxide's relayer. zk.money
+// runs aztec-relay's relayer, which iac/modules/oxide-periphery/relayer/release/deploy.sh releases.
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
@@ -66,10 +63,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_deployment_manifest: publishDeploymentManifest,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
-  derive_claim_fpc_address: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
-  claim_fpc_password_hash: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).claimFpcPasswordHashCommand(args),
   names_smoke: namesSmoke,
   read_resolver_operator_account: readResolverOperatorAccount,
   publish_names_plan: publishNamesPlan,
@@ -86,13 +79,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   fund_l1_key: fundL1Key,
   fund_l2_account: fundL2Account,
   publish_resolver_image: publishResolverImage,
-  relayer_prepare: prepareRelayer,
-  relayer_check_inputs: checkRelayerInputs,
-  relayer_check_secrets: checkRelayerSecrets,
-  relayer_publish_image: publishRelayerImage,
-  relayer_publish_verified: publishVerifiedRelayer,
-  relayer_start: startRelayer,
-  relayer_check: checkRelayer,
   select_l2: selectL2,
   unit_id: unitIdCommand,
 };

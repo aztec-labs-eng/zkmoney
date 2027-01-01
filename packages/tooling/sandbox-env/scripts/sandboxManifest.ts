@@ -1,13 +1,12 @@
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
-import dotenv from "dotenv"
 import {
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestGroups,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
+import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const SANDBOX_LABEL = "sandbox"
 const ZERO_L1 = "0x" + "0".repeat(40)
@@ -61,6 +60,26 @@ export type SandboxFeature = {
   variables?: Record<string, string>
 }
 
+/** aztec-relay's contracts on a rollup. A relayer serves the vault and its ledger. */
+export type SandboxRelay = {
+  /** The RelayLedger, on the L2. */
+  relayLedger: string
+  relayVault: string
+  relayExecutor: string
+  oxideWithdrawer: string
+}
+
+/** A deployment's fees: where its fees go, and the FeeSplitter that funds its ClaimFPC with them. */
+export type SandboxFees = {
+  /** The forwarding table's beneficiary, which a withdrawal's protocol fee pays too. */
+  jar: string
+  feeAsset: string
+  feeSplitter: string
+  /** The jar's converter, where a root deployed one. */
+  releaser?: string
+  thresholdSetter?: string
+}
+
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
 export type OxideSandboxOutputs = {
   /** The fee token's row key. */
@@ -92,6 +111,11 @@ export type OxideSandboxOutputs = {
   fpcFunder?: string
   firstProverProofSubmitter?: string
   operationExecutor: string
+  relay: SandboxRelay
+  fees: SandboxFees
+  /** The ClaimFPC the FeeSplitter funds: the address and the salt the contracts deploy places it at. */
+  fpcBeneficiary: string
+  fpcBeneficiarySalt: string
   registrationController?: string
   namePortal?: string
   l2Token: string
@@ -118,10 +142,6 @@ interface SandboxDeploymentMeta {
   /** The resolver operator's record owner. */
   resolverOperator: string
   accountServiceUrl: string
-  fpcBeneficiary: string
-  fpcBeneficiarySalt: string
-  /** What a withdrawal's protocol fee pays: the manifest's `fees.jar`. */
-  feeJar: string
   frozenNotesRefundVkSha256?: string
   frozenDepositsRefundVkSha256?: string
   unprocessedDepositRefundVkSha256?: string
@@ -140,7 +160,7 @@ const isZero = (value: unknown): boolean => typeof value !== "string" || /^(0x)?
 function requireProverSubsidy(bridge: SandboxBridgeOutputs): string {
   if (isZero(bridge.proverSubsidy)) {
     throw new Error(
-      `sandbox deployment ${bridge.portal} has no proverSubsidy — the relayer refuses a zero address`,
+      `sandbox deployment ${bridge.portal} has no proverSubsidy — a manifest's readers refuse a zero address`,
     )
   }
   return bridge.proverSubsidy
@@ -193,8 +213,8 @@ export function sandboxDeployment(
     gitSha: FULL_SHA.test(gitSha) ? gitSha : "0".repeat(40),
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
-    // The deployed factory recovers through accounts; after a roll the relayer keeps serving a
-    // retired entry only when it names the L1-operation protocol.
+    // The deployed factory recovers through accounts, and a wallet reads a deployment as current only
+    // when it names the L1-operation protocol.
     sipaRecoveryProtocol: "account",
     withdrawalProtocol: "l1-operation",
     ...optional("depositSIPAImplementation", outputs.depositSIPAImplementation),
@@ -204,6 +224,7 @@ export function sandboxDeployment(
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
     operationExecutor: outputs.operationExecutor,
+    ...outputs.relay,
     ...(outputs.features
       ? {
           features: Object.fromEntries(
@@ -226,7 +247,14 @@ export function sandboxDeployment(
       : {}),
     forwardingTable: outputs.forwardingTable,
     feeToken: outputs.feeToken,
-    fees: { jar: meta.feeJar },
+    fees: {
+      fpcBeneficiary: outputs.fpcBeneficiary,
+      feeAsset: outputs.fees.feeAsset,
+      feeSplitter: outputs.fees.feeSplitter,
+      jar: outputs.fees.jar,
+      ...optional("releaser", outputs.fees.releaser),
+      ...optional("thresholdSetter", outputs.fees.thresholdSetter),
+    },
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),
@@ -263,8 +291,8 @@ export function sandboxDeployment(
       proverSubsidy: requireProverSubsidy(bridge),
       ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),
       ...optional("fpcFunder", bridge.fpcFunder),
-      fpcBeneficiary: meta.fpcBeneficiary,
-      fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
+      fpcBeneficiary: outputs.fpcBeneficiary,
+      fpcBeneficiarySalt: outputs.fpcBeneficiarySalt,
     })),
   }
 }
@@ -284,7 +312,6 @@ const MUTABLE_FIELDS = new Set([
   "resolverGatewayUrl",
   "resolverOperator",
   "accountServiceUrl",
-  "relayerAddress",
   "firstProverProofSubmitter",
 ])
 const SENTINEL_FIELDS = new Set(["namePortal", "zkTranscriptLib", "ensDomain", "ensNode"])
@@ -422,19 +449,14 @@ export function sandboxTuple(manifest: unknown, portal: string): OxideEnvTuple {
   return extractPinnedOxideEnvTuple(manifest, { portal }).tuple
 }
 
+/** The sandbox's current portal: OXIDE_PORTAL, else the fee token's bridge of the manifest's newest deployment. */
 export function sandboxPortal(
   env: NodeJS.ProcessEnv = process.env,
-  relayerEnvPath: string = RELAYER_ENV_PATH,
+  manifestPath: string = SANDBOX_MANIFEST_PATH,
 ): string {
-  const portal =
-    env.OXIDE_PORTAL ||
-    (existsSync(relayerEnvPath)
-      ? dotenv.parse(readFileSync(relayerEnvPath, "utf8")).OXIDE_PORTAL
-      : undefined)
-  if (!portal || !L1_ADDRESS.test(portal)) {
-    throw new Error(
-      `no sandbox portal pin: set OXIDE_PORTAL (the sandbox oxide deploy writes it to ${relayerEnvPath})`,
-    )
+  const portal = env.OXIDE_PORTAL || newestPortal(readSandboxManifest(manifestPath))
+  if (!L1_ADDRESS.test(portal)) {
+    throw new Error(`OXIDE_PORTAL must be an L1 address (got ${JSON.stringify(portal)})`)
   }
   return portal
 }

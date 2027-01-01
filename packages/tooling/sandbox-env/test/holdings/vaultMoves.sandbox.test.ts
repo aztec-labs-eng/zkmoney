@@ -47,9 +47,12 @@ const ALIAS = "vault-moves"
 const AMOUNT = parseUnits("10", 18)
 const WAIT_MS = 300_000
 const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
-/** How long a blocked move is watched once its burn waits on L1: past two relayer retries. */
+/**
+ * How long a blocked move is watched once its burn waits on L1. The relayer retries it at a backoff
+ * that starts at a second, and again each time the proven tip moves.
+ */
 const BLOCKED_WATCH_MS = 150_000
-/** Past the relayer's max pending age: the wait after which a stuck move is offered recovery. */
+/** Past `RELAYER_MAX_PENDING_AGE_MS`, by which the engine offers a stuck move its recovery. */
 const STUCK_MS = RELAYER_MAX_PENDING_AGE_MS + 60 * 60 * 1000
 /** Anvil's first dev account: the sandbox deployer, which owns its mock vaults. */
 const VAULT_OWNER = privateKeyToAccount(

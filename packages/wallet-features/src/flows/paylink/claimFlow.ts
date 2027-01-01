@@ -142,22 +142,47 @@ export function reviewQuote(i: {
   terms: RegistrationTerms | null
   schedule?: RegistrationSchedule
   paylink?: bigint
-  sweepFee?: bigint
 }): PaylinkSignupQuote | undefined {
   const { terms } = i
   const proverTip = i.quoting ? i.live.tip : committedProverTip(terms)
   const withdrawalFee =
     i.quoting || terms?.withdrawalFee === undefined ? i.live.fee : BigInt(terms.withdrawalFee)
   if (!i.schedule || proverTip === undefined || withdrawalFee === undefined) return undefined
-  const figures = {
-    ...(i.paylink !== undefined ? { paylink: i.paylink } : {}),
+  return splitOf({
+    paylink: i.paylink,
     schedule: i.schedule,
-    sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
     // A ticket waives the tag, and so does the signed waiver on a deposit the link pays.
     ticket: !terms?.paylinkDeposit || terms?.feeWaived === true,
-  }
+  })
+}
+
+/**
+ * The split a link is offered for the unfunded registration it may pay, before the tap binds it.
+ * The tag is free on the terms' signed waiver, as `reviewQuote` prices it once the link is bound.
+ */
+export function linkDepositQuote(i: {
+  terms: Pick<RegistrationTerms, "feeWaived"> | null | undefined
+  schedule: RegistrationSchedule
+  paylink: bigint | undefined
+  proverTip: bigint
+  withdrawalFee: bigint
+}): PaylinkSignupQuote {
+  const { terms, ...figures } = i
+  return splitOf({ ...figures, ticket: terms?.feeWaived === true })
+}
+
+/** One split over front-core's funding of the same figures. */
+function splitOf(i: {
+  paylink: bigint | undefined
+  schedule: RegistrationSchedule
+  proverTip: bigint
+  withdrawalFee: bigint
+  ticket: boolean
+}): PaylinkSignupQuote {
+  const { paylink, ...rest } = i
+  const figures = { ...rest, ...(paylink !== undefined ? { paylink } : {}) }
   return paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }
 

@@ -1,3 +1,4 @@
+import type { Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
@@ -8,6 +9,19 @@ import {
 
 const HASH = `0x${"ab".repeat(32)}` as const
 const NOW = 9_000
+/** A batch's release request. */
+const RELAY = {
+  requestId: `0x${"01".repeat(32)}`,
+  deadline: 1_700_000_000,
+  attempt: 1,
+  operationId: "batch1",
+} as const
+/** The request the burn's own tx made. */
+const OWN_RELAY = {
+  requestId: `0x${"02".repeat(32)}`,
+  deadline: 1_600_000_000,
+  attempt: 0,
+} as const
 
 const base = {
   localId: "w1",
@@ -24,7 +38,8 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "submitting+hash": { phase: "submitting", l2TxHash: HASH },
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
   "awaiting_proven": { phase: "awaiting_proven", l2TxHash: HASH, endTime: 5 },
-  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
+  "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH },
+  "finalizing_l1+release": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
   "bridging": { phase: "bridging", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
   "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
@@ -45,6 +60,7 @@ const events: Record<string, WithdrawalEvent> = {
   "revived": { type: "revived" },
   "burnDropped": { type: "burnDropped", at: 50 },
   "interrupted": { type: "interrupted" },
+  "relaySent": { type: "relaySent", relay: RELAY, replaces: undefined },
 }
 
 // `phase epoch endTime`, or "-" when the record is left as it is.
@@ -59,6 +75,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": `failed 0 ${NOW}`,
     "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "-",
   },
   "submitting+hash": {
     "patch done": `done 0 ${NOW}`,
@@ -70,6 +87,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "-",
   },
   "l2_mined": {
     "patch done": `done 0 ${NOW}`,
@@ -81,6 +99,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "l2_mined 0 -",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "-",
   },
   "awaiting_proven": {
     "patch done": "done 0 5",
@@ -92,6 +111,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "awaiting_proven 0 5",
     "interrupted": "-",
     "patch recovered": "recovered 0 5",
+    "relaySent": "-",
   },
   "finalizing_l1": {
     "patch done": `done 0 ${NOW}`,
@@ -103,6 +123,19 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "finalizing_l1 0 -",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "finalizing_l1 0 -",
+  },
+  "finalizing_l1+release": {
+    "patch done": `done 0 ${NOW}`,
+    "patch done@1": `done 1 ${NOW}`,
+    "unspent": "finalizing_l1 0 -",
+    "demoted": "awaiting_proven 1 -",
+    "demoted dropped": `failed 1 ${NOW}`,
+    "revived": "-",
+    "burnDropped": "finalizing_l1 0 -",
+    "interrupted": "-",
+    "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "-",
   },
   "bridging": {
     "patch done": `done 0 ${NOW}`,
@@ -114,6 +147,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
+    "relaySent": "-",
   },
   "done": {
     "patch done": "done 0 7",
@@ -125,6 +159,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "relaySent": "-",
   },
   "recovered": {
     "patch done": "-",
@@ -136,6 +171,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "recovered 0 7",
+    "relaySent": "-",
   },
   "failed": {
     "patch done": "done 0 7",
@@ -147,6 +183,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "recovered 0 7",
+    "relaySent": "-",
   },
   "dropped": {
     "patch done": "-",
@@ -158,6 +195,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "-",
     "interrupted": "-",
     "patch recovered": "-",
+    "relaySent": "-",
   },
   "demoted@1": {
     "patch done": "-",
@@ -169,6 +207,7 @@ const table: Record<string, Record<string, string>> = {
     "burnDropped": "l2_mined 1 -",
     "interrupted": "-",
     "patch recovered": "-",
+    "relaySent": "-",
   },
 }
 
@@ -209,10 +248,10 @@ describe("withdrawalTransition: what each event writes", () => {
     })
     const fresh = withdrawalTransition(
       record("submitting"),
-      { type: "mined", l2TxHash: HASH, blockNumber: 4, rawAmount: "9", relayerTip: "2" },
+      { type: "mined", l2TxHash: HASH, blockNumber: 4, rawAmount: "9" },
       NOW,
     )
-    expect(fresh).toMatchObject({ rawAmount: "9", relayerTip: "2", minedAt: NOW })
+    expect(fresh).toMatchObject({ rawAmount: "9", minedAt: NOW })
   })
 
   it("mined refuses a hash that is not 32 bytes of hex", () => {
@@ -236,9 +275,54 @@ describe("withdrawalTransition: what each event writes", () => {
     )
   })
 
-  it("a demote drops the finalization hash and the unspent read, and re-dates the phase", () => {
-    const read = { ...record("finalizing_l1"), unspentAt: 8 }
+  it("relaySent takes the place of the request its writer read, whatever its attempt", () => {
+    const requested = { ...record("finalizing_l1"), relay: OWN_RELAY }
+    const replacing = (replaces: Hex | undefined, attempt = 1): WithdrawalEvent => ({
+      type: "relaySent",
+      relay: { ...RELAY, attempt },
+      replaces,
+    })
+    const sent = withdrawalTransition(requested, replacing(OWN_RELAY.requestId), NOW)
+    expect(sent?.relay).toEqual(RELAY)
+    // The batch failed, so its request is made again as the same attempt.
+    const next = { ...RELAY, requestId: `0x${"03".repeat(32)}`, operationId: "batch2" } as const
+    const again = { type: "relaySent", relay: next, replaces: RELAY.requestId } as const
+    expect(withdrawalTransition(sent!, again, NOW)?.relay).toEqual(next)
+    // A writer that read an earlier request, or none, is stale, even with a later attempt.
+    expect(withdrawalTransition(sent!, replacing(OWN_RELAY.requestId, 2), NOW)).toBeUndefined()
+    expect(withdrawalTransition(sent!, replacing(undefined, 2), NOW)).toBeUndefined()
+    // So is one that read a request the record does not hold.
+    expect(
+      withdrawalTransition(record("finalizing_l1"), replacing(OWN_RELAY.requestId), NOW),
+    ).toBeUndefined()
+  })
+
+  it.each([
+    ["release", { finalizeTxHash: "0xf" }],
+    ["recovery", { recoveryTxHash: "0xf" }],
+  ] as const)("relaySent is refused once the user's own %s is sent", (_, own) => {
+    const proven = { ...record("finalizing_l1"), relay: OWN_RELAY }
+    const event = { ...events.relaySent, replaces: OWN_RELAY.requestId } as WithdrawalEvent
+    expect(withdrawalTransition(proven, event, NOW)?.relay).toEqual(RELAY)
+    expect(withdrawalTransition({ ...proven, ...own }, event, NOW)).toBeUndefined()
+  })
+
+  it("relaySent is refused from an epoch a reorg has left", () => {
+    const reorged = { ...record("finalizing_l1"), reorgEpoch: 1 }
+    const sentAt = (reorgEpoch: number): WithdrawalEvent => ({
+      type: "relaySent",
+      relay: RELAY,
+      replaces: undefined,
+      reorgEpoch,
+    })
+    expect(withdrawalTransition(reorged, sentAt(0), NOW)).toBeUndefined()
+    expect(withdrawalTransition(reorged, sentAt(1), NOW)?.relay).toEqual(RELAY)
+  })
+
+  it("a demote drops the finalization hash and the unspent read, keeps the request, and re-dates the phase", () => {
+    const read = { ...record("finalizing_l1+release"), unspentAt: 8, relay: RELAY }
     expect(withdrawalTransition(read, { type: "demoted" }, NOW)).toMatchObject({
+      relay: RELAY,
       finalizeTxHash: undefined,
       unspentAt: undefined,
       phaseEnteredAt: NOW,

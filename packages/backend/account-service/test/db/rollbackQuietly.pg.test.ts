@@ -4,7 +4,7 @@
  * exactly one release. Real-pool cases put pg-pool's own double-release guard in the loop.
  */
 import { EventEmitter } from "node:events"
-import { afterAll, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Pool } from "pg"
 import type { Address, Hex } from "viem"
 
@@ -87,7 +87,7 @@ function runReserve(pool: Pool) {
     keyId: KEY_ID,
     nameHash: NAME_HASH,
     userAddress: ACCOUNT,
-    freshNonce: 1n,
+    nonce: 1n,
     nowSeconds: 1_700_000_000,
     validityWindowSeconds: 600,
     leaseSeconds: 60,
@@ -150,6 +150,11 @@ describe("teardown against a real pool", () => {
   const pool = createPool()
   const claimStore = new PgClaimStore(pool, hasher)
 
+  // A row another suite left behind could hold the nonce this one reserves.
+  beforeAll(async () => {
+    await pool.query("TRUNCATE domain_claims")
+  })
+
   afterAll(async () => {
     await pool.query("DELETE FROM domain_claims WHERE key_id = $1", [KEY_ID])
     await pool.end()
@@ -162,7 +167,7 @@ describe("teardown against a real pool", () => {
         keyId: KEY_ID,
         nameHash: NAME_HASH,
         userAddress: ACCOUNT,
-        freshNonce: 1n,
+        nonce: 1n,
         nowSeconds: NaN,
         validityWindowSeconds: 600,
         leaseSeconds: 60,
@@ -173,7 +178,7 @@ describe("teardown against a real pool", () => {
       keyId: KEY_ID,
       nameHash: NAME_HASH,
       userAddress: ACCOUNT,
-      freshNonce: 2n,
+      nonce: 2n,
       nowSeconds: Math.floor(Date.now() / 1000),
       validityWindowSeconds: 600,
       leaseSeconds: 60,
