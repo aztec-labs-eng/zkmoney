@@ -9,6 +9,7 @@ One Fargate HTTP service behind the tier's ALB: task definition, ECS service, ta
 | Health | Container check `wget http://localhost:<port>/health`; target group checks `healthcheck_path` (default `/health`), expects 200 |
 | Deploys | Circuit breaker with automatic rollback; 100% minimum, 200% maximum healthy during a rollout; 300 s grace period |
 | Image | With `track_deployed_image = true` (normal), the image is read back from the live task definition, so CI owns it. Set `false` only for the first apply of a new family; `image` is then used |
+| Revision | Terraform registers task-definition revisions but never moves the service onto one; the CI roll deploys the latest revision, so env, cpu and memory changes go live on the next roll |
 | Capacity | `is_critical = true`: FARGATE only. Otherwise one FARGATE task, then FARGATE_SPOT for the rest |
 | Routing | Listener rule on `listener_rule.host_headers` at `listener_rule.priority`. When `origin_verify_secret` is non-empty, the rule also requires header `x-origin-verify` |
 | Scaling | `autoscale = { min, max, target_cpu }`; scale-in cooldown 300 s, scale-out 60 s |
